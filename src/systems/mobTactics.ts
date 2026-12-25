@@ -1,31 +1,24 @@
 /**
- * Two things some creatures do besides walk at you and swing (Etap 73).
+ * Two things some creatures do besides walk at you and swing. Which ones is a
+ * flag in content/monsters.ts.
  *
- * COWARDS RUN. The bottom of the human ladder — beggars, vagrants, thieves,
- * poachers, smugglers — breaks below 15% of its life and runs from you until
- * it dies or gets out of range. A running creature neither swings nor shoots,
- * and one with its back to a wall simply stands there. This is what gives the
- * chase button something to do.
+ * COWARDS RUN once they are badly hurt, until they die or get out of range. A
+ * running creature neither swings nor shoots, and one with its back to a wall
+ * simply stands there.
  *
- * HEALERS HEAL. Orc shamans and minotaur mages, every ten seconds, mend the
- * worst-hurt creature within four squares of them — themselves included — by
- * a fifth of its life. Only while the fight is on, and never a scratch: a
- * creature above 90% is not worth the spell. Which one to kill first is now a
- * question with an answer.
+ * HEALERS mend the worst-hurt creature near them, themselves included, every
+ * few seconds while the fight is on. Which one to kill first is a question.
  */
-import type { Monster, MonsterKind, World } from "../world/types.ts";
+import { MONSTER_DEFS } from "../content/monsters.ts";
+import type { Monster, World } from "../world/types.ts";
 import { sound, floatAt } from "./fxEvents.ts";
 
-export const COWARDS: ReadonlySet<MonsterKind> = new Set<MonsterKind>([
-  "beggar", "vagrant", "thief", "poacher", "smuggler",
-]);
 export const FLEE_HP_FRAC = 0.15;
 
 export function isFleeing(m: Monster): boolean {
-  return COWARDS.has(m.kind) && m.hp > 0 && m.hp < m.maxhp * FLEE_HP_FRAC;
+  return MONSTER_DEFS[m.kind].coward === true && m.hp > 0 && m.hp < m.maxhp * FLEE_HP_FRAC;
 }
 
-export const HEALERS: ReadonlySet<MonsterKind> = new Set<MonsterKind>(["orcShaman", "minotaurMage"]);
 export const HEAL_RADIUS_TILES = 4;
 export const HEAL_FRAC = 0.2;
 export const HEAL_CD_S = 10;
@@ -52,12 +45,10 @@ export function healAmount(p: Monster): number {
   return Math.max(0, Math.min(p.maxhp - p.hp, Math.max(1, Math.round(p.maxhp * HEAL_FRAC))));
 }
 
-/**
- * Run one healer's clock, and heal if it is due. `active` is whether the
- * fight is on. Returns the life restored, 0 if nothing happened.
- */
+/** Run one healer's clock, and heal if it is due. `active` is whether the fight is on. Returns the
+ *  life restored, 0 if nothing happened. */
 export function tickHealer(w: World, m: Monster, dt: number, active: boolean): number {
-  if (!HEALERS.has(m.kind)) return 0;
+  if (!MONSTER_DEFS[m.kind].healer) return 0;
   m.healCd = Math.max(0, (m.healCd ?? HEAL_FIRST_S) - dt);
   if (!active || m.healCd > 0) return 0;
   const patient = pickPatient(w, m);

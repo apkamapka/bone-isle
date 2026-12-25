@@ -1,204 +1,207 @@
-/** Combat: player hits monsters, monsters hit the player, corpses & leveling. */
+/**
+ * The fight: what a blow does, what a death costs, what a kill pays.
+ *
+ * A blow has two halves. `playerAttack` and `playerShoot` START one: the arm
+ * goes up, the arrow leaves the quiver. `landMelee` and `landArrow` are what
+ * happens when it gets there, a few frames later (systems/anims.ts).
+ *
+ * Damage follows Tibia: the attacker rolls between a share of their maximum and
+ * all of it, armor takes a flat roll off the top, a shield rolls first and only
+ * against the first two attackers, and elements go past both and meet the
+ * target's resistance instead.
+ */
 import {
-  TILE,
-  expNeeded, totalExpFor, MONSTER_RESPAWN_S, CORPSE_DECAY_S, RELIC_CORPSE_DECAY_S, SHOT_SPEED, MONSTER_AGGRO_HIT_S,
-  DEATH_PENALTY_LEVEL, DEATH_EXP_LOSS, DEATH_SKILL_LOSS, DEATH_EQ_DROP_CHANCE, PLAYER_CORPSE_DECAY_S,
+  TILE, expNeeded, totalExpFor, MONSTER_RESPAWN_S, CORPSE_DECAY_S, SHOT_SPEED, MONSTER_AGGRO_HIT_S,
+  DEATH_PENALTY_LEVEL, DEATH_EXP_LOSS, DEATH_SKILL_LOSS, PVP_EQ_DROP_CHANCE, PLAYER_CORPSE_DECAY_S,
   SHIELD_BLOCK_MAX, SHIELD_BLOCK_WINDOW_S, MIN_ELEMENTAL_DAMAGE, MIN_DAMAGE_TO_MONSTER,
 } from "../config.ts";
+import { hitDelay } from "./anims.ts";
+import { landIn } from "./blows.ts";
 import { aegisCut, clearBuffsOnDeath, furyMult } from "./buffs.ts";
-import { ELEMENT_COLOR, resistanceOf } from "./elements.ts";
-import type { Element } from "./elements.ts";
+import { ELEMENT_COLOR, resistanceOf, type Element } from "./elements.ts";
 import { nextEntityId } from "../world/entities.ts";
 import { MONSTER_DEFS, rollLoot, monsterResist, mobLabel } from "../entities/monsters.ts";
-import { sound, buzz, floatAt, floatSelf, logLine, bleed, bloodOf, projectile } from "./fxEvents.ts";
+import { act, sound, buzz, floatAt, floatSelf, logLine, projectile, spark, PLAYER_ID } from "./fxEvents.ts";
 import { mobExpMult, mergeLoot } from "./elite.ts";
-import { missionByEcho, wantsRelic, relicTaken, extractBound } from "./missions.ts";
-import { ITEMS, removeItem, addStack, corpseBag, emptyCorpseBag, bagCount, newContainer, contentsOf } from "../items.ts";
+import {
+  ITEMS, removeItem, addStack, corpseBag, emptyCorpseBag, newContainer, contentsOf, extractBound,
+} from "../items.ts";
 import { refreshDerived } from "../entities/player.ts";
 import { structCenter, tierOf, DUMMY_TIER_RATE, DUMMY_TIER_SHIELD } from "./building.ts";
 import {
   addSkillXp, addShieldXp, markBloodHit, applySkillDeathLoss, attackPower, defenseArmor, distancePower,
-  rollMeleeDamage, rollDistanceDamage, distanceHitChance,
-  rollArmorReduction, rollShieldBlock,
+  rollMeleeDamage, rollDistanceDamage, distanceHitChance, rollArmorReduction, rollShieldBlock,
 } from "./skills.ts";
-import type { ItemKind } from "../items.ts";
 import { recordKill } from "./kills.ts";
 import { onTaskKill } from "./tasks.ts";
 import { active as activeState } from "./playerState.ts";
 import { markBattle } from "./battle.ts";
+import type { ItemKind } from "../content/items.ts";
 import type { Player } from "../entities/player.ts";
-import type { World, Monster, Structure } from "../world/types.ts";
+import { PLAYER_BODY, type World, type Monster, type Structure } from "../world/types.ts";
 
-/**
- * Physical damage a creature actually takes: its armor is a flat roll off the
- * top, floored at one so nothing is ever completely immune to steel.
- * Elemental damage is meant to skip this function entirely — that bypass is
- * the whole argument for spending resources on crystals.
- */
+const SKILL_COLOR = "#7dff9e";
+/** Skill advances, over the player's head. */
+const advance = (world: World, p: Player, up = 52) => (t: string): void =>
+  floatSelf(world, p.x, p.y - up, t, SKILL_COLOR);
+
+/* ---------------------------------------------------------------- *
+ *  Hurting a creature
+ * ---------------------------------------------------------------- */
+
+/** What a plain hit is worth after the creature's armor. Never nothing at all. */
 export function applyMonsterArmor(m: Monster, raw: number): number {
   const armor = MONSTER_DEFS[m.kind].armor ?? 0;
   if (armor <= 0) return raw;
   return Math.max(MIN_DAMAGE_TO_MONSTER, raw - rollArmorReduction(armor));
 }
 
-/**
- * A campfire or elemental field burning a monster standing in it — the mirror
- * of the tick that already burns the player (`tickCampfireBurn` in main.ts).
- * Armor is skipped exactly as it is for an elemental arrow; the monster's own
- * resistance answers instead, so a fire elemental shrugs off the very totem a
- * bandit would die next to. Returns true if this killed it.
- */
-export function burnMonster(world: World, p: Player, m: Monster, el: Element, raw: number): boolean {
-  const dmg = Math.max(MIN_ELEMENTAL_DAMAGE, Math.round(raw * resistanceOf(monsterResist(MONSTER_DEFS[m.kind]), el)));
-  m.hp -= dmg;
-  m.hurtT = 0.15;
-  floatAt(world, m.x, m.y - 32, String(dmg), ELEMENT_COLOR[el]);
-  if (m.hp <= 0) {
-    killMonster(world, p, m);
-    return true;
-  }
-  return false;
+/** What an elemental hit is worth against the creature's resistance. */
+function resisted(m: Monster, el: Element, raw: number): number {
+  return Math.max(MIN_ELEMENTAL_DAMAGE, Math.round(raw * resistanceOf(monsterResist(MONSTER_DEFS[m.kind]), el)));
 }
 
-/** Player strikes a monster. Returns true if the monster died. */
-export function playerAttack(world: World, p: Player, m: Monster): boolean {
-  // Fury multiplies the ROLL, before armour. Armour is a flat subtraction, so
-  // tripling after it would have been worth far more than triple — the whole
-  // point is three times the weapon, not three times the weapon plus three
-  // armour values back.
+/** Take the life off, show the number, and settle a death. True if it died. */
+function wound(world: World, p: Player, m: Monster, dmg: number, color: string): boolean {
+  m.hp -= dmg;
+  m.hurtT = 0.15;
+  floatAt(world, m.x, m.y - 32, String(dmg), color);
+  if (m.hp > 0) return false;
+  killMonster(world, p, m);
+  return true;
+}
+
+/** Something burning under a creature: a campfire, a field. True if it died. */
+export function burnMonster(world: World, p: Player, m: Monster, el: Element, raw: number): boolean {
+  return wound(world, p, m, resisted(m, el, raw), ELEMENT_COLOR[el]);
+}
+
+/** Swing at a creature. The blade arrives a few frames later. */
+export function playerAttack(world: World, p: Player, m: Monster): void {
+  act(world, PLAYER_ID, "attack");
+  landIn(world, hitDelay("attack"), () => {
+    if (!p.dead && m.hp > 0) landMelee(world, p, m);
+  });
+}
+
+/** The blade arrives. True if the creature died. */
+export function landMelee(world: World, p: Player, m: Monster): boolean {
+  // Fury multiplies the roll, before armor: three times the weapon, not three
+  // times the weapon with the armor given back.
   const dmg = applyMonsterArmor(m,
     Math.round(rollMeleeDamage(attackPower(p.level, p.eq)) * furyMult(p.buffs)));
-  addSkillXp("sword", 1, (t) => floatSelf(world, p.x, p.y - 52, t, "#7dff9e"));
+  addSkillXp("sword", 1, advance(world, p));
   if (dmg <= 0) {
-    // the classic Tibia whiff — the swing lands for nothing
     floatAt(world, m.x, m.y - 32, "poof", "#9aa0a8");
     sound("whiff", { world, x: m.x, y: m.y });
     return false;
   }
-  m.hp -= dmg;
-  markBloodHit(); // you drew blood — Shielding may train for the next minute
-  markBattle(); // …and you may not log out for the next one
-  m.hurtT = 0.15;
+  markBloodHit();
+  markBattle();
   m.aggroT = MONSTER_AGGRO_HIT_S;
-  floatAt(world, m.x, m.y - 32, String(dmg), "#ffe27a");
   sound("hit", { world, x: m.x, y: m.y });
-  bleed(world, m.x, m.y, bloodOf(m.kind));
-  if (m.hp <= 0) {
-    killMonster(world, p, m);
-    return true;
-  }
-  return false;
+  spark(world, m.x, m.y);
+  return wound(world, p, m, dmg, "#ffe27a");
 }
 
-/**
- * Fire an arrow at a monster with the equipped bow. Consumes one `arrowKind`
- * from the bag, trains Distance Fighting, spawns a cosmetic projectile and
- * applies the hit instantly. Returns true if the monster died.
- */
-/**
- * The colour an arrow flies in, or undefined for the plain ones.
- *
- * Fifteen elemental arrowheads shipped and every one of them crossed the screen
- * as the same grey stick as a wooden arrow — the element was real, it changed
- * the damage type and met resistance instead of armour, and NONE of that was
- * visible. `shots` has carried a `color` field the whole time; nothing was
- * setting it.
- */
+/** An elemental arrow flies in its element's colour. */
 function arrowTint(kind: ItemKind): string | undefined {
   const el = ITEMS[kind].element;
   return el ? ELEMENT_COLOR[el] : undefined;
 }
 
-export function playerShoot(world: World, p: Player, m: Monster, arrowKind: ItemKind): boolean {
-  const arrowDmg = ITEMS[arrowKind].ammo?.dmg ?? 0;
-  if (!removeItem(p.bag, arrowKind, 1)) return false;
-  const flight = Math.hypot(m.x - p.x, m.y - p.y) / SHOT_SPEED;
-  projectile(world, {
-    fromX: p.x, fromY: p.y - 16,
-    toX: m.x, toY: m.y - 12,
-    p: 0, dur: Math.max(0.06, flight), bone: arrowKind === "boneArrow",
-    color: arrowTint(arrowKind),
-  });
-  if (m.x < p.x) p.face = -1; else p.face = 1;
+/** Let the arrow go from the player's bow; seconds until it gets there. */
+function loose(world: World, p: Player, kind: ItemKind, toX: number, toY: number): number {
+  const dur = Math.max(0.06, Math.hypot(toX - p.x, toY - p.y) / SHOT_SPEED);
+  projectile(world, { fromX: p.x, fromY: p.y - 16, toX, toY: toY - 12, p: 0, dur, look: "arrow", color: arrowTint(kind) });
   sound("bow", { world, x: p.x, y: p.y });
-  // accuracy first, Tibia-style: the arrow is spent either way, a miss trains
-  // Distance once, a hit trains it DOUBLE (as in the real skill system)
-  if (Math.random() > distanceHitChance(p.eq)) {
-    m.aggroT = MONSTER_AGGRO_HIT_S; // even a whizzing miss provokes the target
-    floatAt(world, m.x, m.y - 32, "miss", "#9aa0a8");
-    addSkillXp("dist", 1, (t) => floatSelf(world, p.x, p.y - 52, t, "#7dff9e"));
-    return false;
-  }
-  // An elemental arrow carries the crystal channel on its head: it skips the
-  // target's armor and meets its resistance instead. Costlier than a bone
-  // arrow, and the answer to a creature you cannot dent with a plain one.
-  const el = ITEMS[arrowKind].element;
-  const raw = Math.round(rollDistanceDamage(distancePower(p.level, p.eq, arrowDmg)) * furyMult(p.buffs));
-  const dmg = el
-    ? Math.max(MIN_ELEMENTAL_DAMAGE, Math.round(raw * resistanceOf(monsterResist(MONSTER_DEFS[m.kind]), el)))
-    : applyMonsterArmor(m, raw);
-  m.hp -= dmg;
-  markBloodHit(); // you drew blood — Shielding may train for the next minute
-  markBattle(); // …and you may not log out for the next one
-  bleed(world, m.x, m.y, bloodOf(m.kind));
-  m.hurtT = 0.15;
-  m.aggroT = MONSTER_AGGRO_HIT_S;
-  floatAt(world, m.x, m.y - 32, String(dmg), el ? ELEMENT_COLOR[el] : "#bfe08a");
-  addSkillXp("dist", 2, (t) => floatSelf(world, p.x, p.y - 52, t, "#7dff9e"));
-  if (m.hp <= 0) {
-    killMonster(world, p, m);
-    return true;
-  }
-  return false;
+  return dur;
 }
 
-/**
- * Train Distance Fighting on a dummy by firing at it with a bow. Consumes one
- * arrow, spawns the projectile and shows the hit, but never destroys the dummy.
- */
-export function shootDummy(world: World, p: Player, s: Structure, arrowKind: ItemKind): boolean {
-  const arrowAtk = ITEMS[arrowKind].ammo?.dmg ?? 0;
+/** Draw the bow at a creature. The arrow is spent now, leaves the bow when the
+ *  animation lets it go and is felt when it arrives. False without an arrow. */
+export function playerShoot(world: World, p: Player, m: Monster, arrowKind: ItemKind): boolean {
   if (!removeItem(p.bag, arrowKind, 1)) return false;
-  const dp = distancePower(p.level, p.eq, arrowAtk);
-  const c = structCenter(s);
-  const tx = c.x;
-  const ty = c.baseY - 32;
-  s.hurtT = 0.2;
-  s.anim = 0;
-  const flight = Math.hypot(tx - p.x, ty - p.y) / SHOT_SPEED;
-  projectile(world, { fromX: p.x, fromY: p.y - 16, toX: tx, toY: ty - 12, p: 0, dur: Math.max(0.06, flight), bone: arrowKind === "boneArrow", color: arrowTint(arrowKind) });
-  if (Math.random() > distanceHitChance(p.eq)) {
-    floatAt(world, c.x, s.ty * TILE - 8, "miss", "#9aa0a8");
-    addSkillXp("dist", 1 * DUMMY_TIER_RATE[0], (t) => floatSelf(world, p.x, p.y - 52, t, "#7dff9e"));
-    return true;
-  }
-  const dmg = rollDistanceDamage(dp);
-  floatAt(world, c.x, s.ty * TILE - 8, String(dmg), "#bfe08a");
-  markBloodHit(); // a dummy still counts as swinging at something
-  addSkillXp("dist", 2 * DUMMY_TIER_RATE[0], (t) => floatSelf(world, p.x, p.y - 52, t, "#7dff9e"));
-  sound("bow", { world, x: p.x, y: p.y });
+  act(world, PLAYER_ID, "shoot");
+  landIn(world, hitDelay("shoot"), () => {
+    if (p.dead) return;
+    landIn(world, loose(world, p, arrowKind, m.x, m.y), () => {
+      if (m.hp > 0) landArrow(world, p, m, arrowKind);
+    });
+  });
   return true;
 }
 
-/** Whack a training dummy: trains Sword Fighting, no death. */
-export function hitDummy(world: World, p: Player, s: Structure): void {
-  const dmg = rollMeleeDamage(attackPower(p.level, p.eq));
-  s.hurtT = 0.2;
-  s.anim = 0;
-  floatAt(world, structCenter(s).x, s.ty * TILE - 8, dmg > 0 ? String(dmg) : "poof", dmg > 0 ? "#d8d2c0" : "#9aa0a8");
+/** The arrow arrives. True if the creature died. */
+export function landArrow(world: World, p: Player, m: Monster, arrowKind: ItemKind): boolean {
+  // Even a miss provokes, and it trains the skill once where a hit does twice.
+  m.aggroT = MONSTER_AGGRO_HIT_S;
+  if (Math.random() > distanceHitChance(p.eq)) {
+    floatAt(world, m.x, m.y - 32, "miss", "#9aa0a8");
+    addSkillXp("dist", 1, advance(world, p));
+    return false;
+  }
+  const el = ITEMS[arrowKind].element;
+  const power = distancePower(p.level, p.eq, ITEMS[arrowKind].ammo?.dmg ?? 0);
+  const raw = Math.round(rollDistanceDamage(power) * furyMult(p.buffs));
+  const dmg = el ? resisted(m, el, raw) : applyMonsterArmor(m, raw);
   markBloodHit();
-  // Rate follows the post's tier now (Etap 24): the old standalone War Dummy
-  // became tier II of this same structure, and tier III is simply faster.
-  const dt = tierOf(s) - 1;
-  addSkillXp("sword", 1 * DUMMY_TIER_RATE[dt], (t) => floatSelf(world, p.x, p.y - 52, t, "#7dff9e"));
-  // Shielding lags melee at every tier: its doubled cost is paid back by
-  // blocking two creatures at once, and a post in the ground is exactly one.
-  const shield = DUMMY_TIER_SHIELD[dt];
-  if (shield > 0) addShieldXp(shield, (t) => floatSelf(world, p.x, p.y - 76, t, "#7dff9e"));
-  sound("knock", { world, x: structCenter(s).x, y: s.ty * TILE });
+  markBattle();
+  spark(world, m.x, m.y);
+  addSkillXp("dist", 2, advance(world, p));
+  return wound(world, p, m, dmg, el ? ELEMENT_COLOR[el] : "#bfe08a");
 }
 
-/** Grant xp and process any level-ups. */
+/* ---------------------------------------------------------------- *
+ *  Training
+ * ---------------------------------------------------------------- */
+
+/** A shot at the archery range. False without an arrow. */
+export function shootDummy(world: World, p: Player, s: Structure, arrowKind: ItemKind): boolean {
+  if (!removeItem(p.bag, arrowKind, 1)) return false;
+  act(world, PLAYER_ID, "shoot");
+  const c = structCenter(s);
+  landIn(world, hitDelay("shoot"), () => {
+    landIn(world, loose(world, p, arrowKind, c.x, c.baseY - 32), () => {
+      s.hurtT = 0.2;
+      s.anim = 0;
+      const over = s.ty * TILE - 8;
+      if (Math.random() > distanceHitChance(p.eq)) {
+        floatAt(world, c.x, over, "miss", "#9aa0a8");
+        addSkillXp("dist", DUMMY_TIER_RATE[0], advance(world, p));
+        return;
+      }
+      const power = distancePower(p.level, p.eq, ITEMS[arrowKind].ammo?.dmg ?? 0);
+      floatAt(world, c.x, over, String(rollDistanceDamage(power)), "#bfe08a");
+      markBloodHit();
+      addSkillXp("dist", 2 * DUMMY_TIER_RATE[0], advance(world, p));
+    });
+  });
+  return true;
+}
+
+/** A swing at the training dummy. */
+export function hitDummy(world: World, p: Player, s: Structure): void {
+  act(world, PLAYER_ID, "attack");
+  landIn(world, hitDelay("attack"), () => {
+    const dmg = rollMeleeDamage(attackPower(p.level, p.eq));
+    s.hurtT = 0.2;
+    s.anim = 0;
+    const x = structCenter(s).x;
+    floatAt(world, x, s.ty * TILE - 8, dmg > 0 ? String(dmg) : "poof", dmg > 0 ? "#d8d2c0" : "#9aa0a8");
+    markBloodHit();
+    const tier = tierOf(s) - 1;
+    addSkillXp("sword", DUMMY_TIER_RATE[tier], advance(world, p));
+    if (DUMMY_TIER_SHIELD[tier] > 0) addShieldXp(DUMMY_TIER_SHIELD[tier], advance(world, p, 76));
+    sound("knock", { world, x, y: s.ty * TILE });
+  });
+}
+
+/* ---------------------------------------------------------------- *
+ *  A kill
+ * ---------------------------------------------------------------- */
+
+/** Grant experience and settle every level it buys. */
 export function grantExp(world: World, p: Player, exp: number): void {
   p.exp += exp;
   floatSelf(world, p.x, p.y - 36, `+${exp} xp`, "#caa6ff");
@@ -208,311 +211,157 @@ export function grantExp(world: World, p: Player, exp: number): void {
     p.expNext = expNeeded(p.level);
     refreshDerived(p);
     p.hp = p.maxhp;
-    floatAt(world, p.x, p.y - 48, "LEVEL UP!", "#7dff9e");
+    floatAt(world, p.x, p.y - 48, "LEVEL UP!", SKILL_COLOR);
     sound("levelup");
     buzz([30, 40, 30]);
   }
 }
 
-/** Resolve a monster death: xp, level-ups, a lootable corpse, schedule respawn. */
+/** A creature died: experience, a body with its loot, the ledgers, its return. */
 export function killMonster(world: World, p: Player, m: Monster): void {
   const d = MONSTER_DEFS[m.kind];
   sound("kill", { world, x: m.x, y: m.y });
   grantExp(world, p, d.exp * mobExpMult(m));
-
-  const firstRoll = rollLoot(m.kind);
-  // an elite's body is searched twice (Etap 73)
-  const { items, gold } = m.elite ? mergeLoot(firstRoll, rollLoot(m.kind)) : firstRoll;
-  /* THE RELIC GATE. A mission's relic is not ordinary loot: it exists ONCE per
-   * character, and everything here is in service of keeping that true.
-   *
-   * WHO DROPS IT IS THE LOOT TABLE'S QUESTION, and it used not to be asked at
-   * all. `missionByEcho` answers "is this Kárr's Howe", which is true of every
-   * square of it, so the gate below fired on EVERY kill in the echo: the first
-   * ghoul between the ladder and the chamber handed over the Howe-Helm, the
-   * mission completed, and the way home lit before the player had swung at
-   * anything that mattered. `dropped` is the fix and it is the honest form of
-   * the question — the relic sits on exactly one loot table at a flat hundred
-   * per cent, so "did this corpse actually roll it" is the same question as
-   * "is this the boss", asked where the answer already lives.
-   *
-   * IT GOES ON THE BODY, which is a reversal. It used to go straight into the
-   * pack, because a corpse is a place: one the player can walk away from,
-   * leave the cap in, let the sage find empty hands, and come back to with the
-   * echo reopened behind them. Two caps, no cheating required, just patience.
-   *
-   * That hole is now shut at the other end instead. `relicTaken` still fires
-   * HERE, on the kill, so the stage, the pads and the way home behave exactly
-   * as they did — the errand is `complete` the moment he falls, and
-   * `wantsRelic` refuses a second one on any later kill. And `relicLost`, the
-   * one place a reopened echo can come from, sweeps the relic out of the world
-   * first, which is the literal text of what the sage says when he does it:
-   * he has put it back on. So there is never a live relic on a body and an
-   * open door in the same moment.
-   *
-   * What the reversal buys is that killing a boss looks like killing a boss.
-   * The old arrangement teleported the prize into the pack and printed a line
-   * explaining that it had, which is a rule the player has to be told rather
-   * than one they can see. It also deletes a failure mode outright: a full
-   * pack no longer voids the drop, it just means you free a slot and loot him.
-   *
-   * WEIGHT DOES NOT REFUSE IT, and that is a correction that survives the
-   * reversal. It used to: the grant was gated on `itemWeight(relic) <=
-   * freeCap(p)`, which reads sensibly and is wrong, because being over
-   * capacity is a state this game LETS you walk around in. Radek killed Kárr
-   * at 1250 oz against a 920 cap, the nine-ounce helm was refused,
-   * `relicTaken` never fired, and the way home never lit — so the fight paid
-   * nothing and looked like a bug in the mission rather than in the scales. */
-  /* A relic-less errand never reaches any of this: `md.relic` is undefined,
-   * so nothing is stripped from the roll, nothing is planted, and the stage is
-   * left for the thing that really finishes that errand — a rune circle
-   * upstairs in the sanctum, which no creature can stand in. */
-  const md = missionByEcho(world.key);
-  const relic = md?.relic;
-  const dropped = !!relic && items.some((it) => it.kind === relic);
-  if (relic) {
-    for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === relic) items.splice(i, 1);
-  }
-  const relicOnBody = !!md && !!relic && dropped
-    && wantsRelic(md.id, p.level, bagCount(p.bag, relic));
-  if (md && relic && relicOnBody) {
-    relicTaken(md.id, p.level);
-    items.push({ kind: relic, n: 1 });
-    floatSelf(world, p.x, p.y - 64, ITEMS[relic].name, "#b9a6d8");
-    /* The relic is on the BODY, and a float is not enough to say so: it fades
-     * in two seconds while the eye is on a loot window full of coin. Radek
-     * killed Kárr, read the window, and reported that the boss had dropped
-     * nothing. The Server Log is somewhere the player can scroll back to. */
-    logLine(`${ITEMS[relic].name} — it is on the body. Loot him.`, "#b9a6d8");
-  }
+  const roll = rollLoot(m.kind);
+  // An elite's body is searched twice.
+  const { items, gold } = m.elite ? mergeLoot(roll, rollLoot(m.kind)) : roll;
   world.corpses.push({
-    id: nextEntityId(),
-    name: m.kind,
-    x: m.x,
-    y: m.y,
-    items: corpseBag(items, gold),
-    /* A body with an errand in it keeps for as long as the run does.
-     *
-     * Seventy-five seconds is the right number for a body full of coin and it
-     * is the wrong number for this one. The chamber a boss dies in is the one
-     * with the rest of his household still standing up in it — the draugr's
-     * page says so in as many words — and a player who does the sensible thing
-     * and clears the room before looting would come back to a patch of floor
-     * and a walk to Bonetown. The relic is not lost by that route: it is
-     * swept when the sage reopens the mound, which is the only place a second
-     * one could ever come from. */
-    t: relicOnBody ? RELIC_CORPSE_DECAY_S : CORPSE_DECAY_S,
+    id: nextEntityId(), name: m.kind, x: m.x, y: m.y, items: corpseBag(items, gold),
+    t: CORPSE_DECAY_S, life: CORPSE_DECAY_S,
   });
-
-  /* Two ledgers, one corpse. `recordKill` is the lifetime record per creature
-   * and runs whatever the player is doing; `onTaskKill` advances only the
-   * errands actually in hand, which is what makes taking one from Grizelda
-   * the moment that matters. */
-  bleed(world, m.x, m.y, bloodOf(m.kind), true);
   if (m.elite) {
     logLine(`You slew an ${mobLabel(m)}.`, "#ffd23a");
     floatAt(world, m.x, m.y - 44, "ELITE", "#ffd23a");
   }
   recordKill(m.kind);
   onTaskKill(m.kind);
-
-  const idx = world.monsters.indexOf(m);
-  if (idx >= 0) world.monsters.splice(idx, 1);
-  // per-kind respawn override: the dragon's lair refills on a long clock.
-  // Every creature remembers the post it was drawn on and comes back to it.
+  const i = world.monsters.indexOf(m);
+  if (i >= 0) world.monsters.splice(i, 1);
   world.respawns.push({ kind: m.kind, t: d.respawnS ?? MONSTER_RESPAWN_S, guard: m.guard });
 }
 
+/* ---------------------------------------------------------------- *
+ *  The player's own death
+ * ---------------------------------------------------------------- */
+
 /**
- * Tibia-style death penalty. Below DEATH_PENALTY_LEVEL: only a sliver of
- * current-level progress is lost (the old gentle rule). From that level on:
- *  - your whole backpack drops into a lootable "your body" corpse where you
- *    fell, and each equipped piece has a chance to drop with it,
- *  - UNLESS an Amulet of Loss is worn — it shatters and saves the items,
- *  - you lose a fraction of TOTAL experience (you can de-level),
- *  - every skill loses a fraction of its current tries (can drop a level).
- * The amulet never protects experience or skills — exactly like in Tibia.
- * A Huntress' Blessing (Etap 92) halves the experience lost, once.
+ * What a death costs. The numbers are in config.ts, next to what they mean.
+ *
+ *   - Under DEATH_PENALTY_LEVEL: a sliver of the current level, nothing else.
+ *   - The backpack stays with the body, whole, everything in it included.
+ *   - Worn gear stays on, unless another PLAYER did this: then each piece may
+ *     drop, and an Amulet of Loss breaks to save them all.
+ *   - Bound things never leave their owner.
+ *   - A share of all experience and of every skill. A blessing halves the
+ *     experience lost, once.
  */
-export function applyDeathPenalty(world: World, p: Player): void {
-  /* The blessing is spent by this death, whatever it costs, and it halves the
-   * experience lost. Items and skills are not its business. */
-  const blessed = p.blessed;
+export function applyDeathPenalty(world: World, p: Player, byPlayer = false): void {
+  const expLoss = p.blessed ? DEATH_EXP_LOSS / 2 : DEATH_EXP_LOSS;
+  if (p.blessed) floatSelf(world, p.x, p.y - 80, "the blessing held", "#c9a6ff");
   p.blessed = false;
-  if (blessed) floatSelf(world, p.x, p.y - 80, "the blessing held", "#c9a6ff");
   if (p.level < DEATH_PENALTY_LEVEL) {
-    p.exp = Math.floor(p.exp * (blessed ? 0.95 : 0.9));
+    p.exp = Math.floor(p.exp * (1 - expLoss));
     return;
   }
 
-  // --- items ---
-  const aol = p.eq.amulet && ITEMS[p.eq.amulet].deathProtect ? p.eq.amulet : null;
-  if (aol) {
-    p.eq.amulet = null; // consumed
-    floatSelf(world, p.x, p.y - 60, "Amulet of Loss shattered!", "#c9a6ff");
-  } else {
-    const body = emptyCorpseBag();
-    /* The backpack drops AS ITSELF, whole, contents and all — one object in
-     * your body, exactly as Tibia leaves it. The old code flattened the bag
-     * into a list of kinds, which was harmless when a bag was a flat array
-     * and would now quietly destroy every pack nested inside it.
-     *
-     * It is also never subject to DEATH_EQ_DROP_CHANCE. A worn piece surviving
-     * on a lucky roll is the intended mercy; your entire inventory surviving
-     * on one would gut the penalty outright. */
-    /* THE RELIC DOES NOT DIE WITH YOU.
-     *
-     * The pack drops whole, which is right, and until now the relic rode along
-     * inside it — straight past `carriesBound`, which guards the moves and has
-     * nothing to say about a corpse the game creates on the player's behalf.
-     * That was the widest hole of the lot, and it was open on exactly the two
-     * missions that have relics: both sit at or above DEATH_PENALTY_LEVEL, so
-     * the backpack-drop rule is always live for them.
-     *
-     * Lifted out FIRST, then put back on the character after the pack has
-     * gone. If there is no pack left to hold it the relic waits in the
-     * equipment-free hands — `addStack` into a fresh pack on respawn — but the
-     * common case is the amulet branch above, which never gets here at all. */
-    const rescued = p.pack ? extractBound(p.pack, p.level) : [];
-    let lost = false;
-    if (p.pack) { addStack(body, p.pack); p.pack = null; lost = true; }
-    /* Something has to hold what was rescued, and the pack it was in is now in
-     * the corpse. A bagless character has a frozen empty `bag` and would drop
-     * the relic on the floor of this function, so a plain backpack comes with
-     * it — the cheapest container in the game, and the alternative is losing
-     * the errand to a death the rule says should not cost it. */
-    if (rescued.length) {
-      const home = newContainer("backpack")!;
-      const slots = contentsOf(home)!;
-      for (const r of rescued) addStack(slots, r);
-      p.pack = home;
+  const body = emptyCorpseBag();
+  if (p.pack) {
+    const kept = extractBound(p.pack);
+    addStack(body, p.pack);
+    p.pack = null;
+    // What is bound needs something to lie in, and the pack it was in is gone.
+    if (kept.length) {
+      p.pack = newContainer("backpack")!;
+      const slots = contentsOf(p.pack)!;
+      for (const st of kept) addStack(slots, st);
     }
-    for (const slot of Object.keys(p.eq) as (keyof typeof p.eq)[]) {
-      const it = p.eq[slot];
-      if (it && Math.random() < DEATH_EQ_DROP_CHANCE) {
-        addStack(body, { kind: it, n: 1 });
-        p.eq[slot] = null;
-        lost = true;
-      }
-    }
-    if (lost) {
-      world.corpses.push({ id: nextEntityId(), name: "your body", x: p.x, y: p.y, items: body, t: PLAYER_CORPSE_DECAY_S });
-      floatSelf(world, p.x, p.y - 60, "you dropped your backpack!", "#ff9e6a");
-    }
+    floatSelf(world, p.x, p.y - 60, "you dropped your backpack!", "#ff9e6a");
+  }
+  if (byPlayer) dropWornGear(world, p, body);
+  if (body.some((st) => st !== null)) {
+    world.corpses.push({
+      id: nextEntityId(), name: PLAYER_BODY, x: p.x, y: p.y, items: body,
+      t: PLAYER_CORPSE_DECAY_S, life: PLAYER_CORPSE_DECAY_S,
+    });
   }
 
-  // --- experience (10% of TOTAL — can de-level) ---
-  const total = totalExpFor(p.level) + p.exp;
-  const newTotal = Math.max(0, Math.floor(total * (1 - (blessed ? DEATH_EXP_LOSS / 2 : DEATH_EXP_LOSS))));
+  const total = Math.max(0, Math.floor((totalExpFor(p.level) + p.exp) * (1 - expLoss)));
   let lv = p.level;
-  while (lv > 1 && newTotal < totalExpFor(lv)) lv--;
+  while (lv > 1 && total < totalExpFor(lv)) lv--;
   p.level = lv;
-  p.exp = newTotal - totalExpFor(lv);
+  p.exp = total - totalExpFor(lv);
   p.expNext = expNeeded(lv);
-
-  // --- skills ---
   applySkillDeathLoss(DEATH_SKILL_LOSS);
-
   refreshDerived(p);
 }
 
-/**
- * Rolling record of when the shield engaged a hit. Only SHIELD_BLOCK_MAX hits
- * per SHIELD_BLOCK_WINDOW_S get shield defense (Tibia's "your shield can only
- * block two creatures"); any further hit inside the window bypasses the shield
- * and is reduced by worn armor alone. Lives on the character's PlayerState —
- * two characters fighting the same pack must not share one window — and
- * resets naturally as the window slides, or explicitly via resetShieldWindow
- * (tests, respawn).
- */
+/** Each worn piece may be left on the body, unless the amulet pays for them. */
+function dropWornGear(world: World, p: Player, body: ReturnType<typeof emptyCorpseBag>): void {
+  if (p.eq.amulet && ITEMS[p.eq.amulet].deathProtect) {
+    p.eq.amulet = null;
+    floatSelf(world, p.x, p.y - 100, "Amulet of Loss shattered!", "#c9a6ff");
+    return;
+  }
+  for (const slot of Object.keys(p.eq) as (keyof typeof p.eq)[]) {
+    const kind = p.eq[slot];
+    if (!kind || ITEMS[kind].bound || Math.random() >= PVP_EQ_DROP_CHANCE) continue;
+    if (addStack(body, { kind, n: 1 })) p.eq[slot] = null;
+  }
+}
+
+/** Forget which blows the shield has taken lately (tests, respawn). */
 export function resetShieldWindow(): void {
   activeState().shieldBlockTimes = [];
 }
 
 /**
- * Apply raw damage to the player: SHIELD first, then armor, then HP.
+ * Hurt the player: shield, then armor, then the protective crystal, then hp.
  *
- * The order is the whole point of Etap 21 and it is Tibia's order, out of
- * Creature::blockHit. The shield rolls first, and only for the first
- * SHIELD_BLOCK_MAX attackers of the round; if that roll eats the hit outright
- * the hit ends at zero and armor is never consulted at all. Whatever survives
- * meets armor as a flat, uncapped subtraction which may also land on zero.
- *
- * There is deliberately no percentage cap and no floor. The previous model had
- * both, and together they guaranteed that a character in the best set in the
- * game still took half of every hit from the weakest creature in the game —
- * the cap bound on literally every swing, which also meant the shield was
- * doing nothing at all. Uncapped flat reduction is what lets gear finally
- * answer a bandit while leaving a dragon very nearly unaffected.
- *
- * Returns true if this killed them.
+ * The shield answers only the first SHIELD_BLOCK_MAX attackers of a round and a
+ * hit it stops never reaches the armor. Neither has a cap or a floor, so good
+ * gear really does make weak creatures harmless. Elements go past both; only
+ * the crystal takes its share of everything. True if this killed them.
  */
 export function hurtPlayer(
-  world: World, p: Player, raw: number, elemental = false,
+  world: World, p: Player, raw: number, elemental = false, byPlayer = false,
 ): boolean {
   if (p.dead) return false;
   const now = performance.now() / 1000;
   const st = activeState();
   st.shieldBlockTimes = st.shieldBlockTimes.filter((t) => now - t < SHIELD_BLOCK_WINDOW_S);
-  // Elemental damage lands whole: no shield, no armor, no block training.
-  // This is the mirror of the rule the player already fights under — a
-  // crystal goes "straight past its armor", and that bypass is the entire
-  // reason to carry one. A dragon's fire had been running the full defence
-  // pipeline, which is why a field rolling 14-30 was showing up as -4 and
-  // reading as harmless. A shield cannot be raised against a burning floor.
   const blocked = !elemental && st.shieldBlockTimes.length < SHIELD_BLOCK_MAX;
   if (blocked) st.shieldBlockTimes.push(now);
 
   const fromShield = blocked ? rollShieldBlock(p.eq) : 0;
-  const afterShield = raw - fromShield;
-  // A hit stopped dead by the shield never reaches the armour, exactly as in
-  // Tibia — which is also why the two layers must not be summed.
-  const fromArmor = !elemental && afterShield > 0 ? rollArmorReduction(defenseArmor(p.eq)) : 0;
+  const fromArmor = !elemental && raw > fromShield ? rollArmorReduction(defenseArmor(p.eq)) : 0;
   const reduced = fromShield + fromArmor;
-  // Aegis takes its cut LAST, off whatever the shield and armour left. Taken
-  // off `raw` first it would have made the two layers underneath it smaller
-  // as well, so the same rune would have been worth most to the character
-  // wearing nothing — the reverse of how every other defence here works.
-  //
-  // It also applies to elemental damage, which shield and armour do not. That
-  // is deliberate and it is most of why the rune is worth buying: a dragon's
-  // fire is the one thing gear cannot answer at all.
-  const afterAegis = Math.max(0, raw - reduced) * (1 - aegisCut(p.buffs));
-  const dmg = Math.max(0, Math.round(afterAegis));
+  const dmg = Math.max(0, Math.round(Math.max(0, raw - reduced) * (1 - aegisCut(p.buffs))));
   p.hp -= dmg;
 
-  // Shielding trains only on hits the shield actually engaged — more than
-  // SHIELD_BLOCK_MAX attackers won't train it faster, exactly like Tibia.
-  if (blocked) addShieldXp(1, (t) => floatSelf(world, p.x, p.y - 52, t, "#7dff9e"));
-  // A hit fully absorbed shows no number at all, only the puff or spark below:
-  // eight bandits scratching uselessly at a knight should look quiet, not spam
-  // a column of "-0". Pierced hits (past the shield cap) glow hotter so a
-  // swarm still reads as danger.
+  if (blocked) addShieldXp(1, advance(world, p));
+  // A hit fully absorbed shows no number, only which layer took it.
   if (dmg > 0) floatAt(world, p.x, p.y - 36, `-${dmg}`, blocked ? "#ff6a5e" : "#ff9e3a");
-  // whichever layer did the most work announces itself: armor sparks, shield puffs
   if (reduced >= 1) {
     const shieldWon = fromShield > fromArmor;
     floatAt(world, p.x + 16, p.y - 20, shieldWon ? "puff" : "spark", shieldWon ? "#9ec8ff" : "#d8d2c0");
   }
   sound(dmg > 0 ? "hurt" : "block", { world, x: p.x, y: p.y });
-  if (dmg > 0 && !elemental) bleed(world, p.x, p.y, "red");
+  if (dmg > 0 && !elemental) spark(world, p.x, p.y);
   if (dmg > 0 && dmg >= p.maxhp * 0.15) buzz(35);
-  if (p.hp <= 0) {
-    p.hp = 0;
-    p.dead = true;
-    p.deadT = 3;
-    p.target = null;
-    p.dest = null;
-    p.gather = null;
-    resetShieldWindow();
-    // Fury's burn dies with you; its half-hour lock does not. See buffs.ts —
-    // letting death clear the lock would make dying the cheap way out of a
-    // Fury gone wrong.
-    clearBuffsOnDeath(p.buffs);
-    applyDeathPenalty(world, p);
-    sound("death", { world, x: p.x, y: p.y });
-    buzz([90, 60, 180]);
-    return true;
-  }
-  return false;
+  if (p.hp > 0) return false;
+
+  p.hp = 0;
+  p.dead = true;
+  p.deadT = 3;
+  p.target = null;
+  p.dest = null;
+  p.gather = null;
+  resetShieldWindow();
+  // Fury's burn dies with you; its lock does not, or dying would be the cheap
+  // way out of a Fury gone wrong.
+  clearBuffsOnDeath(p.buffs);
+  applyDeathPenalty(world, p, byPlayer);
+  sound("death", { world, x: p.x, y: p.y });
+  buzz([90, 60, 180]);
+  return true;
 }

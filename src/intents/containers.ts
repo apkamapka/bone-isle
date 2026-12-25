@@ -1,41 +1,22 @@
-/**
- * Moving things between containers (Etap 3.1c moved this here from main.ts).
- *
- * One rule for every window. The backpack and every pack inside it, a body on
- * the ground, a bag lying on the floor and a Storage Chest are all addressed
- * by a `ContainerRef`, and every move between any two of them goes through
- * `moveItems`: reach, weight, the chest's budget, the sage's bound relic and
- * the no-pack-inside-itself rule are checked there, once, for a click, a drag
- * and a double tap alike — and, from Etap 3 on, for a request from a client.
- *
- * Which window a move started in, which one it was dropped on, and whether to
- * ask "how many?" first are the client's questions and stay in main.ts.
- */
-import type { Game } from "../game.ts";
+/** Moving things between containers. */
+import { homeWorld, onHome, type Game } from "../game.ts";
 import type { Bag, EqSlot, ItemStack } from "../items.ts";
-import { ITEMS, addItem, addStack, bagWeight, bagSlotsUsed, stackSlotCost, isContainer } from "../items.ts";
+import { carriesBound, ITEMS, addItem, addStack, bagWeight, bagSlotsUsed, stackSlotCost, isContainer } from "../items.ts";
 import type { Corpse, GroundItem } from "../world/types.ts";
 import {
   slotsOf, baseOf, rootOf, sameRef, isInside, depthOf, MAX_NEST_DEPTH,
   type ContainerRef, type RefWorld,
 } from "../systems/containers.ts";
-import { carriesBound } from "../systems/missions.ts";
 import { freeCap, refreshDerived } from "../entities/player.ts";
 import { byId, corpseById, groundById, structureById } from "../world/entities.ts";
 import { tone } from "../systems/fxEvents.ts";
 import { tell, withinReach, structInReach } from "./actor.ts";
 import { dropToGround, dropContainerToGround } from "./ground.ts";
 
-/**
- * What a container address resolves against, for the player who asked: their
- * own pack, the world they stand in, and Home Isle, where the chests are.
- *
- * Built afresh on every call rather than kept: the world changes when the
- * player takes a ladder, and a stale one would resolve a body's id against
- * the floor above.
- */
+/** What a container address resolves against, for the player who asked: their own pack, the map
+ *  they stand on, and home, where the chests are. */
 export function refCtxOf(g: Game): RefWorld {
-  return { bag: g.player.bag, world: g.current, home: g.worlds.home };
+  return { bag: g.player.bag, world: g.current, home: homeWorld(g) };
 }
 
 /** The slots behind an address, or null if the address has gone stale. */
@@ -43,15 +24,7 @@ export function refSlots(g: Game, ref: ContainerRef): Bag | null {
   return slotsOf(ref, refCtxOf(g));
 }
 
-/**
- * Can the player act on this container at all right now?
- *
- * Two different questions folded into one: does the thing still EXIST (the
- * corpse may have rotted, the pack may have been picked up, the chest torn
- * down), and is the player close enough to touch it. Both have to be asked on
- * every single move, because a window can outlive its subject by a frame and
- * a drag can outlive the walk that started it.
- */
+/** Can the player act on this container at all right now? */
 export function refUsable(g: Game, ref: ContainerRef): boolean {
   const P = g.player;
   const base = baseOf(ref);
@@ -61,11 +34,9 @@ export function refUsable(g: Game, ref: ContainerRef): boolean {
     case "stash": {
       // Deliberately looked up in HOME only, not through the home fallback:
       // a chest is reachable when you are standing on the island with it.
-      const st = byId(g.worlds.home.structures, base.id);
-      return g.current === g.worlds.home && !!st && structInReach(g, st);
+      const st = byId(homeWorld(g).structures, base.id);
+      return onHome(g) && !!st && structInReach(g, st);
     }
-    // The "is it still there?" half of these used to be an `includes()` call
-    // beside the reach test. A missing entity now simply fails to resolve.
     case "corpse": {
       const c = corpseById(world, base.id);
       return !!c && withinReach(g, c.x, c.y);
@@ -79,17 +50,11 @@ export function refUsable(g: Game, ref: ContainerRef): boolean {
   }
 }
 
-/**
- * Slots still free in a Storage Chest's whole tree, or null for anything else.
- *
- * The chest is the one container with a budget rather than a shape, and the
- * budget is recursive on purpose (see the panel's comment): a pack inside it
- * costs its own cell plus one for everything within.
- */
+/** Slots still free in a Storage Chest's whole tree, or null for anything else. */
 export function chestRoomLeft(g: Game, ref: ContainerRef): number | null {
   const base = baseOf(ref);
   if (base.c !== "stash") return null;
-  const inv = structureById(g.current, base.id, g.worlds.home)?.inv;
+  const inv = structureById(g.current, base.id, homeWorld(g))?.inv;
   if (!inv) return null;
   return inv.length - bagSlotsUsed(inv);
 }
@@ -111,14 +76,8 @@ function swapOrMerge(arr: Bag, from: number, to: number): void {
   }
 }
 
-/**
- * Move part or all of one slot into another container. THE move — every
- * window, every direction, every nesting depth goes through here.
- *
- * `ti` is where the drag was released; null means "wherever it fits". A
- * container always travels whole, contents included, because splitting one
- * is meaningless and merging two would silently destroy the contents of one.
- */
+/** Move part or all of one slot into another container. THE move — every window, every direction,
+ *  every nesting depth goes through here. */
 export function moveItems(
   g: Game, from: ContainerRef, fi: number, to: ContainerRef, ti: number | null, n: number,
   opts?: { sourceChecked?: boolean },
@@ -127,10 +86,8 @@ export function moveItems(
   const src = refSlots(g, from);
   const dst = refSlots(g, to);
   if (!src || !dst) return false;
-  // `sourceChecked` is for a source that is NOT a live container in the world
-  // — a loose stack on the floor, wrapped in a throwaway holder by
-  // `liftFloorStack`. Asking `refUsable` about that holder always says no,
-  // because it is not in `world.corpses` and never will be.
+  // `sourceChecked` is for a source that is NOT a live container in the world — a loose stack on
+  // the floor, wrapped in a throwaway holder by `liftFloorStack`.
   if ((!opts?.sourceChecked && !refUsable(g, from)) || !refUsable(g, to)) {
     tell(g, "too far away", "#d96a5a");
     return false;
@@ -138,11 +95,8 @@ export function moveItems(
   const st = src[fi];
   if (!st) return false;
 
-  /* Dropping ONTO a container puts the thing INSIDE it rather than swapping
-   * cells with it. Tibia's rule, and the one a player assumes: an open box is
-   * a destination, not an obstacle. Without it, dragging wood onto the spare
-   * backpack in your bag merely traded their positions — the two of them
-   * looked identical afterwards and nothing had gone in. */
+  /* Dropping ONTO a container puts the thing INSIDE it rather than swapping cells with it. Tibia's
+   * rule, and the one a player assumes: an open box is a destination, not an obstacle. */
   if (ti !== null && !(sameRef(from, to) && ti === fi)) {
     const cell = dst[ti];
     if (cell?.items && cell !== st) {
@@ -156,18 +110,11 @@ export function moveItems(
     return true;
   }
 
-  /* THE BOUND RELIC. A mission relic the sage is still waiting for does not
-   * leave the player — not into a chest, not into a body, not into a bag on
-   * the floor. The rule is one relic per head, and a relic parked out of sight
-   * is how one head comes to hold two: the sage finds empty hands, reopens the
-   * echo, and the boss is standing there again with the same cap on.
-   *
-   * Checked HERE because this is the one funnel every move goes through, which
-   * is the same reason weight and the chest budget are checked two lines down.
-   * Moving it about inside the player's own pack is untouched — the rule is
-   * about leaving, not about tidiness. */
-  if (rootOf(from) === "player" && rootOf(to) === "world" && carriesBound(st, P.level)) {
-    tell(g, "the sage is waiting for that — it stays with you", "#e0a06a");
+  /* Bound things stay with their owner. Asked here because this is the one
+   * funnel every move goes through; moving them about inside the player's own
+   * pack is nobody's business. */
+  if (rootOf(from) === "player" && rootOf(to) === "world" && carriesBound(st)) {
+    tell(g, "that stays with you", "#e0a06a");
     return false;
   }
 
@@ -179,18 +126,7 @@ export function moveItems(
     return false;
   }
 
-  /* …and a container may not be buried deeper than the resolver can read.
-   *
-   * MAX_NEST_DEPTH was enforced in exactly one place — `slotsOf`, on the way
-   * OUT — and nothing checked it on the way in. So the seventh nested pack
-   * could be placed and then never opened again: its view ref resolves to
-   * null, the window shows nothing, and `bagWeight` goes on charging the
-   * player for contents no hand can reach. Containers travel whole, so one
-   * drag of a full loot bag was enough to lose everything in it.
-   *
-   * The check belongs here, where there is still a player to tell. The one in
-   * `slotsOf` stays exactly as its comment describes it — the defence against
-   * a corrupt save, not the rule. */
+  /* And a container may not be buried deeper than the resolver reads. */
   if (st.items && depthOf(to) >= MAX_NEST_DEPTH) {
     tell(g, "that pack is already too deep to open", "#d96a5a");
     return false;
@@ -269,21 +205,15 @@ export function closeIfEmpty(g: Game, ref: ContainerRef): void {
 
 /** Take `n` out of a container and put them on the ground (optionally aimed). */
 export function dropFromContainer(g: Game, ref: ContainerRef, index: number, n: number, tx?: number, ty?: number): void {
-  const P = g.player;
   const slots = refSlots(g, ref);
   const st = slots ? slots[index] : null;
   if (!slots || !st) return;
-  /* A body or a bag on the floor has to be within reach to be emptied onto
-   * the ground — the drag that used to be the only thing asking is not the
-   * only way here (the "how many?" chooser can sit open while you walk off),
-   * and a request from a client is no proof of where its player stands. */
+  /* A body or a bag on the floor has to be within reach here too: the "how many?" chooser can sit
+   * open while you walk off. */
   if (rootOf(ref) === "world" && !refUsable(g, ref)) { tell(g, "too far away", "#d96a5a"); return; }
-  /* The other door out of the pack, and the same rule as in `moveItems`: a
-   * relic the sage is still waiting for cannot be put down. The ground is the
-   * easiest hiding place of the lot — it is one drag and the cap is still four
-   * tiles away when Chronos looks at your hands. */
-  if (rootOf(ref) === "player" && carriesBound(st, P.level)) {
-    tell(g, "the sage is waiting for that — it stays with you", "#e0a06a");
+  // the other way out of the pack, and the same rule
+  if (rootOf(ref) === "player" && carriesBound(st)) {
+    tell(g, "that stays with you", "#e0a06a");
     return;
   }
   if (st.items) {
@@ -311,15 +241,9 @@ export function liftFloorStack(g: Game, gi: GroundItem, to: ContainerRef, ti: nu
     tell(g, "it will not fit inside itself", "#d96a5a");
     return;
   }
-  /* Route it through a throwaway one-slot holder so the ONE move with all the
-   * rules in it stays the only code that puts something somewhere. The holder
-   * is not in the world, so its reach was checked above instead — hence
-   * `sourceChecked`. */
+  /* Through a one-slot holder, so that moveItems stays the only code that puts anything anywhere.
+ */
   const shim: Bag = [{ kind: gi.kind, n: gi.n, items: gi.items }];
-  /* A `loose` address rather than a fake corpse. The stack being lifted is
-   * not in any container yet, so it is handed an address that names the shim
-   * directly — which is exactly what the `loose` member exists for, and it
-   * stops this from being a body that pretends to lie on the floor. */
   const via: ContainerRef = { c: "loose", slots: shim };
   if (!moveItems(g, via, 0, to, ti, gi.n, { sourceChecked: true })) return;
   const leftover = shim[0];
@@ -343,10 +267,7 @@ export function wearPackFrom(g: Game, ref: ContainerRef, index: number): void {
   const old = P.pack;
   slots[index] = null;
   P.pack = st;
-  /* The pack being replaced goes INSIDE the new one. It has to go somewhere,
-   * and the alternative — refuse the swap — is a dead end, because the new
-   * pack is almost always sitting in the old one and could not be worn at
-   * all. Detaching first is what keeps that from becoming a cycle. */
+  /* The pack being replaced goes inside the new one. */
   if (old) {
     if (!addStack(st.items!, old)) dropContainerToGround(g, old);
   }
@@ -387,19 +308,15 @@ export function movePackTo(g: Game, to: ContainerRef): void {
   tell(g, "backpack off", "#e0a06a");
 }
 
-/** Take the worn pack off onto the ground. */
-/* The THIRD door out of the pack, and until now the only one with no lock on
- * it at all. Taking the backpack off is one button and it puts the whole tree
- * on the floor — where, because `groundDecays` deliberately never eats a
- * container, it would sit for as long as the character cared to leave it.
- * The two gates in `moveItems` and `dropFromContainer` were guarding the front
- * door while this stood open. */
+/** Take the worn backpack off and put it down, unless something bound is in it:
+ *  a pack on the floor lies there for ever, and that would be the way round
+ *  the rule. */
 export function dropWornPack(g: Game, tx?: number, ty?: number): void {
   const P = g.player;
   const st = P.pack;
   if (!st) return;
-  if (carriesBound(st, P.level)) {
-    tell(g, "the sage is waiting for what is in there — it stays with you", "#e0a06a");
+  if (carriesBound(st)) {
+    tell(g, "something in there stays with you", "#e0a06a");
     return;
   }
   P.pack = null;
@@ -417,7 +334,7 @@ export function unequipInto(g: Game, slot: EqSlot, to: ContainerRef): void {
   if (!dst) return;
   const room = chestRoomLeft(g, to);
   if (room !== null && room < 1) { tell(g, "the chest is full", "#d96a5a"); return; }
-  // worn gear is carried weight already (Etap 3.1e): moving it into one of
+  // worn gear is carried weight already: moving it into one of
   // your own packs weighs nothing extra, and into a chest it only lightens you
   if (!addStack(dst, { kind, n: 1 })) { tell(g, "no room", "#d96a5a"); return; }
   P.eq[slot] = null;

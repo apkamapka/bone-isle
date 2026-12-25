@@ -1,26 +1,20 @@
 /** All toggleable UI panels. Each draws itself and pushes clickable hotspots. */
-import { SPR, iconW, iconH } from "../gfx/sprites.ts";
-import { itemSprite } from "../gfx/itemArt.ts";
+import { buildingSprite, iconW, iconH, itemSprite, slotSprite } from "../gfx/icons.ts";
+import { portrait } from "../gfx/actors.ts";
 import { skills, skillNeed, attackPower, mastery, defenseArmor, shieldBlockMax, distanceSkill } from "../systems/skills.ts";
 import { stance, setStance, STANCES, STANCE_LABEL, STANCE_COLOR } from "../systems/stance.ts";
 import { MIN_HIT_RATIO } from "../config.ts";
 import { STRUCTS, STRUCT_KEYS, canAfford, costText, tierOf, maxTier, upgradeCost, buildCost, countOwned } from "../systems/building.ts";
-import { structSprite } from "../gfx/buildingArt.ts";
-import { outfitSprites } from "../gfx/outfitArt.ts";
 import { RESEARCH, isResearched, towerTierOk, levelOk,
-  ATTUNEMENT, isAttuned, offersFor } from "../systems/tower.ts";
+  isAttuned, offersFor } from "../systems/tower.ts";
 import { ELEMENT_LABEL, ELEMENTS, type Element } from "../systems/elements.ts";
 import { maxActive, pointsFor, offeredTasks, activeTasks, isActive as taskInHand, progressOf, isComplete, rewardFits, pointsEarned, claimsOf } from "../systems/tasks.ts";
 import { SHELF, RANKS, rankIndex, nextRank, shelfLabel, shelfNote, shelfState, type ShelfEntry } from "../systems/shelf.ts";
 import type { TaskReward } from "../systems/tasks.ts";
 import { ITEMS, RECIPES, canCraftAcross, recipeCostText, bagCount, activeArrow, itemInfoLines, countAcross, isContainer, bagSlotsUsed, walletAcross, maxExchange } from "../items.ts";
 import { carryCap, carriedWeight, freeCap } from "../entities/player.ts";
-import { loreRead, stageOf, currentMission } from "../systems/missions.ts";
-import { t } from "../text/speech.ts";
-import { lang } from "../systems/panelPrefs.ts";
-import { SHOPS, sellsFor } from "../entities/npcs.ts";
-import { OUTFIT_COLORS, OUTFITS, HUE_STEPS, SAT_ROWS, zoneLabels, outfitState, wardrobeOutfits, type OutfitZone } from "../systems/outfit.ts";
-import { heroPreviewFrame } from "../gfx/heroSheet.ts";
+import { SHOPS, bestBuyer, whoseRole } from "../entities/npcs.ts";
+import { OUTFIT_COLORS, OUTFITS, HUE_STEPS, SAT_ROWS, zoneLabels, outfitState, wardrobeOutfits, playerDyes, playerLook, OUTFIT_ZONES, type OutfitZone } from "../systems/outfit.ts";
 import { hudText, wrapText, hudLines, hudFont, type HudCtx } from "./hud.ts";
 import type { Player } from "../entities/player.ts";
 import type { StructKey } from "../systems/building.ts";
@@ -31,7 +25,7 @@ import type { Corpse, GroundItem, Npc, Structure } from "../world/types.ts";
 import type { ContainerRef } from "../systems/containers.ts";
 import { slotsOf, stackAt, baseOf, rootOf } from "../systems/containers.ts";
 import type { RefWorld } from "../systems/containers.ts";
-import { homeChests } from "../game.ts";
+import { homeChests, homeWorld } from "../game.ts";
 import type { Game } from "../game.ts";
 import { panelZoom, stepPanelZoom, panelCollapsed, togglePanelCollapsed, panelRows } from "../systems/panelPrefs.ts";
 import { CHROME, panelFrame, popupFrame, raisedBox, sunkenBox, slotCell, buttonBox, keyline, bevelPx, frameInset } from "./chrome.ts";
@@ -40,39 +34,10 @@ import type { Rect } from "./mobile.ts";
 import { drawResizeArrows, drawControlIcon } from "./icons.ts";
 import { audioSettings, setSfxVolume, setAmbientVolume, setVibration, canVibrate, buzz, sfx } from "../audio.ts";
 
-/**
- * Window kinds that may take the phone's side strip.
- *
- * Packs you CARRY, and nothing else.
- *
- * A corpse is deliberately absent: world loot is a thing you empty and walk
- * away from, so it wants a wide, short, throwaway sheet rather than the tall
- * column you keep open all game.
- *
- * A Storage Chest used to be in here and was exactly the same mistake wearing
- * furniture. Radek found it by opening one with no pack open: with nothing
- * else to claim the strip the chest took it, and a fifty-slot grid squeezed
- * into a one-column ruler is the unreadable postage stamp in the corner of
- * that screenshot. With a pack already open the chest fell through to a sheet
- * and looked fine — which is why it survived this long. The test is not "is
- * it a container", it is "do I keep this open while I play": a chest is
- * somewhere you go, like a corpse, not something you carry.
- *
- * "bag" being in this set is the other half of the rule. The strip used to
- * look for `kind === "container"`, which is what a nested pack opens as — but
- * the backpack itself, opened from the tab, is `kind === "bag"`. So the first
- * pack never qualified and the strip went to the SECOND one, which is exactly
- * backwards from what it is for.
- */
+/** Window kinds that may take the phone's side strip. */
 export const STRIP_KINDS: ReadonlySet<string> = new Set(["bag", "container"]);
 
-/**
- * Which open window holds the side strip: the earliest one OPENED, not the
- * earliest in the array.
- *
- * The array is z-order and gets reshuffled every time a window is raised, so
- * reading position 0 would hand the strip to whichever pack you last tapped.
- * `seq` is stamped once at creation and never moves.
+/** Which open window holds the side strip: the earliest one OPENED, not the earliest in the array.
  */
 export function stripCandidate(windows: readonly PanelWindow[]): PanelWindow | undefined {
   let best: PanelWindow | undefined;
@@ -86,38 +51,20 @@ export function stripCandidate(windows: readonly PanelWindow[]): PanelWindow | u
 export type PanelKind =
   | "build" | "skills" | "equip" | "bag" | "quest" | "options"
   | "forge" | "tower" | "loot" | "shop" | "stash" | "tasks" | "wardrobe"
-  /** Morgan's counter in Bonetown: the one place coins change denomination. */
+  /** The money changer's counter: the one place coins change denomination. */
   | "exchange"
   /** TEST ONLY — the whole catalog, one gold a stack. Opened by `/test`. */
   | "test"
   /** A container lying on the ground — the loot bag you left by the corpses. */
   | "floor"
-  /**
-   * A pack opened from inside another container. UNLIKE every other kind,
-   * several of these may be open at once — each addressed by its own `ref`.
-   *
-   * They exist because a single window per kind made two packs in the same
-   * backpack mutually exclusive: you could look in either, never both, so
-   * moving something from one to the other was impossible without a detour
-   * through the bag itself.
-   */
+  /** A pack opened from inside another container. UNLIKE every other kind, several of these may be
+   *  open at once — each addressed by its own `ref`. */
   | "container";
 
 /** Windows that show a container's slots. */
 export const CONTAINER_PANELS: readonly PanelKind[] = ["bag", "stash", "loot", "floor", "container"];
 
-/**
- * Windows that may sit in the sidebar.
- *
- * Equipment docks too: in Tibia the inventory paperdoll is one of the fixed
- * sidebar blocks, and it is narrower than a container window, so it simply
- * centres itself in the column.
- *
- * The Storage Chest is a container and still does NOT dock: it is ten columns
- * wide against the column's four, it carries a second grid and an upgrade
- * button, and it is furniture you walk up to rather than something you carry.
- * Tibia's depot is a big central window for exactly the same reasons.
- */
+/** Windows that may sit in the sidebar. */
 export const DOCKABLE_PANELS: readonly PanelKind[] = ["equip", "bag", "loot", "floor", "container"];
 
 /** Gap between two stacked windows, in design units. */
@@ -126,14 +73,7 @@ const DOCK_GAP = 4;
 /** Height of the grabbable strip along a container window's bottom edge. */
 export const RESIZE_BAR = 6;
 
-/**
- * How many rows of this container to actually show.
- *
- * A container window can be dragged shorter so it takes less of the column,
- * the way Tibia's can. The visible rows are always the FIRST ones, which is
- * what makes this safe to ship before scrolling exists: no slot index ever
- * moves, so item drag-and-drop, drop-on-empty and looting are untouched.
- */
+/** How many rows of this container to actually show. */
 export function visibleRows(kind: PanelKind, totalRows: number): number {
   const want = panelRows(kind);
   if (want <= 0) return totalRows;
@@ -143,21 +83,8 @@ export function visibleRows(kind: PanelKind, totalRows: number): number {
 /** Width of a container window's scrollbar, in design units. */
 export const SCROLLBAR_W = 9;
 
-/**
- * Rows for any container drawn on a phone sheet — a corpse, a pile on the
- * ground, or the second pack.
- *
- * A container shows sixteen slots whatever happens to be in it, so one coin
- * cost four rows of empty frame: on a phone that is nearly half the screen,
- * parked on top of the fight you are still in.
- *
- * So it is sized to the loot instead: one row for a light corpse, two for a
- * heavy one. The cut is at four because four IS one row, and the moment a fifth
- * item lands a second row has to exist anyway.
- *
- * Phone only, and only until the player says otherwise — the -/+ buttons still
- * win, and the desktop keeps the behaviour it had.
- */
+/** Rows for any container drawn on a phone sheet — a corpse, a pile on the ground, or the second
+ *  pack. */
 export function lootRows(
   p: PanelInput, slots: readonly unknown[], allRows: number, cell: number, gap: number,
 ): number {
@@ -169,13 +96,7 @@ export function lootRows(
   return visibleRows(p.win.kind, allRows);
 }
 
-/**
- * How many rows a container shows.
- *
- * In the strip it is however many the strip is tall enough to hold, because the
- * strip's height is fixed and any leftover would just be empty frame. Anywhere
- * else it is the player's saved preference, exactly as before.
- */
+/** How many rows a container shows. */
 export function stripRows(
   p: PanelInput, allRows: number, cell: number, gap: number, chrome: number,
 ): number {
@@ -184,13 +105,7 @@ export function stripRows(
   return Math.max(1, Math.min(allRows, room));
 }
 
-/**
- * The first visible row, clamped to what there is to show.
- *
- * Called every frame rather than trusted, because the container behind the
- * window can shrink under it — loot gets taken, a pack gets emptied — and a
- * stale offset would leave the window staring at rows that no longer exist.
- */
+/** The first visible row, clamped to what there is to show. */
 export function scrollRow(win: PanelWindow, totalRows: number, shownRows: number): number {
   const max = Math.max(0, totalRows - shownRows);
   const at = Math.min(Math.max(0, Math.floor(win.scroll ?? 0)), max);
@@ -199,15 +114,7 @@ export function scrollRow(win: PanelWindow, totalRows: number, shownRows: number
   return at;
 }
 
-/**
- * How many rows of a LIST panel fit on screen, and where the view starts.
- *
- * Long lists used to size the panel to their contents and rely on the auto-fit
- * to squeeze it in. That has a floor of 0.35, so a sixty-item shop still ran
- * off the top and bottom of the display — and everything that did fit was too
- * small to read. Capping the rows and scrolling is the only answer that keeps
- * the text the size it was designed at.
- */
+/** How many rows of a LIST panel fit on screen, and where the view starts. */
 export function listView(
   p: PanelInput, total: number, rowH: number, chrome: number,
 ): { first: number; count: number } {
@@ -216,14 +123,7 @@ export function listView(
   return { first: scrollRow(p.win, total, count), count };
 }
 
-/**
- * The scrollbar down the right of a shortened container.
- *
- * Two arrow buttons and a thumb. The thumb is not draggable: on a four-row bag
- * showing two there are exactly two positions, so a drag would be a fussier
- * way to do what one click already does. Clicking the track above or below the
- * thumb pages by a screenful, which is the part people reach for.
- */
+/** The scrollbar down the right of a shortened container. */
 function scrollBar(
   p: PanelInput, x: number, y: number, h: number,
   totalRows: number, shownRows: number, at: number,
@@ -262,21 +162,10 @@ function scrollBar(
   }
 }
 
-/**
- * Draw the resize grip and register the window's foot.
- *
- * Windows that are showing everything they have still get the grip: it is the
- * only way to discover that a window can be resized at all.
- */
+/** Draw the resize grip and register the window's foot. */
 function resizeGrip(p: PanelInput, x: number, y: number, w: number, h: number): void {
   const { ctx, scale: S } = p.hud;
-  /* No foot on a sheet, and this is not a nicety.
-   *
-   * A sheet is pinned to the bottom of its band and auto-fitted to it, so
-   * dragging the foot changes a height that the anchor immediately converts
-   * into a move — the foot slides out from under the finger, the next pointer
-   * event reads a different row count, and the window shakes for as long as you
-   * hold it. Nothing is lost: the title bar's own -/+ still change the rows. */
+  /* No foot on a sheet, and this is not a nicety. */
   if (p.sheet) { p.win.resizeBar = null; return; }
   /* One rect for both the highlight and the hit test. A strip that lights up
    * somewhere you cannot actually grab is worse than no highlight at all. */
@@ -292,21 +181,10 @@ function resizeGrip(p: PanelInput, x: number, y: number, w: number, h: number): 
   p.win.resizeBar = { x, y: by, w, h: bar };
 }
 
-/**
- * A sheet may grow this much over its natural size and no further.
- *
- * Growth is what makes a four-column grid finger-sized on a phone; the ceiling
- * is what stops a two-row panel being blown up until scrolling it is a chore.
- */
+/** A sheet may grow this much over its natural size and no further. */
 export const SHEET_MAX_GROW = 2.2;
 
-/**
- * Scroll buttons for a sheet that is taller than its band.
- *
- * Drawn AFTER the window is unclipped, so they ride above it rather than
- * scrolling away with the content they control. A page at a time, less an
- * overlap, because losing your place is the one thing a long list must not do.
- */
+/** Scroll buttons for a sheet that is taller than its band. */
 function sheetScrollBar(p: PanelInput, s: Rect, over: number): void {
   const { ctx } = p.hud;
   const win = p.win;
@@ -340,19 +218,7 @@ function sheetScrollBar(p: PanelInput, s: Rect, over: number): void {
   ctx.fillRect(bx + Math.round(bs * 0.32), thumbY, Math.round(bs * 0.36), thumbH);
 }
 
-/**
- * The column's own scrollbar: a slim track down its right edge.
- *
- * Deliberately NOT the sheet's arrows-plus-track. Those buttons are sized for
- * a thumb and would eat a sixth of a 220-pixel column for a control a mouse
- * does not need — on a desktop the wheel is the scroll gesture and the bar is
- * a POSITION READOUT that also happens to be draggable. So: no arrows, a
- * three-pixel track, and it only appears when there is somewhere to go.
- *
- * It sits in the column's padding rather than inside the content lane, so
- * turning it on does not make every docked window a few pixels narrower and
- * break the exact fit the whole column is built around.
- */
+/** The column's own scrollbar: a slim track down its right edge. */
 function drawDockScrollBar(
   ctx: CanvasRenderingContext2D, hotspots: Hotspot[], d: DockLayout,
 ): void {
@@ -385,42 +251,18 @@ export function isDocked(win: PanelWindow, dock: DockLayout): boolean {
   return dock.w > 0 && win.docked !== false && DOCKABLE_PANELS.includes(win.kind);
 }
 
-/**
- * The width a docked window must be. Every dockable window is naturally
- * `DOCK_INNER` units wide (that is where the constant came from), so at the
- * column's own unit this is an exact fit and nothing is rescaled — the
- * narrower corpse grid simply centres itself, which keeps a stack of windows
- * flush down one edge.
- */
+/** The width a docked window must be. */
 function dockedW(p: PanelInput, natural: number): number {
   return isDocked(p.win, p.dock) ? p.dock.innerW : natural;
 }
 
-/**
- * Where this window's top-left corner goes.
- *
- * Fourteen windows used to carry their own copy of the centring expression,
- * which is why there was nowhere to put docking. Docked windows stack from
- * the top of the free area, measured against the windows already drawn THIS
- * frame — the array is drawn in order, so their rects are fresh and the stack
- * never lags a frame behind.
- */
+/** Where this window's top-left corner goes. */
 function anchor(p: PanelInput, w: number, h: number): { x: number; y: number } {
   const { screenW, screenH, scale: S } = p.hud;
   const d = p.dock;
-  /* A phone has exactly one place a panel can go, so there is nothing to
-   * decide: the sheet band, bottom-aligned. Bottom rather than top because the
-   * panel's own footer — close button, scroll arrows, slot counter — then sits
-   * next to the deck within the thumb's reach, while the part that scrolls off
-   * the top is the part you only read. */
-  /* The strip is docked, so it takes no offset at all.
-   *
-   * This is what pushed it back off the edge: a bag window carries a desktop
-   * starting offset of -120 design units, meant to keep a fresh window clear of
-   * the others, and the sheet branch below was dutifully adding it. On a phone
-   * that is most of a thumb's width of map covered for no reason. Right-aligned
-   * rather than centred, so the panel hugs the glass even when it comes out
-   * narrower than the lane it was given. */
+  /* A phone has exactly one place a panel can go, so there is nothing to decide: the sheet band,
+   * bottom-aligned. */
+  /* The strip is docked, so it takes no offset at all. */
   if (p.strip) {
     const s = p.strip;
     const over = Math.max(0, h - s.h);
@@ -432,10 +274,7 @@ function anchor(p: PanelInput, w: number, h: number): { x: number; y: number } {
   if (p.sheet) {
     const s = p.sheet;
     const band = p.sheetBand ?? { top: s.y, bottom: s.y + s.h };
-    /* Free in both axes, clamped to the screen. Vertical-only was the first
-     * answer and it was too clever: a full-width sheet has little to gain from
-     * moving sideways, but "little" is not "nothing", and taking the axis away
-     * meant the window fought the finger instead of following it. */
+    /* Free in both axes, clamped to the screen. */
     const cx = Math.round(s.x + (s.w - w) / 2 + p.win.offset.x);
     const x = Math.round(Math.max(0, Math.min(Math.max(0, screenW - w), cx)));
 
@@ -461,17 +300,7 @@ function anchor(p: PanelInput, w: number, h: number): { x: number; y: number } {
     return { x, y: settled };
   }
   if (isDocked(p.win, d)) {
-    /* The column SCROLLS now.
-     *
-     * It used to spill: a window that did not fit was quietly un-docked and
-     * left floating over the map, which is the behaviour Radek hit — open a
-     * fourth thing and it lands on top of the game. The comment that used to
-     * sit here said "rather than invent a scrollbar", and inventing the
-     * scrollbar turned out to be the smaller job.
-     *
-     * Windows still float when the player DRAGS one out; that is a choice, and
-     * it stays. What is gone is the column making that choice for them.
-     */
+    /* The column scrolls: a window that does not fit stays in it and is reached by scrolling. */
     let y = d.stackTop - dockScroll();
     for (const q of p.ui.windows) {
       if (q === p.win) break;
@@ -492,34 +321,12 @@ export interface Hotspot {
   y: number;
   w: number;
   h: number;
-  /**
-   * (x, y) is the actual point pressed, in the same screen space as this
-   * rect — not just "this hotspot fired". Most closures ignore it (a toggle
-   * or an equip slot only cares THAT it was hit), which is why every existing
-   * `fn: () => {...}` keeps compiling unchanged: a function is always
-   * assignable where fewer parameters are declared than the caller supplies.
-   * Added for the minimap's click-to-walk, the first hotspot that needs to
-   * know WHERE inside its own rect the press landed.
-   */
+  /** (x, y) is the actual point pressed, in the same screen space as this rect — not just "this
+   *  hotspot fired". */
   fn: (x: number, y: number) => void;
-  /**
-   * The sidebar's scroll track. Marked rather than positioned-by-guesswork so
-   * the pointer layer can start a DRAG on it — a plain hotspot only knows how
-   * to be clicked, and a track that jumps a page on click is not what a
-   * desktop scrollbar does.
-   */
+  /** The sidebar's scroll track. */
   dockTrack?: boolean;
-  /**
-   * A control on the HUD EDIT toolbar.
-   *
-   * The rebind picker is modal and lays a full-screen scrim over everything,
-   * pushed after the toolbar — and the click sweep runs backwards, so the
-   * scrim was winning: pressing + while the picker was open closed the picker
-   * instead of adding a row of hotkeys. The toolbar is the one surface that
-   * must stay live underneath, because it is where the picker was opened FROM
-   * and where the bar's length is set. Marked rather than positioned, so the
-   * next button added to that row inherits the rule for free.
-   */
+  /** A control on the HUD EDIT toolbar. */
   editBar?: boolean;
 }
 
@@ -545,12 +352,7 @@ export interface ItemSlot {
 /** One open, draggable window. Multiple can be open at once (z-order = array order). */
 export interface PanelWindow {
   kind: PanelKind;
-  /**
-   * Container windows: the container this window shows, as an ABSOLUTE
-   * address. Replaced the old "root kind plus a trail of slot indices"
-   * because a trail can only ever describe ONE path per window kind, and the
-   * player needs two packs from the same bag side by side.
-   */
+  /** Container windows: the container this window shows, as an ABSOLUTE address. */
   ref?: ContainerRef;
   /** User drag offset from the panel's default anchor. */
   offset: { x: number; y: number };
@@ -560,76 +362,24 @@ export interface PanelWindow {
   titleBar: { x: number; y: number; w: number; h: number } | null;
   /** Auto-fit factor (≤1) applied to this window so it never spills off-screen. */
   fit?: number;
-  /**
-   * Torn out of the phone's side strip by dragging it, and living as an
-   * ordinary sheet from now on. Without this the strip would be the one window
-   * on the phone that refuses to follow your finger.
-   */
+  /** Torn out of the phone's side strip by dragging it, and living as an ordinary sheet from now
+   *  on. */
   stripOut?: boolean;
   /** Creation order, so "the first pack you opened" survives z-order raising. */
   seq?: number;
-  /**
-   * Last settled top edge as a sheet, in screen px.
-   *
-   * A sheet is pinned to the BOTTOM of its band, so its top is derived from its
-   * own height — and any content that measures a pixel taller on one frame than
-   * the next drags the whole window, and everything the finger is aiming at,
-   * up and down with it. Remembering where it settled and ignoring changes of a
-   * pixel or two turns that shiver into stillness.
-   */
+  /** Last settled top edge as a sheet, in screen px. */
   sheetY?: number;
-  /**
-   * How far the sheet VIEWPORT is scrolled, in screen px.
-   *
-   * Distinct from `scroll`, which walks a container's rows. This one moves the
-   * whole window behind a window-shaped hole, and it exists because the first
-   * version had no such hole: a panel taller than the band was SHRUNK to fit,
-   * so a shopkeeper with forty wares came out as a finger-wide ribbon of
-   * unreadable text. Long lists are not a container problem — the shop, the
-   * forge, the tower and the task board all have them — so the fix belongs
-   * here, where every panel passes through, rather than in each of them.
-   */
+  /** How far the sheet VIEWPORT is scrolled, in screen px. */
   sheetScroll?: number;
-  /**
-   * How far this window overflows its sheet, in screen px; 0 when it fits.
-   *
-   * Published so the pointer handler can tell the two kinds of window apart.
-   * A window that fits MOVES when you drag it; one that overflows is already
-   * filling the band and clipped to it, so moving it and scrolling it are the
-   * same gesture — and reading this is how the drag knows which one it is
-   * doing. Before it existed, half the windows on the phone simply ignored
-   * being dragged, which is the sort of thing that reads as a broken app.
-   */
+  /** How far this window overflows its sheet, in screen px; 0 when it fits. */
   sheetOver?: number;
-  /**
-   * How far this window can be scrolled, in rows. Zero means it cannot.
-   *
-   * Written while drawing, so the wheel handler can serve container grids and
-   * list panels through one path instead of re-deriving each kind's extent.
-   */
+  /** How far this window can be scrolled, in rows. Zero means it cannot. */
   scrollMax?: number;
-  /**
-   * First visible row when the window is too short to show them all.
-   *
-   * Rows, not cells. Reset whenever the window navigates somewhere else, so a
-   * pack you walk into never opens already scrolled.
-   */
+  /** First visible row when the window is too short to show them all. */
   scroll?: number;
-  /**
-   * The strip along the bottom edge you can grab to resize the window.
-   *
-   * Set while drawing, like `titleBar`, so the pointer handler in main.ts can
-   * hit-test it without knowing anything about how the window is laid out.
-   */
+  /** The strip along the bottom edge you can grab to resize the window. */
   resizeBar?: { x: number; y: number; w: number; h: number } | null;
-  /**
-   * Sitting in the right-hand column rather than floating over the map.
-   *
-   * UNDEFINED means "yes, if you can" — a container opens docked without
-   * anyone having to ask for it, which is the whole point. Only dragging one
-   * out ever writes `false`, so the preference is remembered per window and
-   * a torn-out backpack stays torn out.
-   */
+  /** Sitting in the right-hand column rather than floating over the map. */
   docked?: boolean;
 }
 
@@ -645,9 +395,9 @@ export interface UiState {
   /** The container on the ground whose window is open, if any. */
   floor: GroundItem | null;
   shopTab: "buy" | "sell";
-  /** Which tab of Grizelda's board is showing: the errands or her shelf. */
+  /** Which tab of the task board is showing: the errands or the shelf. */
   taskTab: "tasks" | "shop";
-  /** Which tab of the Forge window is showing (Etap 24). */
+  /** Which tab of the Forge window is showing. */
   forgeTab: "craft" | "smelt" | "gems";
   /** Which page of the TEST window's grid is showing. */
   testPage: number;
@@ -681,7 +431,6 @@ export interface PanelActions {
   testGrant: (kind: ItemKind) => void;
   makeGem: () => void;
   upgrade: (s: Structure) => void;
-  attune: (el: Element) => void;
   research: (id: string) => void;
   buyOffer: (id: string) => void;
   buyCrystal: (id: string) => void;
@@ -693,21 +442,12 @@ export interface PanelActions {
   acceptTask: (id: string) => void;
   abandonTask: (id: string) => void;
   handInTask: (id: string) => void;
-  /** Buy one thing off Grizelda's shelf (Etap 92). */
+  /** Buy one thing with Task Points. */
   buyShelf: (id: string) => void;
-  /** Put on another owned outfit at the Wardrobe (Etap 92). */
+  /** Put on another owned outfit at the Wardrobe. */
   wearOutfit: (id: string) => void;
   moveStack: (ref: ContainerRef, index: number) => void;
-  /** Walk this window down into the container sitting in slot `index`. */
-  /** Open the container in slot `index` of `ref` — in its own window. */
-  /**
-   * Walk into the pack in `index` of `ref`.
-   *
-   * `win` is the window the click came from, and it decides everything: if
-   * that window is the one already showing `ref`, it navigates IN PLACE the
-   * way Tibia does. Only a click from somewhere else — the chest window draws
-   * your backpack in its lower half — opens a window of its own.
-   */
+  /** Walk into the pack in `index` of `ref`. */
   openNested: (ref: ContainerRef, index: number, win: PanelWindow) => void;
   /** Back up to the container holding this one. */
   navUp: (ref: ContainerRef, win: PanelWindow) => void;
@@ -721,11 +461,9 @@ export interface PanelActions {
   cycleAmmo: () => void;
   splitConfirm: (mode: "store" | "take" | "drop" | "throw" | "move") => void;
   /** Mint `n` platinum out of `n` hundred gold, or break `n` platinum back
-   *  into gold. Morgan's counter is the only caller — coins have no
+   *  into gold. The money changer is the only caller: coins have no
    *  denomination verb of their own anywhere else in the game. */
   exchangeCoins: (to: "goldCoin" | "platinumCoin", n: number) => void;
-  /** Put a mission's chronicle back on screen. */
-  readLore: (id: string) => void;
   close: (kind: PanelKind) => void;
 }
 
@@ -743,37 +481,18 @@ export interface PanelInput {
   win: PanelWindow;
   /** Geometry of the docked sidebar; zero-width when there is no sidebar. */
   dock: DockLayout;
-  /**
-   * On a portrait phone, the band a panel is allowed to occupy: full width,
-   * pinned against the thumb deck. Absent everywhere else.
-   *
-   * A sheet is not a floating window that happens to sit near the bottom. It
-   * has no free position — dragging it could only make it worse — and it is
-   * sized to the band rather than to its own contents, which is the opposite of
-   * every other window here and the reason it needs a field of its own.
-   */
+  /** On a portrait phone, the band a panel is allowed to occupy: full width, pinned against the
+   *  thumb deck. Absent everywhere else. */
   sheet?: Rect | null;
   /** How far up and down a sheet may be dragged; the world band's edges. */
   sheetBand?: { top: number; bottom: number } | null;
-  /**
-   * Set on the ONE container docked to the phone's side strip.
-   *
-   * Its presence changes how a container draws itself: one column instead of
-   * four, and as many rows as the strip is tall rather than as many as the
-   * saved preference asks for. A four-column grid squeezed into a strip would
-   * be four columns of specks; one column of full-size cells is the point.
-   */
+  /** Set on the ONE container docked to the phone's side strip. */
   strip?: Rect | null;
 }
 
-/**
- * The resolution context a container address needs.
- *
- * Panels already carry the whole `Game`, so this costs nothing to assemble and
- * saves threading a fourth argument through every grid-drawing function.
- */
+/** The resolution context a container address needs. */
 const refCtx = (p: PanelInput): RefWorld =>
-  ({ bag: p.player.bag, world: p.game.current, home: p.game.worlds.home });
+  ({ bag: p.player.bag, world: p.game.current, home: homeWorld(p.game) });
 
 /** A small square title-bar button; returns nothing, pushes its hotspot. */
 function titleBtn(
@@ -796,11 +515,9 @@ function titleBtn(
   p.hotspots.push({ x: bx - 1.5 * S, y: by - 2 * S, w: bs + 3 * S, h: bs + 4 * S, fn });
 }
 
-/**
- * Panel chrome: frame, title bar with drag grip and the [−][+][▾][X] buttons.
- * Returns TRUE when the body should be drawn; FALSE when the window is rolled
- * up to its title bar (Tibia-style), in which case only the bar was drawn.
- */
+/** Panel chrome: frame, title bar with drag grip and the [−][+][▾][X] buttons. Returns TRUE when
+ *  the body should be drawn; FALSE when the window is rolled up to its title bar (Tibia-style), in
+ *  which case only the bar was drawn. */
 function goldPanel(p: PanelInput, x: number, y: number, w: number, h: number, title: string): boolean {
   const { ctx, scale: S } = p.hud;
   const kind = p.win.kind;
@@ -836,10 +553,7 @@ function goldPanel(p: PanelInput, x: number, y: number, w: number, h: number, ti
   ctx.moveTo(bx + bs - 3.5 * S, by + 3.5 * S);
   ctx.lineTo(bx + 3.5 * S, by + bs - 3.5 * S);
   ctx.stroke();
-  /* In the strip only the close box fits, or means anything. Four buttons
-   * crammed into one column's width overlapped into an unreadable smear, and
-   * three of the four were lying: the strip sets its own row count from its
-   * height, and zooming a window that is sized to the screen edge does nothing. */
+  /* In the strip only the close box fits, or means anything. */
   if (!p.strip) {
     // collapse / expand toggle
     bx -= bs + gap;
@@ -863,44 +577,12 @@ function hovering(p: PanelInput, x: number, y: number, w: number, h: number): bo
   return p.mouse.sx >= x && p.mouse.sx < x + w && p.mouse.sy >= y && p.mouse.sy < y + h;
 }
 
-/**
- * Draw a sprite as a UI icon. `sc` is screen px per LEGACY (16-px-era) art
- * pixel — iconW/iconH divide the bake scale back out, so every call site keeps
- * the number it was authored with and every icon keeps its exact footprint,
- * however chunky the underlying sprite got.
- */
+/** Draw a sprite as a UI icon. */
 function icon(p: PanelInput, spr: HTMLCanvasElement, x: number, y: number, sc: number): void {
   p.hud.ctx.imageSmoothingEnabled = false;
   p.hud.ctx.drawImage(spr, x, y, iconW(spr, sc), iconH(spr, sc));
 }
 
-/**
- * REMOVED: the hover tooltip.
- *
- * Resting the mouse on a bag slot used to pop a card with the item's weight
- * and value. It was cheap to add and it is wrong: a card appears over your
- * inventory every time the cursor crosses it on the way somewhere else, so
- * the information you did not ask for covers the slots you were reaching
- * for. Looking is a thing you DO — right-click, Look — not a thing that
- * happens to you for moving a mouse.
- *
- * The card itself is unchanged and still lives in `drawInspect`; only the way
- * in changed. What follows the removal is that the panels no longer need to
- * know where the cursor is in order to describe things, which is why the
- * queue variables are gone rather than merely unset.
- */
-/*
- * REMOVED: the Look toggle that sat on every container's title bar.
- *
- * It was the third way into the same mode — the L key, this button, and now
- * the drop-down's LOOK on a phone and right-click → Look on a desktop. Three
- * doors into one room, each with its own hit box carved out of the title
- * bar's drag region, and one of them repeated on every open window.
- *
- * The mode itself is alive and is reached the two ways above; only the button
- * is gone. `p.act.toggleLook` stays in the action set because the L key still
- * calls it.
- */
 
 /** Centered inspect popup (mobile/keyboard Look). Tap it or press Esc to close. */
 function drawInspect(base: Omit<PanelInput, "win">): void {
@@ -915,22 +597,7 @@ function drawInspect(base: Omit<PanelInput, "win">): void {
   const spr = itemSprite(kind);
   const iw = iconW(spr, 2 * S);
 
-  /* THE CARD IS SIZED FROM WHAT IT WILL ACTUALLY DRAW.
-   *
-   * Two things used to be wrong and both showed up as the same symptom — a
-   * line running out through the right-hand border:
-   *
-   *   the width was measured in plain `monospace` and painted in
-   *   `'Courier New'`, which is wider, so every box was a little too small;
-   *
-   *   and the TITLE was measured as if it started at the left padding when it
-   *   is actually drawn past the icon, so a long name overran by the width of
-   *   its own picture.
-   *
-   * Beyond that the card now has a CEILING. "Defense 17 (higher of shield /
-   * weapon counts)" is a sentence, and a sentence has no natural maximum — on
-   * a phone the box would simply grow wider than the screen. So the text wraps
-   * and the card grows DOWNWARDS, which it has room to do. */
+  /* The card is sized from what it will draw: every line is wrapped or cut to the room there is. */
   const roomW = screenW - pad * 4;
   const titleIndent = iw + 8 * S;
   const budget = Math.max(80 * S, Math.min(360 * S, roomW) - pad * 2);
@@ -977,22 +644,14 @@ function drawSplit(base: Omit<PanelInput, "win">): void {
     acts.push(["Drop", "drop"]);
     acts.push(["Throw", "throw"]); // arm a throw: the next map tap is the target
   }
-  /* NO COIN VERB HERE any more. Changing denomination used to be offered in
-   * this dialog and in the long-press menu; both are gone. It is a service
-   * Morgan performs in Bonetown, at his counter, which is where
-   * Tibia always put it — a stack of gold in the wildlands is a stack of gold
-   * until you carry it back to town. */
+  // Changing coins is the money changer's job, not this window's.
   acts.push(["Cancel", "drop"]);
 
   const actFs = 8 * S;
   const actGap = 6 * S;
   const actPad = 14 * S; // side padding inside each button, so text never touches its own border
-  /* THE ROW IS SIZED FROM ITS OWN LABELS, THE SAME LESSON THE INSPECT CARD
-   * LEARNED (see drawInspect above): five short verbs fit 210 design-px fine,
-   * which is where that number came from, but "Platinum" next to "Cancel"
-   * does not. Measuring first and only growing the dialog when the labels
-   * actually need it keeps the common 3-button case exactly the size it
-   * always was. */
+  /* The row is sized from its own labels: "Platinum" next to "Cancel" is wider than the usual
+   * verbs. */
   ctx.font = hudFont(actFs, true);
   let widestAct = 0;
   for (const [lbl] of acts) widestAct = Math.max(widestAct, ctx.measureText(lbl).width);
@@ -1077,17 +736,9 @@ export function drawPanels(
       : sheets && sheets.length
         ? sheets[Math.min(sheetAt++, sheets.length - 1)]
         : null;
-    /* Draw each window at the panel scale, times the user's per-window zoom,
-     * shrunk by its auto-fit factor so it can never spill off-screen.
-     *
-     * A DOCKED window skips both: it is drawn at the plain base scale, which
-     * is the one scale at which its natural width equals the column's. Zoom
-     * and auto-fit would each break that fit, and a column of windows that
-     * do not line up is worse than no column. */
-    /* A docked window is drawn at the COLUMN's unit, at full size. The column
-     * has its own fixed-pixel ruler precisely so that windows in it need not
-     * be shrunk; per-window zoom and auto-fit are skipped because the column
-     * has one width and a stack that does not line up is worse than none. */
+    /* Draw each window at the panel scale, times the user's per-window zoom, shrunk by its auto-fit
+     * factor so it can never spill off-screen. */
+    /* A docked window is drawn at the COLUMN's unit, at full size. */
     const docked = isDocked(win, dock) && !sheet;
     hud.scale = docked ? dock.s : baseScale * panelZoom(win.kind) * (win.fit ?? 1);
     const p: PanelInput = { ...base, win, dock, sheet, sheetBand: band, strip: onStrip ? strip : null };
@@ -1095,10 +746,9 @@ export function drawPanels(
      * hitboxes start so the ones that end up outside the hole can be dropped.
      * A button you cannot see but can still press is worse than no button. */
     const overflowing = !!sheet && !!win.rect && win.rect.h > sheet.h;
-    /* A docked window is clipped to the stack band for the same reason a sheet
-     * is clipped to its own: scrolled up, its top half now lies over the fixed
-     * blocks, and scrolled down its foot lies over the map. Same treatment,
-     * same hitbox trim afterwards. */
+    /* A docked window is clipped to the stack band for the same reason a sheet is clipped to its
+     * own: scrolled up, its top half now lies over the fixed blocks, and scrolled down its foot
+     * lies over the map. */
     const clipDock = docked && dock.w > 0;
     const hsFrom = base.hotspots.length;
     const isFrom = base.itemSlots.length;
@@ -1165,19 +815,7 @@ export function drawPanels(
       const natW = win.rect.w / cur;
       const natH = win.rect.h / cur;
       if (sheet) {
-        /* WIDTH decides, and height is not consulted at all.
-         *
-         * Taking the smaller of the two was the bug behind the ribbon-shaped
-         * shop: a panel whose natural height ran to three screens got a factor
-         * of about a third, and everything in it — text, icons, prices — shrank
-         * with it. Height overflow is not a sizing problem, it is a scrolling
-         * problem, and it is handled by the viewport below.
-         *
-         * Width alone is also what makes this stable: a panel's width in design
-         * units does not depend on the scale it is drawn at, so the factor
-         * settles on the first frame and stays there. Wrapped text changes a
-         * panel's HEIGHT as it grows, which is exactly the loop that could set
-         * a bottom-pinned window shivering. */
+        /* WIDTH decides, and height is not consulted at all. */
         win.fit = Math.max(0.35, Math.min(SHEET_MAX_GROW, sheet.w / natW));
       } else {
         const f = Math.min(1, (hud.screenW * 0.96) / natW, (hud.screenH * 0.96) / natH);
@@ -1210,15 +848,13 @@ function drawBuild(p: PanelInput): void {
   const { scale: S } = hud;
   const w = 268 * S;
   const baseRowH = 44 * S;
-  const home = p.game.worlds.home;
+  const home = homeWorld(p.game);
   const chests = homeChests(p.game);
   /** Width the two wrapped lines of a row have to live in. */
   const textW = w - 60 * S;
 
-  /* Rows are MEASURED before the panel is sized, because a cost line that
-   * wraps makes its row taller and the frame has to be tall enough to hold it.
-   * Cutting the line with an ellipsis was the previous answer and it was the
-   * wrong one: the numbers are the entire reason the line exists. */
+  /* Rows are MEASURED before the panel is sized, because a cost line that wraps makes its row
+   * taller and the frame has to be tall enough to hold it. */
   interface Row {
     key: typeof STRUCT_KEYS[number];
     def: typeof STRUCTS[keyof typeof STRUCTS];
@@ -1230,14 +866,8 @@ function drawBuild(p: PanelInput): void {
   }
   const rows: Row[] = STRUCT_KEYS.map((key) => {
     const def = STRUCTS[key];
-    // The best one standing decides what this row offers: nothing built yet
-    // means "build tier I", otherwise it means "raise the one you have".
-    //
-    // Structures you may own several of never offer an upgrade here, because
-    // the row cannot say WHICH one it would raise — it used to silently pick
-    // the best, which left every other copy unraisable. Those are upgraded
-    // from their own window instead, where the player has already picked one
-    // by opening it, and this row only ever sells another at tier I.
+    // The best one standing decides what this row offers: nothing built yet means "build tier I",
+    // otherwise it means "raise the one you have".
     let owned: Structure | null = null;
     for (const st of home.structures) {
       if (st.key === key && (!owned || tierOf(st) > tierOf(owned))) owned = st;
@@ -1282,7 +912,7 @@ function drawBuild(p: PanelInput): void {
     // picture beside "Upgrade to II" is then the thing being paid for. A maxed
     // row has nothing left to offer and shows what it owns.
     const shown = many ? 1 : maxed ? tier : Math.min(top, tier + 1);
-    const spr = structSprite(key, shown);
+    const spr = buildingSprite(key, shown);
     // Drawn buildings stand three tiles tall and would burst the row, so the
     // fit is allowed to go fractional below 1x. At or above it, whole steps
     // only — that is what keeps the small baked sprites crisp.
@@ -1322,7 +952,7 @@ function drawPlacingHint(p: { hud: HudCtx; ui: UiState }): void {
   if (!key) return;
   const msg = hud.touchInput
     ? `Placing: ${STRUCTS[key].name} — tap a tile to aim, tap it again to build`
-    : `Placing: ${STRUCTS[key].name} — click any clear grass on Home Isle ([Esc] cancel)`;
+    : `Placing: ${STRUCTS[key].name} — click a clear spot on your ship ([Esc] cancel)`;
   hudText(hud, msg, hud.screenW / 2, (hud.contentTop ?? 0) + 18 * hud.scale, 9 * hud.scale, "#9fe8a8", "center", true);
 }
 
@@ -1390,13 +1020,7 @@ function drawSkills(p: PanelInput): void {
     hudText(hud, "Hungry — eat food to regenerate", x + 10 * S, ry + 53 * S, 7 * S, "rgba(224,160,106,.9)");
   }
 
-  /* Whatever a rune is currently doing to you, on one line.
-   *
-   * FURY'S DEBT IS THE REASON THIS LINE EXISTS. Three of these effects are
-   * pleasant and a player who forgets one loses nothing; the debt takes 30%
-   * of the bar every five seconds for five minutes, and a number that large
-   * with no clock attached to it is indistinguishable from a bug. It is
-   * listed first and it is listed in red. */
+  /* Whatever a rune is currently doing to you, on one line. */
   const b = pl.buffs;
   const secs = (v: number) => `${Math.ceil(v)}s`;
   const marks: [string, string][] = [];
@@ -1429,21 +1053,14 @@ function skillBar(p: PanelInput, x: number, y: number, w: number, h: number, fra
 
 /* ---------------- Equipment ---------------- */
 
-const SLOT_ICONS: Readonly<Record<EqSlot, HTMLCanvasElement>> = {
-  amulet: SPR.eqAmulet, head: SPR.eqHead, ring: SPR.eqRing,
-  weapon: SPR.sword, body: SPR.eqBody, shield: SPR.eqShield,
-  legs: SPR.eqLegs, boots: SPR.eqBoots,
-};
 const SLOT_LABEL: Readonly<Record<EqSlot, string>> = {
   amulet: "Amulet", head: "Head", ring: "Ring", weapon: "Weapon",
   body: "Body", shield: "Shield", legs: "Legs", boots: "Boots",
 };
 
-/**
- * Equipment grid arranged like Tibia's paperdoll: amulet & head up top, the two
- * hands flanking the body, ring & legs below, boots at the foot, and the ammo
- * slot the player loads by hand. Empty cells keep the diamond.
- */
+/** Equipment grid arranged like Tibia's paperdoll: amulet & head up top, the two hands flanking the
+ *  body, ring & legs below, boots at the foot, and the ammo slot the player loads by hand. Empty
+ *  cells keep the diamond. */
 type EqCell = EqSlot | "ammo" | "backpack" | null;
 const EQ_LAYOUT: readonly EqCell[] = [
   "amulet", "head",   "backpack",
@@ -1473,10 +1090,9 @@ function drawEquip(p: PanelInput): void {
     const cy = gy + Math.floor(i / cols) * (slot + gap);
 
     if (cell === "backpack") {
-      /* A REAL slot now, not a button that opens a window. The backpack is a
-       * thing you wear: drag one in to put it on, drag it out to take it off,
-       * and with the slot empty you are carrying nothing to carry things in.
-       * That is Tibia, and it is what makes a backpack worth 40 gold. */
+      /* A REAL slot now, not a button that opens a window. The backpack is a thing you wear: drag
+       * one in to put it on, drag it out to take it off, and with the slot empty you are carrying
+       * nothing to carry things in. */
       const worn = player.pack;
       slotCell(ctx, cx, cy, slot, slot, S, {
         hover: hovering(p, cx, cy, slot, slot),
@@ -1486,10 +1102,7 @@ function drawEquip(p: PanelInput): void {
       ctx.globalAlpha = worn ? 1 : 0.35;
       icon(p, spr, cx + (slot - iconW(spr, 2 * S)) / 2, cy + (slot - iconH(spr, 2 * S)) / 2 - 3 * S, 2 * S);
       ctx.globalAlpha = 1;
-      /* Registered as a drop target EVEN WHEN EMPTY. An empty slot that is not
-       * a target is the one state you can never get out of: with no pack worn
-       * there is nowhere to drag a pack to, so taking your backpack off would
-       * be permanent. */
+      /* Registered as a drop target EVEN WHEN EMPTY. */
       p.itemSlots.push({ x: cx, y: cy, w: slot, h: slot, index: 0, kind: "backpack", n: worn ? 1 : 0, eqSlot: "pack" });
       if (worn) {
         const used = (worn.items ?? []).filter((q) => q !== null).length;
@@ -1507,17 +1120,16 @@ function drawEquip(p: PanelInput): void {
         hover: hovering(p, cx, cy, slot, slot),
         accent: ammoKind ? CHROME.slotFilled : undefined,
       });
-      const spr = ammoKind ? itemSprite(ammoKind) : SPR.arrow;
+      const spr = ammoKind ? itemSprite(ammoKind) : itemSprite("arrow");
       ctx.globalAlpha = ammoKind ? 1 : 0.4;
       icon(p, spr, cx + (slot - iconW(spr, 2 * S)) / 2, cy + (slot - iconH(spr, 2 * S)) / 2 - 3 * S, 2 * S);
       ctx.globalAlpha = 1;
       if (ammoKind) {
         const n = bagCount(player.bag, ammoKind);
         hudText(hud, `${n}`, cx + slot - 3 * S, cy + slot - 6 * S, 7 * S, "#ffe9a8", "right");
-        // Registered so the long-press/right-click context menu can find it —
-        // without this the Ammo cell was the one paperdoll slot "Look" could
-        // never reach, even though the same arrows in the bag work fine.
-        // lookOnly keeps it out of probeSlotDrag: this stack is chosen by
+        // Registered so the long-press/right-click context menu can find it — without this the Ammo
+        // cell was the one paperdoll slot "Look" could never reach, even though the same arrows in
+        // the bag work fine. lookOnly keeps it out of probeSlotDrag: this stack is chosen by
         // cycling, not by dragging a single item in or out.
         p.itemSlots.push({ x: cx, y: cy, w: slot, h: slot, index: 0, kind: ammoKind, n, lookOnly: true });
       }
@@ -1550,12 +1162,11 @@ function drawEquip(p: PanelInput): void {
       p.itemSlots.push({ x: cx, y: cy, w: slot, h: slot, index: 0, kind: eqk, n: 1, eqSlot: key });
       p.hotspots.push({ x: cx, y: cy, w: slot, h: slot, fn: () => (p.ui.lookMode ? p.act.look(eqk) : p.act.unequip(key)) });
     } else {
-      const spr = SLOT_ICONS[key];
+      const spr = slotSprite(key);
       ctx.globalAlpha = 0.4;
       icon(p, spr, cx + (slot - iconW(spr, 2 * S)) / 2, cy + (slot - iconH(spr, 2 * S)) / 2 - 3 * S, 2 * S);
       ctx.globalAlpha = 1;
-      // an EMPTY gear cell takes a drop too — dragging a helmet onto the bare
-      // head slot is the obvious gesture, and it used to do nothing at all
+      // an empty cell takes a drop too
       p.itemSlots.push({ x: cx, y: cy, w: slot, h: slot, index: 0, kind: "backpack", n: 0, eqSlot: key });
     }
     hudText(hud, SLOT_LABEL[key], cx + slot / 2, cy + slot - 5 * S, 6 * S, "rgba(220,214,190,.7)", "center");
@@ -1615,10 +1226,6 @@ function drawBag(p: PanelInput): void {
   const h = 20 * S + rows * cell + (rows - 1) * gap + 20 * S + RESIZE_BAR * S;
   const { x, y } = anchor(p, w, h);
   if (!goldPanel(p, x, y, w, h, "BACKPACK")) return;
-  /* No gold line here any more. Money is coins in these very cells now, so a
-   * separate total would be printing the same thing twice — and worse, in a
-   * different unit: the row said "3157 gold" while the slot beside it said 31,
-   * because that slot holds 31 PLATINUM. The running total lives on the HUD. */
   const gx = x + (w - gridW) / 2;
   const gy = y + 20 * S;
 
@@ -1626,10 +1233,8 @@ function drawBag(p: PanelInput): void {
   const from = at * cols;
   const cap = from + rows * cols;
   slots.forEach((stackSlot, i) => {
-    /* Cells outside the visible window are skipped completely — not drawn, not
-     * clickable, not a drop target. And the index a cell CARRIES stays `i`
-     * while only its POSITION shifts by the scroll; swapping those two is how
-     * a scrolled grid silently moves items into the wrong slots. */
+    /* Cells outside the visible window are skipped completely — not drawn, not clickable, not a
+     * drop target. */
     if (i < from || i >= cap) return;
     const v = i - from;
     const cx = gx + (v % cols) * (cell + gap);
@@ -1711,7 +1316,7 @@ function tabRow(
 function drawForge(p: PanelInput): void {
   const { hud, player, ui, game } = p;
   const { scale: S } = hud;
-  const tier = Math.max(1, bestTier(game.worlds.home, "forge"));
+  const tier = Math.max(1, bestTier(homeWorld(game), "forge"));
   // Tabs the forge cannot serve stay visible but dead: a player who has not
   // built a Forge III should be able to SEE that gem-cutting is what the
   // third tier buys, otherwise the upgrade is a number with no picture.
@@ -1719,10 +1324,8 @@ function drawForge(p: PanelInput): void {
 
   const smeltables = smeltableRows(player, homeChests(game));
   const rowH = 26 * S;
-  /* The GEMS tab counts two rows more than it has trophies: the coal line and
-   * the Cut button, both of which live in the body rather than the footer. It
-   * used to count trophies alone, which is why the list was crammed into less
-   * height than it needed and the icons grew into each other. */
+  /* The GEMS tab counts two rows more than it has trophies: the coal line and the Cut button, both
+   * of which live in the body rather than the footer. */
   const bodyRows = ui.forgeTab === "craft" ? RECIPES.length
     : ui.forgeTab === "smelt" ? Math.max(1, smeltables.length)
     : GEM_TROPHIES.length + 2;
@@ -1773,24 +1376,11 @@ function forgeCraft(p: PanelInput, x: number, ry: number, w: number, rowH: numbe
   return ry;
 }
 
-/**
- * Everything the furnace will accept, across the backpack AND every storage
- * chest, one row per KIND with a count.
- *
- * Both halves of that matter. Reading only the backpack made the tab look
- * empty for anyone who does the natural thing and dumps loot in a chest
- * before walking to the forge. And one row per SLOT meant a stack of six
- * breastplates drew six identical rows, which reads as a rendering bug.
- *
- * And every pack INSIDE them, at any depth. Only the top level used to be
- * read, so a Minotaur set carried in a spare backpack showed one pair of
- * boots of the two — the pair that happened to lie loose — while the furnace
- * itself (`removeAcross`) would have taken pieces from the packs all along.
- * The list now counts exactly what the furnace can reach.
- */
 /** Rows the SMELT tab shows at once before it scrolls. */
 const SMELT_ROWS = 12;
 
+/** Everything the furnace will accept, across the backpack AND every storage chest, one row per
+ *  KIND with a count. */
 function smeltableRows(player: Player, chests: readonly Bag[]): { kind: ItemKind; n: number }[] {
   const seen = new Map<ItemKind, number>();
   const walk = (bag: Bag): void => {
@@ -1815,12 +1405,12 @@ function forgeSmelt(
   // an unstated reason is indistinguishable from a broken button.
   if (coal < COAL_PER_SMELT) {
     hudText(hud, "NO COAL — the furnace will not light.", x + w / 2, ry, 8 * S, "#d96a5a", "center", true);
-    hudText(hud, "Coal drops from people, orcs, goblins and minotaurs.", x + w / 2, ry + 10 * S, 7 * S, "rgba(220,214,190,.55)", "center");
+    hudText(hud, "Some creatures carry coal.", x + w / 2, ry + 10 * S, 7 * S, "rgba(220,214,190,.55)", "center");
     ry += 22 * S;
   }
   if (!rows.length) {
     hudText(hud, "Nothing you own will melt.", x + w / 2, ry + 6 * S, 8 * S, "rgba(220,214,190,.55)", "center");
-    hudText(hud, "Leather, cloth, bone and dragon scale never do.", x + w / 2, ry + 16 * S, 7 * S, "rgba(220,214,190,.4)", "center");
+    hudText(hud, "Only metal does.", x + w / 2, ry + 16 * S, 7 * S, "rgba(220,214,190,.4)", "center");
     return ry + rowH;
   }
   /* Twelve rows at most, as the window is sized; anything past them scrolls
@@ -1843,11 +1433,11 @@ function forgeSmelt(
     hudText(hud, label, x + 34 * S, ry + 8 * S, 9 * S, ok ? "#f3eedd" : "#8a8070", "left", true);
     const parts = [y.iron > 0 ? `${y.iron} iron` : "", y.steel > 0 ? `${y.steel} steel` : ""].filter(Boolean);
     hudText(hud, `-> ${parts.join(" + ")}`, x + 34 * S, ry + 18 * S, 7 * S, ok ? "#b9e07f" : "#8a8070");
-    // What Chester actually PAYS, from his own list (Etap 57). This used to print
-    // the raw value, which is twice his price — a Plate Armor read "110g at
-    // Chester" and sold for 55 — and it is the one number the tab exists to
-    // weigh the melt against.
-    hudText(hud, `${sellsFor("smith", row.kind)}g at Chester`, x + 4 * S + rowW - 4 * S, ry + 13 * S, 7 * S, "rgba(220,214,190,.45)", "right");
+    // What a shop actually pays for it: the number the melt is weighed against.
+    const buyer = bestBuyer(row.kind);
+    if (buyer) {
+      hudText(hud, `${buyer.gold}g at the ${buyer.name}`, x + 4 * S + rowW - 4 * S, ry + 13 * S, 7 * S, "rgba(220,214,190,.45)", "right");
+    }
     if (ok) {
       const rr = row; const ryy = ry;
       p.hotspots.push({ x: x + 4 * S, y: ryy, w: rowW, h: rowH - 2 * S, fn: () => p.act.smelt(rr.kind) });
@@ -1857,23 +1447,7 @@ function forgeSmelt(
   return ry;
 }
 
-/**
- * The GEMS tab: what you are holding, and one button that turns it into an
- * Essential Gem.
- *
- * TWO THINGS THIS FIXES, both reported off a screenshot. The rows used to
- * advance by a flat 15 design-px while the icons were drawn at a flat 2x, so
- * anything tall — the dragon scale, the ghoul claw — ran straight through the
- * line below it and the list read as one heap. Every row now owns a full
- * `rowH` band, and the icon is scaled to FIT that band rather than to a
- * constant, so a tall trophy is drawn smaller instead of drawn over.
- *
- * And the button was not recognisable as a button: a flat violet bar in the
- * header position, which is where every other panel here puts a title. It is
- * a proper raised button now, at the BOTTOM where a confirm belongs, with the
- * gem it makes drawn on it — and when the ingredients are short it says what
- * is missing, disabled, instead of pretending to be a heading.
- */
+/** The GEMS tab: what you are holding, and one button that turns it into an Essential Gem. */
 function forgeGems(p: PanelInput, x: number, ry: number, w: number, rowH: number): number {
   const { hud, player } = p;
   const { ctx } = hud;
@@ -1935,46 +1509,19 @@ function forgeGems(p: PanelInput, x: number, ry: number, w: number, rowH: number
 
 /* ---------------- Alchemy Tower ---------------- */
 
-/**
- * The tower's tabs: the five elemental lanes, then everything older.
- *
- * Labels are DERIVED from `ELEMENT_LABEL` rather than typed out. They used to
- * be a hand-written list beside the ids, which is how the shelf went on saying
- * SHADOW for a week after the element was renamed Wind everywhere else — the
- * id is still `shadow` and always will be, since it keys seventy-five items,
- * so a literal label here has nothing tying it to the truth.
- */
+/** The tower's tabs: the five elemental lanes, then everything older. */
 export const TOWER_TABS: readonly { id: string; label: string }[] = [
   ...ELEMENTS.map((el) => ({ id: el, label: ELEMENT_LABEL[el].toUpperCase() })),
   { id: "other", label: "OTHER" },
 ];
 
-/**
- * Which projects a tab shows.
- *
- * Elemental lanes show ONLY the tier matching the tower you have built — a
- * tier-II tower offers Flame and nothing else. The exception is anything
- * already researched, which stays on the list whatever tier it was: you paid
- * to unlock that crystal, and hiding it would quietly cut off the charges you
- * are still buying.
- *
- * The OTHER tab holds the four crystals that predate the elemental system
- * (Life, Fire, Recall, Fire Spear). They are not part of the ladder and are
- * never hidden — there is no better version of Recall waiting at tier III.
- */
-/**
- * The four originals only. The elemental tabs are a shop rather than a
- * research tree now, so they come from offersFor() instead.
- */
-export function towerRows(tab: string, _towerTier: number): typeof RESEARCH[number][] {
+/** What the OTHER tab lists. The elemental tabs are a shop: see offersFor(). */
+function towerRows(tab: string): typeof RESEARCH[number][] {
   return tab === "other" ? RESEARCH.filter((r) => r.element === undefined) : [];
 }
 
-/**
- * One cost line, materials and gold together. Either half may be empty: the
- * elemental line is gold-only, the four originals are materials-only, and the
- * strongest crystals are both.
- */
+/** One cost line, materials and gold together. Either half may be empty: the elemental line is
+ *  gold-only, the four originals are materials-only, and the strongest crystals are both. */
 function priceText(cost: Parameters<typeof costText>[0], gold: number | undefined): string {
   const parts = [costText(cost), gold ? `${gold} gold` : ""].filter(Boolean);
   return parts.join(" + ") || "free";
@@ -1983,18 +1530,17 @@ function priceText(cost: Parameters<typeof costText>[0], gold: number | undefine
 function drawTower(p: PanelInput): void {
   const { hud, player, game, ui } = p;
   const { ctx, scale: S } = hud;
-  const tt = Math.max(1, bestTier(game.worlds.home, "tower"));
+  const tt = Math.max(1, bestTier(homeWorld(game), "tower"));
   const el = ui.towerTab === "other" ? null : (ui.towerTab as Element);
-  const rows = towerRows(ui.towerTab, tt);
+  const rows = towerRows(ui.towerTab);
   const offers = el ? offersFor(el, tt) : [];
-  // Before the stone is spent the shelf is EMPTY — not a list of locked rows.
-  // Naming what you cannot have teaches less than an empty shelf and makes
-  // choosing an element feel like a checklist instead of a decision.
-  const showAttune = el !== null && !isAttuned(el);
+  // An element nobody has awakened shows an empty shelf, not a list of locked
+  // rows, and says where it is awakened.
+  const asleep = el !== null && !isAttuned(el);
   const w = 300 * S;
   const rowH = 34 * S;
   const bodyRows = Math.max(1, rows.length + offers.length);
-  const h = 20 * S + 19 * S + (showAttune ? rowH : 0) + bodyRows * rowH + 22 * S;
+  const h = 20 * S + 19 * S + (asleep ? rowH : 0) + bodyRows * rowH + 22 * S;
   const { x, y } = anchor(p, w, h);
   if (!goldPanel(p, x, y, w, h, `ALCHEMY TOWER ${"I".repeat(tt)}`)) return;
 
@@ -2009,46 +1555,18 @@ function drawTower(p: PanelInput): void {
     }
   };
 
-  /* WIDTH BUDGETS FOR EVERY LINE IN A ROW. hudText has taken a `maxW` since
-   * the upgrade panel leaked its cost line off the side of the screen; these
-   * rows simply never passed one, so the first description longer than the
-   * frame — Fury's — ran out over the world and read as a rendering fault.
-   *
-   * Two budgets because two of the lines share their row with a right-aligned
-   * figure (`owned:`, `level 40`) and must stop short of it, while the cost
-   * and description lines have the row to themselves. */
+  /* Every line in a row gets a width budget, or a long description runs out over the world. */
   const lineW = w - 46 * S;
   const nameW = w - 110 * S;
 
-  if (showAttune && el) {
-    const key = ATTUNEMENT[el];
-    const held = canAfford(player.bag, { [key]: 1 }, homeChests(game));
-    row(hovering(p, x + 4 * S, ry, w - 8 * S, rowH - 2 * S) && held);
-    const spr = itemSprite(key);
-    icon(p, spr, x + 10 * S, ry + (rowH - iconH(spr, 2 * S)) / 2, 2 * S);
-    hudText(hud, `Attune ${ELEMENT_LABEL[el]}`, x + 34 * S, ry + 8 * S, 9 * S, "#f3eedd", "left", true);
-    hudText(hud, "SEALED", x + w - 12 * S, ry + 8 * S, 7 * S, "#c98a5a", "right");
-    /* WHAT ACTUALLY OPENS A LANE (Etap 62). This row used to read "Spend: 1
-     * Fire Crystal" at every character who had never seen one — and nothing in
-     * the game has handed a mark out since the Circles of Calanais started
-     * attuning on contact, so it was quoting a price that could not be paid.
-     * It now names the circle. A character still carrying a mark keeps the old
-     * line, and the row stays clickable for them. */
-    hudText(hud, held ? `Spend:  1 ${ITEMS[key].name}` : "Stand in its circle: the Circles of Calanais",
-      x + 34 * S, ry + 19 * S, 7 * S, held ? "#c9a6ff" : "#c98a5a", "left", false, lineW);
-    hudText(hud, held
-      ? "Opens this element for good. Choose carefully."
-      : "Opens this element for good. The tower cannot open one.",
-      x + 34 * S, ry + 28 * S, 6.5 * S, "rgba(220,214,190,.5)", "left", false, lineW);
-    if (held) {
-      const ryy = ry;
-      const e = el;
-      p.hotspots.push({ x: x + 4 * S, y: ryy, w: w - 8 * S, h: rowH - 2 * S, fn: () => p.act.attune(e) });
-    }
+  if (asleep) {
+    hudText(hud, `${ELEMENT_LABEL[el]} is asleep in you`, x + 12 * S, ry + 9 * S, 9 * S, "#c98a5a", "left", true);
+    hudText(hud, "Find its altar out in the world and step up to it.", x + 12 * S, ry + 21 * S, 7 * S,
+      "rgba(220,214,190,.6)", "left", false, w - 24 * S);
     ry += rowH;
   }
 
-  if (!rows.length && !offers.length && !showAttune) {
+  if (!rows.length && !offers.length && !asleep) {
     hudText(hud, "Nothing at this tier yet.", x + w / 2, ry + 10 * S, 8 * S, "rgba(220,214,190,.55)", "center");
     ry += rowH;
   }
@@ -2079,10 +1597,9 @@ function drawTower(p: PanelInput): void {
     const gold = researched ? r.buyGold : r.researchGold;
     const affordable = canAfford(player.bag, cost, homeChests(game))
       && walletAcross([player.bag, ...homeChests(game)]) >= (gold ?? 0);
-    // The level gate outranks money. A row the character is too low for says
-    // so and says nothing about gold — "need 2500 gold" in front of a level-12
-    // character reads as "save up", which is the wrong lesson and a long one
-    // to unlearn.
+    // The level gate outranks money. A row the character is too low for says so and says nothing
+    // about gold — "need 2500 gold" in front of a level-12 character reads as "save up", which is
+    // the wrong lesson and a long one to unlearn.
     const tooLow = !levelOk(r, player.level);
     const clickable = !tooLow && affordable && (researched || towerTierOk(r, tt));
     row(hovering(p, x + 4 * S, ry, w - 8 * S, rowH - 2 * S) && clickable);
@@ -2110,29 +1627,18 @@ function drawTower(p: PanelInput): void {
   }
 
   const foot = ui.towerTab === "other"
-    // Not "the originals" any more: the shelf held two crystals when that
-    // line was written and now holds seven. What is still true of all of them
-    // is that none has a tier and none is hidden behind a tower upgrade —
-    // the gate here is your level, so say that instead.
     ? "No tiers, never hidden — gated by level"
-    : showAttune
-      ? "Sealed. Its circle in the Circles of Calanais opens it."
+    : asleep
+      ? "Each element is awakened once, for good"
       : `Showing tier ${tt} · upgrade the tower for the next five`;
   hudText(hud, foot, x + w / 2, y + h - 9 * S, 7 * S, "rgba(220,214,190,.6)", "center");
 }
 
 /* ---------------- Corpse loot & floor containers ---------------- */
 
-/**
- * A corpse, or a container lying on the ground. One renderer, because from
- * the player's side they are the same object: a grid of slots out in the
- * world that you can take from, drop into, and walk away from.
- *
- * The old corpse window was a list of rows with a "take" hotspot each, which
- * is why loot could only ever travel one direction. A grid of real cells is
- * what makes the loot bag work at all — dragging from a body into a backpack
- * on the floor is just a move between two containers now.
- */
+/** A corpse, or a container lying on the ground. One renderer, because from the player's side they
+ *  are the same object: a grid of slots out in the world that you can take from, drop into, and
+ *  walk away from. */
 function drawWorldContainer(
   p: PanelInput, ref: ContainerRef, topTitle: string, onTakeAll: () => void,
 ): void {
@@ -2175,14 +1681,7 @@ function drawWorldContainer(
   resizeGrip(p, x, y, w, h);
 }
 
-/**
- * A pack opened from inside another container, in a window of its very own.
- *
- * Several of these can be on screen at once, each pointing at a different
- * container — which is the whole reason they exist. The address is absolute,
- * so a window keeps showing the same pack no matter what happens to the cells
- * around it, and goes away the moment that pack does.
- */
+/** A pack opened from inside another container, in a window of its very own. */
 function drawContainerWin(p: PanelInput): void {
   const { hud } = p;
   const { scale: S } = hud;
@@ -2303,95 +1802,40 @@ function drawShop(p: PanelInput): void {
 
 /* ---------------- Quests ---------------- */
 
+/** Everything the player has taken on. Today that is the errands off the task
+ *  board; pack 10 brings the quests of the isles. */
 function drawQuests(p: PanelInput): void {
-  const { hud, player } = p;
+  const { hud } = p;
   const { ctx, scale: S } = hud;
-  const w = 320 * S;
-  const rowH = 40 * S;
-  /* Chronicles first, quests under them.
-   *
-   * A mission's history is shown once, on the pad, and one page of folklore
-   * that can only ever be read at the moment it fires is a page most players
-   * will skim past a monster. Listing them here costs a row each and makes
-   * the sage's chain something you can go back and re-read. */
-  const chron = loreRead();
-  const lg = lang();
-  const chronH = chron.length ? 12 * S + chron.length * 20 * S + 6 * S : 0;
-  /* THE ERRAND IN HAND, above the chronicles.
-   *
-   * Nothing used to say this anywhere but in the sage's mouth. Accepting a
-   * mission writes its objective to the Server Log, the log fades after twelve
-   * seconds, and from then on the only copy of "what am I doing" was a walk
-   * back to the cellar to be told again. A quest log that lists the errands
-   * you have FINISHED and not the one you are on is the wrong way round.
-   *
-   * Two sentences, because the objective has two halves and the second one is
-   * the half the goal line does not cover: with the relic in the pack, "kill
-   * X and bring it back" is half stale and the useful sentence is where to
-   * take it. `complete` is exactly "the relic is in the pack" — see the note
-   * on `wantsRelic` — so the stage is enough to pick between them. */
-  const errand = currentMission(player.level);
-  const errandBody = errand
-    ? (stageOf(errand.id, player.level) !== "complete"
-      ? t(`mission.goal.${errand.id}`, lg)
-      // `complete` used to be one state and is now two, because Etap 46 moved
-      // the relic onto the corpse: the errand finishes on the kill, but the
-      // thing is on the floor until it is looted. Ask the pack rather than
-      // guessing, so the log never says "in your pack" about a corpse.
-      // A relic-less errand has no third state: `complete` means the circle
-      // was walked into, and the only thing left is to go and say so.
-      : !errand.relic || bagCount(player.bag, errand.relic) > 0
-        ? t("mission.deliver", lg)
-        : t("mission.onBody", lg))
-    : "";
-  // Wrapped rather than ellipsised: an objective cut off at "carry his helm
-  // back to…" is worse than no objective at all.
-  const errandLines = errand ? wrapText(hud, errandBody, 7 * S, w - 24 * S) : [];
-  const ERR_LINE = 7 * S * 1.25;
-  const errandH = errand ? 12 * S + 14 * S + errandLines.length * ERR_LINE + 13 * S : 0;
-  const h = 20 * S + errandH + chronH + (errand || chron.length ? 0 : rowH) + 16 * S;
+  const taken = activeTasks();
+  const w = 280 * S;
+  const rowH = 34 * S;
+  const h = 20 * S + Math.max(1, taken.length) * rowH + 6 * S;
   const { x, y } = anchor(p, w, h);
   if (!goldPanel(p, x, y, w, h, "QUEST LOG")) return;
   let ry = y + 18 * S;
-  if (errand) {
-    hudText(hud, t("ui.errand", lg), x + 12 * S, ry + 3 * S, 7 * S, "rgba(202,162,58,.85)", "left", true);
-    ry += 12 * S;
-    hudText(hud, t(`mission.title.${errand.id}`, lg), x + 12 * S, ry + 6 * S, 8 * S,
-      "#b9a6d8", "left", true, w - 24 * S);
-    ry += 14 * S;
-    ry = hudLines(hud, errandLines, x + 12 * S, ry + 4 * S, 7 * S, "rgba(220,214,190,.72)");
-    ctx.fillStyle = "#3a3222";
-    ctx.fillRect(x + 12 * S, ry + 2 * S, w - 24 * S, 1 * S);
-    ry += 9 * S;
-  }
-  if (chron.length) {
-    hudText(hud, t("ui.chronicles", lg), x + 12 * S, ry + 3 * S, 7 * S, "rgba(202,162,58,.85)", "left", true);
-    ry += 12 * S;
-    for (const m of chron) {
-      const stage = stageOf(m.id, player.level);
-      const col = stage === "closed" ? "#7a8a7c" : "#b9a6d8";
-      hudText(hud, t(`mission.title.${m.id}`, lg), x + 12 * S, ry + 7 * S, 8 * S, col, "left", true,
-        w - 90 * S);
-      hudText(hud, t("ui.readAgain", lg), x + w - 12 * S, ry + 7 * S, 7 * S,
-        "rgba(220,214,190,.55)", "right");
-      const id = m.id;
-      p.hotspots.push({ x: x + 6 * S, y: ry, w: w - 12 * S, h: 18 * S, fn: () => p.act.readLore(id) });
-      ry += 20 * S;
-    }
-    ctx.fillStyle = "#3a3222";
-    ctx.fillRect(x + 12 * S, ry, w - 24 * S, 1 * S);
-    ry += 6 * S;
-  }
-  /* Nothing yet: a character who has not met the Sage sees why the page is
-   * blank rather than an empty gold frame. The starter errand chain that used
-   * to fill this space moved to Grizelda's board — see systems/quests.ts. */
-  if (!errand && !chron.length) {
-    hudText(hud, "The Time Sage has no errand for you yet.", x + 12 * S, ry + 10 * S, 8 * S,
+  if (!taken.length) {
+    hudText(hud, "Nothing taken on yet.", x + 12 * S, ry + 9 * S, 8 * S, "#e8dcc0", "left");
+    hudText(hud, `The ${whoseRole("tasks")} in town has work for you.`, x + 12 * S, ry + 21 * S, 7 * S,
       "rgba(220,214,190,.6)", "left");
+    return;
+  }
+  for (const def of taken) {
+    const n = progressOf(def);
+    const done = isComplete(def);
+    hudText(hud, def.title, x + 12 * S, ry + 7 * S, 9 * S, done ? "#9fe8a8" : "#f3eedd", "left", true, w - 80 * S);
+    hudText(hud, done ? "hand it in" : `${n} / ${def.goal.need}`, x + w - 12 * S, ry + 7 * S, 8 * S,
+      done ? "#9fe8a8" : "#ffe9a8", "right");
+    hudText(hud, def.desc, x + 12 * S, ry + 17 * S, 7 * S, "rgba(220,214,190,.6)", "left", false, w - 24 * S);
+    ctx.fillStyle = "#241d12";
+    ctx.fillRect(x + 12 * S, ry + 23 * S, w - 24 * S, 3 * S);
+    ctx.fillStyle = done ? "#9fe8a8" : "#caa15a";
+    ctx.fillRect(x + 12 * S, ry + 23 * S, (w - 24 * S) * (n / def.goal.need), 3 * S);
+    ry += rowH;
   }
 }
 
-/* ---------------- Task board (Grizzly Adams tasks) ---------------- */
+/* ---------------- Task board ---------------- */
 
 /** `points` is what the errand pays THIS character: none far below his level. */
 function rewardText(r: TaskReward, points: number = r.points): string {
@@ -2402,25 +1846,10 @@ function rewardText(r: TaskReward, points: number = r.points): string {
 }
 
 /**
- * Grizelda's board.
- *
- * Two lists: what is in hand (at most three) and what else she is offering at
- * this level, easiest at the top and hardest at the bottom.
- *
- * The lower list scrolls rather than being cut off. It used to keep the first
- * six rows, which — with the list running easiest-first — quietly hid exactly
- * the entries worth taking: a level-42 character saw six errands from his
- * twenties and none of the six above them. `listView` sizes the list to the
- * screen and `scrollBar` reaches the rest, the same pair the backpack and the
- * shop already use.
- *
- * A lower-list row shows its tally only when there IS one — an errand counts
- * from the moment it is taken, so an untouched entry reads as its goal rather
- * than as a row of zeroes. An abandoned one keeps its number and says so.
- *
- * The second tab is Grizelda's shelf (Etap 92), drawn by `drawShelf`. The tab
- * shipped empty first, so that the points had a visible destination, and the
- * shelf landed where the player already knew to look.
+ * The task board: what is in hand, and what else is offered at this level,
+ * easiest first. The lower list scrolls. A row shows its tally only when there
+ * is one; a dropped errand keeps its number and says so. The second tab is what
+ * the points buy, drawn by `drawShelf`.
  */
 function drawTasks(p: PanelInput): void {
   const { hud, player } = p;
@@ -2455,7 +1884,7 @@ function drawTasks(p: PanelInput): void {
   const h = onShop ? shopChrome + shelfShown.length * shelfRowH : chrome + shown.length * taskRowH;
 
   const { x, y } = anchor(p, w, h);
-  if (!goldPanel(p, x, y, w, h, "TASK BOARD \u2014 Grizelda")) return;
+  if (!goldPanel(p, x, y, w, h, `TASK BOARD \u2014 ${whoseRole("tasks")}`)) return;
 
   let ry = y + 18 * S;
   hudText(hud, `Task Points: ${player.taskPoints}`, x + 12 * S, ry + 6 * S, 9 * S, "#9ad0ff", "left", true);
@@ -2567,7 +1996,7 @@ function drawTasks(p: PanelInput): void {
     y + h - 8 * S, 6.5 * S, "rgba(220,214,190,.55)", "center");
 }
 
-/* ---------------- Grizelda's shelf (Etap 92) ---------------- */
+/* ---------------- What Task Points buy ---------------- */
 
 type ShelfRow = { rank: number } | { entry: ShelfEntry };
 
@@ -2582,7 +2011,7 @@ function shelfList(): ShelfRow[] {
 }
 
 /**
- * Grizelda's shelf: the ranks in order, each followed by what it opens.
+ * The shelf: the ranks in order, each followed by what it opens.
  *
  * A rank not yet reached shows its stock greyed rather than hidden. The shelf
  * is the one place the game says what the hunting is for, and an empty list
@@ -2665,15 +2094,8 @@ function drawShelf(
 
 /* ---------------- Storage chest (stash) ---------------- */
 
-/**
- * One grid of container cells — the single renderer behind the backpack, the
- * chest, a corpse and a loot bag on the floor.
- *
- * Clicking a CONTAINER cell always navigates into it instead of running
- * `onClick`. That is Tibia's rule and it is also the only sane one: "use" on
- * a backpack can hardly mean anything but "open it", and without it a pack in
- * a chest would be a box you can see and never look inside.
- */
+/** One grid of container cells — the single renderer behind the backpack, the chest, a corpse and a
+ *  loot bag on the floor. */
 function drawGrid(
   p: PanelInput,
   slots: Bag,
@@ -2684,22 +2106,17 @@ function drawGrid(
   gap: number,
   onClick: (index: number) => void,
   ref?: ContainerRef,
-  /**
-   * Draw only this many rows.
-   *
-   * Cells outside the window are skipped ENTIRELY — no hotspot, no drop
-   * target. A cell you cannot see must not be able to swallow an item.
-   */
+  /** Draw only this many rows: Cells outside the window are skipped ENTIRELY — no hotspot, no drop
+   *  target. A cell you cannot see must not be able to swallow an item. */
   maxRows?: number,
   /** First visible row. Everything above it is scrolled out of sight. */
   firstRow = 0,
 ): void {
   const { hud } = p;
   const { ctx, scale: S } = hud;
-  /* The index a cell CARRIES and the place it is DRAWN come apart the moment
-   * the grid scrolls. Everything registered — hotspot, drop target, tooltip —
-   * uses the true index `i`; only the position uses the visible one. Getting
-   * that backwards silently moves items into the wrong slots. */
+  /* The index a cell CARRIES and the place it is DRAWN come apart the moment the grid scrolls.
+   * Everything registered — hotspot, drop target, tooltip — uses the true index `i`; only the
+   * position uses the visible one. */
   const from = firstRow * cols;
   const cap = maxRows === undefined ? slots.length : Math.min(slots.length, from + maxRows * cols);
   slots.forEach((slot, i) => {
@@ -2726,18 +2143,7 @@ function drawGrid(
       const kind = slot.kind;
       const nested = isContainer(kind);
       if (ref) p.itemSlots.push({ x: cx, y: cy, w: cell, h: cell, ref, index: idx, kind, n: slot.n });
-      /* A CONSUMABLE IS USED WHERE IT LIES, in every grid that has one.
-       *
-       * The backpack grew this branch and this one did not, so eating the meat
-       * depended on which window you were looking at: the pack knew what food
-       * was for, and the corpse it came out of sent every click to the move
-       * chooser. Two grids, one meaning, and the meaning was written down in
-       * only one of them.
-       *
-       * `useItem` decides what "use" means from the ref it is handed — eaten
-       * or drunk on the spot out of a body or off the floor, spent from the
-       * pack when it is already yours. Dragging still takes it, which is how
-       * you loot a stack of ham rather than biting one off it. */
+      /* A consumable is used where it lies, in every grid that has one. */
       const consumable = !nested && !ITEMS[kind].slot
         && !!(ITEMS[kind].heal || ITEMS[kind].food || ITEMS[kind].crystal
           || ITEMS[kind].testLevel || ITEMS[kind].testSkill);
@@ -2749,14 +2155,7 @@ function drawGrid(
           : onClick(idx)),
       });
     } else if (ref) {
-      /* An EMPTY cell is a drop target too.
-       *
-       * Without this a drag can only ever land on something already there, so
-       * the release falls through to "somewhere on this window" — and inside
-       * the chest window the backpack grid IS part of the chest window, so
-       * dragging chest → bag resolved as chest → chest and quietly did
-       * nothing. Storing worked only because the chest happened to be the
-       * window under the cursor either way. */
+      /* An EMPTY cell is a drop target too. */
       p.itemSlots.push({ x: cx, y: cy, w: cell, h: cell, ref, index: i, kind: "wood", n: 0 });
     }
   });
@@ -2773,12 +2172,7 @@ function navBar(p: PanelInput, x: number, y: number, ref: ContainerRef): void {
   buttonBox(ctx, bx, by, bs, bs, S, { hover: hot, accent: CHROME.gold });
   hudText(p.hud, "\u25B2", bx + bs / 2, by + bs / 2, 7 * S, "#ffe9a8", "center", true);
   p.hotspots.push({ x: bx, y: by, w: bs, h: bs, fn: () => p.act.navUp(ref, p.win) });
-  /* Carve this button OUT of the title bar's drag region.
-   *
-   * Pressing the title bar starts moving the window, and that happens on
-   * pointerdown, before hotspots are ever consulted — so a button drawn on the
-   * bar looks perfectly clickable and does nothing but drag the panel. The bar
-   * is set by `goldPanel`, which runs first, so trimming it here is enough. */
+  /* Carve this button OUT of the title bar's drag region. */
   const tb = p.win.titleBar;
   if (tb) {
     const cut = bx + bs + 4 * S - tb.x;
@@ -2833,10 +2227,7 @@ function drawStash(p: PanelInput): void {
   const gx = x + (w - gridW) / 2;
   let gy = y + 18 * S;
 
-  /* The load counts EVERY slot in the chest's tree, not just the top row.
-   * A backpack in here costs its own cell plus one per thing inside it —
-   * otherwise nesting would turn a 50-slot chest into 800 and the whole
-   * 10 / 50 / 100 upgrade ladder would stop being worth building. */
+  /* The load counts EVERY slot in the chest's tree, not just the top row. */
   const used = bagSlotsUsed(inv);
   const full = used >= inv.length;
   hudText(hud, `Chest — click to take  (${used}/${inv.length})`, x + 12 * S, gy + 5 * S, 8 * S,
@@ -2879,20 +2270,16 @@ function drawStash(p: PanelInput): void {
 
 /* ---------------- Wardrobe (outfit dyes) ---------------- */
 
-/**
- * Vito's dressing room: a live preview of the player plus one dye row per
- * zone (hair / tunic / legs). Clicking a swatch re-tints instantly — the
- * preview IS the player sprite, so it always matches what walks out the door.
- * Outfit SHAPES (loot-box unlocks) plug in here later; for now colors only.
- */
 /** Which dye zone the shared palette grid is currently painting. */
 let dyeZone: OutfitZone = "primary";
 
+/** The Wardrobe: the player as they are on the map, one dye row per part of the
+ *  outfit, and the outfits they own. */
 function drawWardrobe(p: PanelInput): void {
   const { hud } = p;
   const { ctx, scale: S } = hud;
   const st = outfitState();
-  const zones: readonly OutfitZone[] = ["hair", "primary", "secondary", "shoes"];
+  const zones = OUTFIT_ZONES;
 
   // Tibia's layout: preview + zone selector on the left, one shared 19 x 7
   // palette on the right. Three separate 133-swatch rows would never fit.
@@ -2911,25 +2298,18 @@ function drawWardrobe(p: PanelInput): void {
   const bodyH = Math.max(previewH + 4 * S + zones.length * (btnH + 3 * S), gridH);
   const h = 20 * S + bodyH + 30 * S;
   const { x, y } = anchor(p, w, h);
-  if (!goldPanel(p, x, y, w, h, "WARDROBE — Vito")) return;
+  if (!goldPanel(p, x, y, w, h, `WARDROBE \u2014 ${whoseRole("wardrobe")}`)) return;
 
   const top = y + 18 * S;
   const lx = x + pad;
 
-  // live preview: the LPC hero that actually walks around, so the dyes you pick
-  // are exactly what you'll wear. Falls back to the baked outfit headless / if
-  // the layer sheets fail to load.
   slotCell(ctx, lx, top, previewW, previewH, S);
-  const lpc = heroPreviewFrame();
-  if (lpc) {
-    const psc = Math.max(1, Math.floor((previewH - 6 * S) / 64));
-    const dw = 64 * psc, dh = 64 * psc;
+  const me = portrait(playerLook(), playerDyes());
+  if (me) {
+    const k = Math.max(1, Math.floor((previewH - 6 * S) / me.height));
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(lpc, lx + (previewW - dw) / 2, top + (previewH - dh) / 2, dw, dh);
-  } else {
-    const spr = outfitSprites().down;
-    const psc = Math.max(1, Math.floor((previewH - 8 * S) / iconH(spr, 1)));
-    icon(p, spr, lx + (previewW - iconW(spr, psc)) / 2, top + (previewH - iconH(spr, psc)) / 2, psc);
+    ctx.drawImage(me, Math.round(lx + (previewW - me.width * k) / 2), Math.round(top + (previewH - me.height * k) / 2),
+      me.width * k, me.height * k);
   }
 
   // zone selector — the grid paints whichever one is armed
@@ -2964,7 +2344,7 @@ function drawWardrobe(p: PanelInput): void {
     p.hotspots.push({ x: gx, y: gy, w: sw, h: sw, fn: () => p.act.setOutfitColor(dyeZone, ii) });
   }
 
-  // the outfit (Etap 92), under the palette: arrows through what this
+  // the outfit, under the palette: arrows through what this
   // character owns. The dyes stay; they are the character's, not the outfit's.
   {
     const owned = wardrobeOutfits();
@@ -2986,28 +2366,20 @@ function drawWardrobe(p: PanelInput): void {
       "#ffe9a8", "center", true, gridW - 2 * aw - 8 * S);
   }
 
-  // reset to the classic look
+  // back to the first colours
   const bw = 90 * S;
   const bh = 13 * S;
   const bx = x + (w - bw) / 2;
   const ry = y + h - 22 * S;
   buttonBox(ctx, bx, ry, bw, bh, S, { hover: hovering(p, bx, ry, bw, bh) });
-  hudText(hud, "Classic look", bx + bw / 2, ry + bh / 2, 7 * S, "#e8dcc0", "center", true);
+  hudText(hud, "First colours", bx + bw / 2, ry + bh / 2, 7 * S, "#e8dcc0", "center", true);
   p.hotspots.push({ x: bx, y: ry, w: bw, h: bh, fn: () => p.act.resetOutfitColors() });
   hudText(hud, "Pick a zone, then a dye — free, any time", x + w / 2, y + h - 6 * S, 6.5 * S, "rgba(220,214,190,.55)", "center");
 }
 
-/* ---------------- Morgan's counter (gold ⇄ platinum) ---------------- */
+/* ---------------- The money changer (gold ⇄ platinum) ---------------- */
 
-/**
- * OPTIONS (Etap 73): the effects volume, the ambience volume, and whether the
- * phone buzzes. Device settings, not character ones — they live beside the
- * browser, not in the save, and follow nobody to another machine.
- *
- * Each volume is a row of ten cells between a minus and a plus; tapping a
- * cell jumps straight to it, which is what a thumb wants. Vibration shows
- * "n/a" where the browser has no motor to offer (desktops, iPhones).
- */
+/* ---------------- Options ---------------- */
 /** What Options' Logout does: main.ts hands in the same function as Ctrl+L. */
 let logoutHandler: () => void = () => {};
 
@@ -3094,8 +2466,7 @@ function drawOptions(p: PanelInput): void {
  *
  * The rate is the coins' own values and there is no fee: a hundred gold is a
  * platinum coin and a platinum coin is a hundred gold, in both directions,
- * for nothing. Morgan is not a market, he is a convenience — the point of him
- * is the eleven pounds of pockets a fat purse costs you, not a spread.
+ * for nothing. The changer is a convenience, not a market.
  *
  * Both rows offer the same three amounts. `Max` is the interesting one: it
  * asks `maxExchange` rather than dividing, because what you can change is
@@ -3117,7 +2488,7 @@ function drawExchange(p: PanelInput): void {
   const rowH = 40 * S;
   const h = 18 * S + purseH + rowH * 2 + 16 * S;
   const { x, y } = anchor(p, w, h);
-  if (!goldPanel(p, x, y, w, h, "MONEY CHANGER — Morgan")) return;
+  if (!goldPanel(p, x, y, w, h, `MONEY CHANGER \u2014 ${whoseRole("exchange")}`)) return;
 
   // what you are carrying, in the two coins this window is about
   let py = y + 18 * S;
@@ -3171,22 +2542,8 @@ function drawExchange(p: PanelInput): void {
 
 /* ---------------- TEST window (/test) ---------------- */
 
-/**
- * TEST ONLY — a grid of the entire catalog, one slot's worth for a gold:
- * a full stack of anything that stacks, a single piece of anything that does
- * not.
- *
- * This exists so a feature can be exercised without first farming for it: 500
- * steel is a legitimate evening of play and a ridiculous prerequisite for
- * checking that a panel lays out correctly.
- *
- * It used to be a fourth tab on the Forge, which put a cheat next to a real
- * crafting bench and made the Forge window a page taller than its own content.
- * It is a window of its own now with no button anywhere in the HUD: `/test`
- * typed into the chat is the only way to open it, the same shape as `/tp`.
- * Still deliberately loud — red heading, "TEST" in the title — so it cannot be
- * mistaken for a shop.
- */
+/** Test only — a grid of the entire catalog, one slot's worth for a gold: a full stack of anything
+ *  that stacks, a single piece of anything that does not. */
 export const TEST_KINDS = Object.keys(ITEMS) as ItemKind[];
 const TEST_COLS = 10;
 const TEST_ROWS = 8;

@@ -1,6 +1,6 @@
 /*
- * What the home page and the post pages share about news (etap 1.11). Kept
- * free of astro:content so the smoke suite can check it under plain Node.
+ * What the home page and the post pages share about news. Kept
+ * free of astro:content so the tests can check it under plain Node.
  */
 
 /** How many of the newest posts the home page lists. */

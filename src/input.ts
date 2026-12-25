@@ -25,12 +25,7 @@ export function moveAxis(): { dx: number; dy: number } {
 
 export type PanelName = "build" | "skills" | "equip" | "bag" | "quest" | "options";
 
-/**
- * How many slots one row of function keys reaches, and therefore what Shift
- * adds. Twelve because that is how many F-keys a keyboard has; the hotbar's
- * own ceiling (24) is exactly two rows of them, which is not a coincidence —
- * it is why the shift row is enough and no third modifier is needed.
- */
+/** How many slots one row of function keys reaches, and therefore what Shift adds. */
 export const SPELL_KEY_ROW = 12;
 
 /** The label for action slot `i`, as the keyboard reaches it. */
@@ -59,22 +54,15 @@ export interface InputHandlers {
   onLogout: () => void;
 }
 
-/**
- * Ctrl+L, Caps Lock or not. Ctrl+Alt is AltGr on a Polish keyboard, where it
- * types ł, so that combination never logs anybody out; with Shift or the Mac's
- * Command key it is not the shortcut either.
- */
+/** Ctrl+L, Caps Lock or not. Ctrl+Alt is AltGr on a Polish keyboard, where it types ł, so that
+ *  combination never logs anybody out; with Shift or the Mac's Command key it is not the shortcut
+ *  either. */
 export function isLogoutKey(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "altKey" | "metaKey" | "shiftKey">): boolean {
   return e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === "l";
 }
 
-/**
- * Wire up listeners. Movement keys (WASD/arrows) never double as panel
- * hotkeys — Skills lives on `K`, so holding `S` to walk south never pops
- * the panel. The three combat controls sit on `X` (stance), `C` (chase) and
- * SPACE (attack nearest): a combat control wants a key you can reach without
- * letting go of the movement hand.
- */
+/** Wire up listeners. Movement keys (WASD/arrows) never double as panel hotkeys — Skills lives on
+ *  `K`, so holding `S` to walk south never pops the panel. */
 export function initInput(canvas: HTMLCanvasElement, h: InputHandlers): void {
   /* CTRL+L is caught on the way DOWN (capture), before the chat field, which
    * swallows every other key while it is open, and before the `l` for Look
@@ -108,21 +96,8 @@ export function initInput(canvas: HTMLCanvasElement, h: InputHandlers): void {
     // itself swallows keydown while focused, so `w` types a w rather than
     // walking north — see ui/chatInput.ts.
     else if (k === "enter") h.onChat();
-    /* THE HOTBAR LIVES ON THE FUNCTION KEYS.
-     *
-     * The bar holds twenty-four slots and the digit row holds ten, so under
-     * the old scheme fourteen of them were mouse-only — and worse, there was
-     * no key that could MEAN twelve: pressing 1 then 2 fires slot one twice.
-     * A number that cannot be typed is not a shortcut, it is a label.
-     *
-     * F1-F12 covers the first twelve and Shift+F1-F12 the rest, which is the
-     * whole bar with one modifier and no ambiguity. The digits stay wired to
-     * the first ten underneath, because a hand that already knows them should
-     * not have to relearn anything to keep playing.
-     *
-     * `preventDefault` is not optional here: F1 is the browser's help, F3 its
-     * find bar, F5 a reload and F11 fullscreen. Firing a spell and reloading
-     * the page on the same press is the worst version of this feature. */
+    /* The hotbar: F1 to F12, and with Shift the next twelve. preventDefault, or F5 would reload the
+     * page. */
     const fn = /^f([1-9]|1[0-2])$/.exec(k);
     if (fn) {
       e.preventDefault();
@@ -131,11 +106,6 @@ export function initInput(canvas: HTMLCanvasElement, h: InputHandlers): void {
       keys[k] = true;
       return;
     }
-    /* THE DIGITS ARE GONE. They reached ten of the twenty-four slots and were
-     * printed on none of them — the same fault as the numbering they replaced,
-     * only inverted: before, a slot showed a key that could not be pressed;
-     * after, a key worked that no slot showed. One scheme, written on the
-     * bar. */
     if (k === "escape") h.onEscape();
     keys[k] = true;
   });

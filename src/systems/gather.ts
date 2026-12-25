@@ -51,10 +51,8 @@ export function gatherTick(world: World, p: Player, g: GatherTask): void {
   }
 }
 
-/**
- * Tick regrowth for trees/rocks. A node won't pop back while the player
- * stands on its tile (avoids trapping them inside a solid).
- */
+/** Tick regrowth for trees/rocks. A node won't pop back while the player stands on its tile (avoids
+ *  trapping them inside a solid). */
 export function tickRegrowth(world: World, dt: number, px: number, py: number, playerHere: boolean): void {
   for (const tr of world.trees) {
     if (!tr.stump) continue;

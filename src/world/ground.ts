@@ -1,43 +1,5 @@
-/**
- * A square's PILE: the loose stacks lying on one tile, in the order they were
- * put there.
- *
- * WHY THIS IS ITS OWN FILE
- * ------------------------
- * Twice now the answer to "which item did I point at" was fixed — in
- * `pick.ts`, in the touch tap, in both mouse scans — and twice Radek came
- * back saying a pile still hands over the wrong thing, "sometimes". It did,
- * and none of those fixes could have helped, because every one of them rests
- * on an assumption that was never true: that a pile HAS an order.
- *
- * It did not. Three separate things decided which stack was on top:
- *
- *   1. THE PIXEL POSITION. `drawList` is sorted by `y`, so the stack painted
- *      last — the visible one — is the one with the largest `y`, not the one
- *      dropped last. A stack dropped at the player's feet was jittered by
- *      ±8px for looks, so half the time it landed ABOVE the tile centre and
- *      slid under everything thrown there. That is the "sometimes".
- *   2. THE ARRAY SLOT. Dragging a stack from one square to another moved its
- *      coordinates and left it where it was in `world.ground`, so a thing
- *      moved onto a pile kept the depth of the square it came from.
- *   3. THE MERGE. Dropping loose material joined the FIRST stack of that kind
- *      within 14px — which, under a helmet dropped later, is the bottom of
- *      the pile. The gold went to the floor of the heap and appeared to
- *      vanish.
- *
- * So the pile gets ONE rule, stated here and nowhere else: every loose stack
- * on a square sits at that square's centre, `world.ground` order IS pile
- * order, and anything that lands goes on the END of it. Equal `y` plus a
- * stable sort means array order is what the renderer paints, and every "what
- * did I point at" scan already breaks its ties in favour of the last entry —
- * so with one position per square, what you see, what you take and what you
- * dropped last are finally the same stack.
- *
- * It lives out here rather than in main.ts for the same reason `pick.ts`
- * does: a rule that only exists inside a pointer handler can only be tested
- * by reading the source as a string, and this one has now been wrong three
- * times.
- */
+/** A square's pile: the loose stacks on one tile, in the order they were put there. The top one is
+ *  what you see, take and look at. */
 import { GROUND_DESPAWN_S } from "../config.ts";
 import { ITEMS, isContainer } from "../items.ts";
 import type { Bag, ItemKind } from "../items.ts";
@@ -77,15 +39,7 @@ export function raiseToTop(w: World, gi: GroundItem): void {
   w.ground.push(gi);
 }
 
-/**
- * May an incoming stack join the one already on top?
- *
- * Only loose material of the same kind may, and only what genuinely stacks:
- * two swords are two objects and the second must lie ON the first, or "the
- * newest goes on top" is a promise the floor quietly breaks for gear. A
- * container never merges — folding two backpacks into a stack of two would
- * fuse two sets of contents and delete the loser's.
- */
+/** May an incoming stack join the one already on top? */
 function joinsTop(top: GroundItem, kind: ItemKind, contents?: Bag): boolean {
   if (contents || top.items) return false;
   if (isContainer(kind) || isContainer(top.kind)) return false;
@@ -93,11 +47,9 @@ function joinsTop(top: GroundItem, kind: ItemKind, contents?: Bag): boolean {
   return ITEMS[kind].stack > 1;
 }
 
-/**
- * Put `n` of `kind` on the square holding (x,y) and answer with the entry it
- * landed in — the top one it merged into, or the new one now crowning the
- * pile. The only way anything is added to `world.ground`.
- */
+/** Put `n` of `kind` on the square holding (x,y) and answer with the entry it landed in — the top
+ *  one it merged into, or the new one now crowning the pile. The only way anything is added to
+ *  `world.ground`. */
 export function placeOnGround(
   w: World, kind: ItemKind, n: number, x: number, y: number,
   opts: { items?: Bag; t?: number } = {},
@@ -117,13 +69,7 @@ export function placeOnGround(
   return gi;
 }
 
-/**
- * Move a stack that is ALREADY on the floor onto the square holding (x,y).
- *
- * Landing on a pile makes it the newest thing there, so it goes to the top —
- * including when the square it lands on is the one it was already on, which
- * is how a drag can deliberately raise something back into view.
- */
+/** Move a stack that is ALREADY on the floor onto the square holding (x,y). */
 export function moveToPile(w: World, gi: GroundItem, x: number, y: number): GroundItem {
   const at = pileSpot(x, y);
   const top = topOfPile(w, at.x, at.y);

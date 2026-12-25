@@ -1,20 +1,12 @@
 /**
- * The client half of systems/fxEvents.ts (Etap 3.1a): every event the logic
- * reports becomes the sound, number, stain or flame it names.
- *
- * Each case below is the exact call the logic used to make inline, with the
- * same arguments, so installing this listener puts on screen precisely what
- * was there before the split. main.ts installs it at boot; the smoke suite
- * installs it too, because half of what it checks is what reaches the screen.
- *
- * Today it plays every event it hears. Once a server is in between, this is
- * where the client will receive the server's events instead of the local
- * logic's — the cases themselves stay as they are.
+ * The client half of systems/fxEvents.ts: every event the rules report becomes
+ * the sound, number, animation or flame it names. Once a server is in between,
+ * this is where its events will arrive.
  */
 import { onFx, type FxEvent } from "./systems/fxEvents.ts";
 import { sfx, buzz, beep } from "./audio.ts";
-import { addFloat } from "./fx.ts";
-import { splash, pool } from "./gfx/blood.ts";
+import { addFloat, addSpark } from "./fx.ts";
+import { playAct } from "./gfx/actors.ts";
 import { addFlare } from "./gfx/auraFx.ts";
 import { addBlast, addBolt } from "./gfx/spellFx.ts";
 import { logServer, bubble } from "./systems/chat.ts";
@@ -28,10 +20,8 @@ export function playFx(ev: FxEvent): void {
     case "log": logServer(ev.text, ev.color); return;
     case "tone": beep(ev.freq, ev.dur, ev.wave, ev.vol, ev.slide); return;
     case "speech": bubble(ev.who, ev.text, ev.color); return;
-    case "blood":
-      if (ev.pool) pool(ev.world, ev.x, ev.y, ev.blood);
-      else splash(ev.world, ev.x, ev.y, ev.blood);
-      return;
+    case "spark": addSpark(ev.world, ev.x, ev.y); return;
+    case "act": playAct(ev.who, ev.act, performance.now() / 1000); return;
     case "shot": ev.world.shots.push(ev.shot); return;
     case "flare": addFlare(ev.world, ev.x, ev.y, ev.name, ev.scale); return;
     case "blast": addBlast(ev.world, ev.tx, ev.ty, ev.el, ev.tier, ev.slot, ev.delay); return;
@@ -45,15 +35,11 @@ export function playFx(ev: FxEvent): void {
   }
 }
 
-let installed: (() => void) | null = null;
+let installed = false;
 
 /** Start playing the logic's events. Safe to call more than once. */
 export function installFxClient(): void {
-  if (!installed) installed = onFx(playFx);
-}
-
-/** Stop — for the tests that need to see the logic run with no screen. */
-export function uninstallFxClient(): void {
-  installed?.();
-  installed = null;
+  if (installed) return;
+  installed = true;
+  onFx(playFx);
 }

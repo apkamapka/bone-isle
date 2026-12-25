@@ -1,8 +1,11 @@
 ---
 import Library from "../../../layouts/Library.astro";
+import { LIBRARY_OPEN } from "../../../site.ts";
 import Sprite from "../../../components/Sprite.astro";
 import { DATA } from "../../../lib/game-data.ts";
 import { creatureUrl, fitScale, num } from "../../../lib/library.ts";
+
+if (!LIBRARY_OPEN) return Astro.redirect("/library/");
 
 // Weakest first: the order a new player meets them in.
 const creatures = [...DATA.monsters].sort((a, b) => a.exp - b.exp || a.hp - b.hp || a.name.localeCompare(b.name));
@@ -19,7 +22,7 @@ const creatures = [...DATA.monsters].sort((a, b) => a.exp - b.exp || a.hp - b.hp
     {creatures.map((m) => (
       <li class="roster__card notch">
         <div class="roster__stage">
-          {m.sprite && <Sprite sheet={m.sprite} scale={fitScale(m.sprite.frameW, 128, 2)} />}
+          {m.sprite && <Sprite sheet={m.sprite} scale={fitScale(m.sprite.frame, 128, 2)} />}
         </div>
         <h2 class="roster__name"><a href={creatureUrl(m.kind)}>{m.name}</a></h2>
         <dl class="roster__stats">

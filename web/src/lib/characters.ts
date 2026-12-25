@@ -2,7 +2,7 @@ import { isNetworkError, SUPPORT_EMAIL } from "./auth-errors.ts";
 
 /**
  * The account panel's rules and words. Pure functions, no DOM and no network,
- * so the smoke suite can test them. The name rules mirror create_character in
+ * so the tests can check them. The name rules mirror create_character in
  * supabase/001-characters.sql, so most mistakes show before the server is
  * asked; the server still has the last word (taken and blocked names live
  * only there).

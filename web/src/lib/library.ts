@@ -1,10 +1,12 @@
 /**
- * The library's rules (etap 2.3): how a page is addressed, how a drop chance
+ * The library's rules: how a page is addressed, how a drop chance
  * is said, how a number is written, how a creature's frame is cut from its
- * sheet. Pure functions with no imports, so the smoke suite can hold them to
- * their word without building the site. The tables themselves come from
+ * sheet. Pure functions, so the tests can hold them to their word without
+ * building the site. The tables themselves come from
  * game-data.ts, which only the build reads.
  */
+
+import { LIBRARY_OPEN } from "../site.ts";
 
 /** A page's address, the way the game names its art: orcWarrior → orc-warrior. */
 export function slugOf(key: string): string {
@@ -22,26 +24,25 @@ export const itemHref = (i: { key: string; category: string }): string =>
 
 /**
  * Whether an item belongs on the Items shelf. Crystals have a shelf of their
- * own (etap 2.6), with the crystal rules the item tables do not carry; link
+ * own, with the crystal rules the item tables do not carry; link
  * to any item through `itemHref`, which knows which shelf it is on.
  */
 export const hasItemPage = (category: string): boolean => category !== "crystal";
 
+const shelf = (name: string): string | null => (LIBRARY_OPEN ? `/library/${name}/` : null);
+
 /**
- * The library's shelves, in menu order. A null href is a shelf that opens in
- * a later step; it is drawn dimmed, the way the top bar draws the pages that
- * open with the game.
+ * The library's shelves, in menu order. While LIBRARY_OPEN (site.ts) is false
+ * they are all drawn dimmed and none of their pages is built.
  *
- * There is no Places shelf, on purpose (Radek's call, Oct 2026): a map of the
- * islands would tell a player where they are safe, and that is theirs to find
- * out. The exporter still carries the maps for the build, but no page shows
- * them, and the tables never reach a visitor's browser.
+ * There is no Places shelf, on purpose: a map of the islands would tell a player
+ * where they are safe, and that is theirs to find out.
  */
 export const SECTIONS: readonly { label: string; href: string | null; blurb: string }[] = [
-  { label: "Creatures", href: "/library/creatures/", blurb: "What you will fight, what it carries and where it lives." },
-  { label: "Items", href: "/library/items/", blurb: "Weapons, armor, trophies and supplies, and how to get each one." },
-  { label: "NPCs", href: "/library/npcs/", blurb: "The people of Bonetown, and what they sell and buy." },
-  { label: "Crystals", href: "/library/crystals/", blurb: "The Alchemy Tower's shelf, element by element." },
+  { label: "Creatures", href: shelf("creatures"), blurb: "What you will fight, what it carries and where it lives." },
+  { label: "Items", href: shelf("items"), blurb: "Weapons, armor, trophies and supplies, and how to get each one." },
+  { label: "NPCs", href: shelf("npcs"), blurb: "The people of the town, and what they sell and buy." },
+  { label: "Crystals", href: shelf("crystals"), blurb: "The Alchemy Tower's shelf, element by element." },
 ];
 
 export type Rarity = "Always" | "Common" | "Uncommon" | "Semi-rare" | "Rare" | "Very rare";
@@ -188,7 +189,7 @@ export function itemFacts(i: ItemLike, elementLabel: (id: string) => string = (i
   if (g.speed !== undefined) out.push({ label: "Speed", value: plus(g.speed) });
   if (g.maxhp !== undefined) out.push({ label: "Hit points", value: plus(g.maxhp) });
   if (g.dist !== undefined) out.push({ label: "Distance fighting", value: plus(g.dist) });
-  if (i.deathProtect) out.push({ label: "On death", value: "Keeps your items, then breaks" });
+  if (i.deathProtect) out.push({ label: "On death", value: "Keeps what you wear when another player kills you, then breaks" });
   if (i.blessing) out.push({ label: "Use", value: "Your next death costs half the experience" });
   if (i.heal !== undefined) out.push({ label: "Heals", value: `${num(i.heal)} HP` });
   if (i.food !== undefined) out.push({ label: "Regeneration", value: duration(i.food) });
@@ -236,8 +237,7 @@ export function crystalFacts(c: CrystalLike, elementLabel: (id: string) => strin
   if (c.element) out.push({ label: "Element", value: elementLabel(c.element) });
   if (c.tier !== null) out.push({ label: "Tier", value: roman(c.tier) });
   if (form) out.push({ label: "Hits", value: form.target });
-  // main.ts's doRecall: a journey home, refused only where you already are.
-  if (c.form === "recall") out.push({ label: "Works", value: "Anywhere but Home Isle" });
+  if (c.form === "recall") out.push({ label: "Works", value: "Anywhere but your ship" });
   if (c.reachTiles !== null) out.push({ label: c.form === "slowdown" ? "Radius" : "Reach", value: `${num(c.reachTiles)} tiles` });
   if (c.footprint !== null && c.footprint > 1) out.push({ label: "Tiles hit", value: num(c.footprint) });
   if (c.durationS !== null) out.push({ label: "Lasts", value: duration(c.durationS) });
@@ -247,38 +247,53 @@ export function crystalFacts(c: CrystalLike, elementLabel: (id: string) => strin
   return out;
 }
 
-/** A walk sheet as the exporter describes it: 4 rows (up, left, down, right). */
+/** Somebody's sheet as the exporter describes it, with the rows that face the viewer. */
 export interface SheetLike {
   file: string;
   w: number;
   h: number;
-  frameW: number;
-  frameH: number;
-  cols: number;
+  frame: number;
+  idleY: number;
+  walkY: number;
+  walkFrames: number;
   cycleS: number;
 }
 
-/** The row that faces the viewer. A side-only creature carries its side view there too. */
-export const FACING_ROW = 2;
-
-/**
- * Inline custom properties for `.sprite`: one frame of the sheet at a whole
- * number scale, never stretched. The walk runs over the stride frames, which
- * are every column but the first: column 0 is the creature standing still.
- */
-export function spriteVars(s: SheetLike, scale: number): string {
-  const w = s.frameW * scale;
-  const h = s.frameH * scale;
+/** Inline custom properties for `.sprite`: one frame of the sheet at a whole
+ *  number scale, standing still or walking on the spot. */
+export function spriteVars(s: SheetLike, scale: number, walk = false): string {
+  const side = s.frame * scale;
   return [
     `--sprite: url(/play/${s.file})`,
-    `--w: ${w}px`,
-    `--h: ${h}px`,
+    `--w: ${side}px`,
+    `--h: ${side}px`,
     `--sheet: ${s.w * scale}px ${s.h * scale}px`,
-    `--y: ${-FACING_ROW * h}px`,
-    `--from: ${-w}px`,
-    `--to: ${-s.cols * w}px`,
-    `--steps: ${s.cols - 1}`,
+    `--y: ${-(walk ? s.walkY : s.idleY) * scale}px`,
+    `--from: 0px`,
+    `--to: ${-s.walkFrames * side}px`,
+    `--steps: ${s.walkFrames}`,
     `--cycle: ${s.cycleS}s`,
+  ].join("; ");
+}
+
+/** One icon on a sheet, as the exporter describes it. */
+export interface IconLike {
+  file: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  sheetW: number;
+  sheetH: number;
+}
+
+/** Inline style that shows one icon out of its sheet, `size` px wide. */
+export function iconStyle(i: IconLike, size: number): string {
+  const k = size / i.w;
+  return [
+    `width: ${size}px`,
+    `height: ${i.h * k}px`,
+    `background: url(/play/${i.file}) ${-i.x * k}px ${-i.y * k}px / ${i.sheetW * k}px ${i.sheetH * k}px no-repeat`,
   ].join("; ");
 }
 

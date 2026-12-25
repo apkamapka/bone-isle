@@ -1,7 +1,11 @@
 ---
 import Library from "../../../layouts/Library.astro";
+import { LIBRARY_OPEN } from "../../../site.ts";
+import Icon from "../../../components/Icon.astro";
 import { DATA, elementLabel } from "../../../lib/game-data.ts";
 import { crystalUrl, CRYSTAL_FORMS, roman, num, duration } from "../../../lib/library.ts";
+
+if (!LIBRARY_OPEN) return Astro.redirect("/library/");
 
 type Item = (typeof DATA.items)[number];
 const towerOf = (i: Item) => i.sources.find((s) => s.type === "tower");
@@ -65,7 +69,7 @@ const elements = DATA.elements.map((e) => ({
           <tr>
             <td>
               <a class="entry-table__item" href={crystalUrl(i.key)}>
-                {i.icon && <img class="px" src={`/play/${i.icon}`} width="32" height="32" alt="" loading="lazy" decoding="async" />}
+                <Icon icon={i.icon} />
                 {i.name}
               </a>
             </td>
@@ -115,7 +119,7 @@ const elements = DATA.elements.map((e) => ({
                 <td>
                   {i && (
                     <a class="crystal-grid__cell" href={crystalUrl(i.key)}>
-                      {i.icon && <img class="px" src={`/play/${i.icon}`} width="32" height="32" alt="" loading="lazy" decoding="async" />}
+                      <Icon icon={i.icon} />
                       <span>{i.name}</span>
                     </a>
                   )}

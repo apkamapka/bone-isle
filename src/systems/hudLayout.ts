@@ -1,34 +1,10 @@
-/**
- * Customizable mobile HUD layout — v2 (Etap 12).
- *
- * When unlocked, the player drags HUD groups (vitals bar, the 6 action slots,
- * the panel-button column, the weapon-swap button) around the screen.
- *
- * New in v2:
- *  - SEPARATE layouts per orientation (portrait / landscape). A layout tuned
- *    for a tall phone no longer breaks when the phone rotates.
- *  - A user HUD scale (70–160%) applied to the touch buttons and vitals.
- *  - Snap-to-grid + magnetic screen edges when a drag ends, so hand-arranged
- *    layouts still look tidy.
- *  - The panel-button column can collapse behind a single ≡ menu button.
- *  - Named presets (classic / compact / lefty) as starting points.
- *
- * Positions are stored as normalized fractions so they survive different
- * screen sizes. Persisted separately from the game save (it's a device-local
- * UI preference, shared across characters). v1 layouts migrate automatically
- * into both orientations.
- */
+/** The phone HUD the player can rearrange: parts that drag, a scale, a button column that folds.
+ *  One layout upright and one sideways, positions as fractions of the screen, kept in this browser
+ *  and not in the save. */
 import { clamp } from "../util.ts";
 
-/**
- * A draggable HUD group.
- *
- * The slots run to the hotbar's MAXIMUM, not its current length, because a
- * position is a place the player put something: shorten the bar, lengthen it
- * again, and slot 9 has to come back where it was rather than in the middle
- * of the map. Positions for rows that are not currently shown cost two
- * numbers each and are never read.
- */
+/** A part of the HUD that drags as one. Slots run to the hotbar's maximum, so one that comes back
+ *  after the bar was shortened is where it was left. */
 export type SlotGroup = `slot${number}`;
 export type HudGroup = "vitals" | "panels" | "swap" | SlotGroup;
 
@@ -44,7 +20,6 @@ export const HUD_GROUPS: readonly HudGroup[] = [
 
 export type HudOrient = "portrait" | "landscape";
 export type HudPreset = "classic" | "compact" | "lefty";
-export const HUD_PRESETS: readonly HudPreset[] = ["classic", "compact", "lefty"];
 
 type PosMap = Record<HudGroup, { x: number; y: number }>;
 
@@ -75,10 +50,7 @@ function classicPos(): PosMap {
     panels: { x: 0.86, y: 0.48 },
     swap: { x: 0.78, y: 0.72 },
   } as PosMap;
-  /* Rows stack UPWARD from the original line. The first six keep the exact
-   * places they have always had, so adding a row moves nothing the player had
-   * already learned — the new one appears above, out of the way of the thumb
-   * that was already resting on the old one. */
+  /* Rows stack UPWARD from the original line. */
   for (let i = 0; i < MAX_SLOTS; i++) {
     pos[`slot${i}` as HudGroup] = {
       x: 0.15 + (i % ROW) * 0.125,
@@ -157,7 +129,6 @@ function defaults(): HudLayoutState {
 /* ---------------- persistence ---------------- */
 
 const KEY = "bone-isle-hud-v2";
-const KEY_V1 = "bone-isle-hud-v1";
 const state: HudLayoutState = defaults();
 
 function persist(): void {
@@ -177,16 +148,6 @@ function readPosMap(into: PosMap, data: unknown): void {
       into[g] = { x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
     }
   }
-  // migrate a pre-per-slot layout: spread the six slots from the old bar anchor
-  const legacy = src.actions;
-  if (legacy && typeof legacy.x === "number" && typeof legacy.y === "number" && !src.slot0) {
-    for (let i = 0; i < MAX_SLOTS; i++) {
-      into[`slot${i}` as HudGroup] = {
-        x: clamp(legacy.x + (i % ROW) * 0.125, 0, 1),
-        y: clamp(legacy.y - Math.floor(i / ROW) * 0.08, 0, 1),
-      };
-    }
-  }
 }
 
 /** Load saved layout (called once at boot). Missing/corrupt data keeps defaults. */
@@ -197,47 +158,16 @@ export function loadHudLayout(): void {
   } catch {
     return;
   }
-  if (raw) {
-    try {
-      const data = JSON.parse(raw) as Partial<HudLayoutState>;
-      /* `locked` is deliberately NOT read back.
-       *
-       * Edit mode is a mode you are IN, not a setting you have. It disables
-       * walking — that is the point, you are arranging the row your thumb
-       * walks with — so a session that ends inside it hands the next one a
-       * game where the character will not move and nothing on screen says
-       * why. Radek hit exactly that, and a new player hitting it has no way
-       * to know the word EDIT is what is holding them still.
-       *
-       * The layout it produced is a preference and is loaded below. Being
-       * mid-edit is not, and boots off every time. */
-      if (typeof data.scale === "number") state.scale = clamp(data.scale, HUD_SCALE_MIN, HUD_SCALE_MAX);
-      if (typeof data.menuOpen === "boolean") state.menuOpen = data.menuOpen;
-      if (data.pos) {
-        readPosMap(state.pos.portrait, (data.pos as Record<string, unknown>).portrait);
-        readPosMap(state.pos.landscape, (data.pos as Record<string, unknown>).landscape);
-      }
-    } catch {
-      /* keep defaults */
-    }
-    return;
-  }
-  // no v2 data — migrate a v1 layout (single orientation) into both
-  let rawV1: string | null = null;
+  if (!raw) return;
   try {
-    rawV1 = localStorage.getItem(KEY_V1);
-  } catch {
-    return;
-  }
-  if (!rawV1) return;
-  try {
-    const data = JSON.parse(rawV1) as { locked?: unknown; pos?: unknown };
-    // `locked` skipped here too — see the note in the v2 branch above.
+    const data = JSON.parse(raw) as Partial<HudLayoutState>;
+    // `locked` is not read back: the HUD always starts locked.
+    if (typeof data.scale === "number") state.scale = clamp(data.scale, HUD_SCALE_MIN, HUD_SCALE_MAX);
+    if (typeof data.menuOpen === "boolean") state.menuOpen = data.menuOpen;
     if (data.pos) {
-      readPosMap(state.pos.portrait, data.pos);
-      readPosMap(state.pos.landscape, data.pos);
+      readPosMap(state.pos.portrait, (data.pos as Record<string, unknown>).portrait);
+      readPosMap(state.pos.landscape, (data.pos as Record<string, unknown>).landscape);
     }
-    persist(); // write the migrated layout under the v2 key
   } catch {
     /* keep defaults */
   }
@@ -247,10 +177,6 @@ export function loadHudLayout(): void {
 
 export function hudLocked(): boolean {
   return state.locked;
-}
-export function setHudLocked(v: boolean): void {
-  state.locked = v;
-  persist();
 }
 export function toggleHudLock(): void {
   state.locked = !state.locked;
@@ -292,11 +218,9 @@ export function moveHudGroup(id: HudGroup, xpx: number, ypx: number, sw: number,
   state.pos[hudOrient(sw, sh)][id] = { x: clamp(xpx / sw, 0, 1), y: clamp(ypx / sh, 0, 1) };
 }
 
-/**
- * Tidy a group's position when a drag ends: snap to a pixel grid, and if the
- * group sits near a screen edge, pull it flush against a small margin.
- * `grid`, `edge` and `margin` are device pixels (the caller knows the scale).
- */
+/** Tidy a group's position when a drag ends: snap to a pixel grid, and if the group sits near a
+ *  screen edge, pull it flush against a small margin. `grid`, `edge` and `margin` are device pixels
+ *  (the caller knows the scale). */
 export function snapHudGroup(
   id: HudGroup, w: number, h: number, sw: number, sh: number,
   grid: number, edge: number, margin: number,

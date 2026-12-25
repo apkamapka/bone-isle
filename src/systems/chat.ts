@@ -1,39 +1,4 @@
-/**
- * Chat: channels, the message log, and the bubbles over people's heads.
- *
- * WHY THIS IS NOT A PANEL
- * -----------------------
- * The obvious build is a chat WINDOW — another entry in `PanelKind`, another
- * tab, another thing that docks. It is the wrong build, and the reason is the
- * phone: a portrait screen holds two panel sheets, and handing one of them
- * permanently to a log means that with your backpack open there is nowhere
- * left to put a corpse. Chat is the one surface you want visible at all times
- * and never want to spend a slot on.
- *
- * So the log is TEXT ON THE WORLD — no frame, no title bar, no slot — and the
- * only chrome it owns is the input field, which exists solely while you are
- * typing. That is also how Tibia does it, and how every mobile client that
- * copied Tibia does it, for the same reasons.
- *
- * THE KEYBOARD IS THE HIDDEN COST
- * -------------------------------
- * On Android the soft keyboard takes roughly two fifths of the screen height.
- * Whatever the input field is anchored to, it has to be anchored to something
- * that MOVES when the keyboard opens, or it is simply underneath it. That is
- * why the field is a real DOM input positioned against `visualViewport`
- * (see ui/chatInput.ts) rather than something drawn on the canvas: the canvas
- * has no idea the keyboard exists.
- *
- * MULTIPLAYER IS WHY THE SHAPE IS THIS SHAPE
- * ------------------------------------------
- * Nothing here needs channels yet — one player has nobody to talk to. They are
- * modelled now because the alternative is a flat message list that has to be
- * torn apart the day Trade and Party arrive, and because the throttle, the
- * unread count and the per-channel colour are all decisions that are cheap now
- * and invasive later. The channels that cannot work yet are marked `live:
- * false` and say so when opened, rather than being absent and appearing from
- * nowhere later.
- */
+/** Chat: channels, the message log, and the bubbles over people's heads. */
 import { characterName } from "./character.ts";
 import { nextEntityId } from "../world/entities.ts";
 
@@ -57,32 +22,11 @@ export interface ChannelDef {
   writable: boolean;
   /** Working today, or waiting for a second player? */
   live: boolean;
-  /**
-   * Seconds between messages, if any.
-   *
-   * Nothing sets this now. A one-second gate on ordinary talk is pure friction
-   * — you type "siema", think of the next word, and the game tells you to
-   * wait — and it was never going to be the real defence anyway: once a server
-   * owns the world, a client-side throttle is a suggestion that any modified
-   * client ignores. Flood protection belongs on the server, and that is where
-   * it will be written. The field stays because the SERVER will set it.
-   */
+  /** Seconds between messages, if any. */
   delayS?: number;
 }
 
-/**
- * ONE channel you can type in, and two logs the game writes.
- *
- * Trade, Party, Guild and Private were here and have been taken out. The
- * argument for shipping them greyed — teach the final shape now — was wrong in
- * practice, and playing it showed exactly why: four dead options make the
- * channel switcher a thing to work out rather than a thing to use, and every
- * press of it wrote a "not open yet" line into the log, so the first minute
- * with chat was six lines of apology and an unread badge that would not clear.
- *
- * A dead option costs more than a missing one. They come back when they work,
- * and the `ChannelId` union still names them so that day is a list edit.
- */
+/** ONE channel you can type in, and two logs the game writes. */
 export const CHANNELS: readonly ChannelDef[] = [
   { id: "local", name: "Chat", short: "SAY", color: "#f3eedd", writable: true, live: true },
   { id: "loot", name: "Loot", short: "LOOT", color: "#caa15a", writable: false, live: true },
@@ -92,9 +36,6 @@ export const CHANNELS: readonly ChannelDef[] = [
 export function channel(id: ChannelId): ChannelDef {
   return CHANNELS.find((c) => c.id === id) ?? CHANNELS[0];
 }
-
-/** Channels that work today. The rest are shown, but greyed and explained. */
-export const LIVE_CHANNELS: readonly ChannelDef[] = CHANNELS.filter((c) => c.live);
 
 export interface ChatLine {
   id: number;
@@ -107,11 +48,9 @@ export interface ChatLine {
   age: number;
 }
 
-/**
- * How many lines are kept. Small on purpose: this is a log you glance at, not
- * a transcript you scroll, and an unbounded array in a game that writes a line
- * every time you pick up a coin is a slow leak.
- */
+/** How many lines are kept. Small on purpose: this is a log you glance at, not a transcript you
+ *  scroll, and an unbounded array in a game that writes a line every time you pick up a coin is a
+ *  slow leak. */
 export const CHAT_HISTORY = 120;
 
 /** How many lines the world overlay shows at once. */
@@ -120,22 +59,7 @@ export const OVERLAY_LINES = 6;
 /** After this many seconds a line fades off the overlay. It stays in the log. */
 export const OVERLAY_FADE_S = 12;
 
-/**
- * How long a bubble hangs over a speaker's head.
- *
- * Five seconds, on every platform — there is one number here and there was
- * never a second one. The reason a bubble sat over Radek's head for more than
- * a minute on the phone was not this constant: `tickChat` was being called
- * only on the death path in main.ts, so on the living path nothing aged at
- * all and the bubble would have stayed until the tab closed. Eight would have
- * looked exactly as broken as five.
- *
- * Five is short of the eight it replaces because eight was measured against a
- * bubble that never cleared. Long enough to read a line twice, short enough
- * that three people standing together do not become a wall of text.
- *
- * Independent of how soon you may speak NEXT: nothing waits on the clearing.
- */
+/** How long a bubble hangs over a speaker's head. */
 export const BUBBLE_S = 5;
 
 /** A line of speech floating over an entity, addressed BY ID. */
@@ -158,7 +82,7 @@ interface ChatState {
   active: ChannelId;
 }
 
-/** How the player's own lines are attributed: the character's name (etap 1.9),
+/** How the player's own lines are attributed: the character's name,
  *  "You" where nobody logged in. Never counts as unread. */
 export const SELF = characterName() ?? "You";
 
@@ -200,24 +124,11 @@ export function unread(id?: ChannelId): number {
   return n;
 }
 
-export function markRead(id: ChannelId): void {
-  state.unread[id] = 0;
-}
-
 export function markAllRead(): void {
   state.unread = {};
 }
 
-/**
- * Put a line in the log.
- *
- * Everything the game says to the player goes through here, which is the point
- * of building it now rather than later: `flash()` already existed and already
- * had a hundred and thirty call sites, and every one of them was a message
- * that vanished after a second with no way to look at it again. They keep
- * their float — a refusal you have to read in a log is a refusal you miss —
- * but they are also recorded.
- */
+/** Put a line in the log. Everything the game says to the player goes through here. */
 export function push(ch: ChannelId, text: string, from?: string, color?: string): ChatLine {
   const line: ChatLine = {
     id: nextEntityId(), ch, from, text,
@@ -225,15 +136,7 @@ export function push(ch: ChannelId, text: string, from?: string, color?: string)
   };
   state.lines.push(line);
   if (state.lines.length > CHAT_HISTORY) state.lines.splice(0, state.lines.length - CHAT_HISTORY);
-  /* Only somebody SPEAKING counts as unread.
-   *
-   * It used to be any line at all, which meant picking up a bone lit the red
-   * badge on the reveal button — and since the game writes a line for almost
-   * everything, the badge was permanently on and could not be cleared by
-   * anything the player did. A badge that is always lit conveys nothing.
-   *
-   * Your own words do not count either, for the obvious reason.
-   */
+  /* Only somebody SPEAKING counts as unread. */
   if (from && from !== SELF && ch !== state.active) {
     state.unread[ch] = (state.unread[ch] ?? 0) + 1;
   }
@@ -257,14 +160,7 @@ export type SayResult =
   | { ok: false; reason: "read-only" }
   | { ok: false; reason: "empty" };
 
-/**
- * Send a message to a channel as the player.
- *
- * Returns a refusal rather than throwing or silently dropping, because every
- * refusal here has to be explainable to the person typing: "that channel is
- * not open yet", "wait another ninety seconds". A message that just does not
- * appear reads as a bug.
- */
+/** Send a message to a channel as the player. */
 export function say(ch: ChannelId, text: string, speaker: string, speakerId?: number): SayResult {
   const trimmed = text.trim();
   if (!trimmed) return { ok: false, reason: "empty" };
@@ -319,15 +215,8 @@ export function cooldownLeft(ch: ChannelId): number {
   return state.cooldown[ch] ?? 0;
 }
 
-/**
- * The lines the world overlay should draw right now: the newest few, still
- * young enough to be worth the space, oldest first.
- *
- * Deliberately drawn from ALL channels rather than the active one. On a phone
- * there is room for six lines and no room for a tab bar above them, and a
- * player who has to switch channels to notice that somebody messaged them has
- * a chat that does not work. The channel colour is what tells them apart.
- */
+/** The lines the world overlay should draw right now: the newest few, still young enough to be
+ *  worth the space, oldest first. */
 export function overlayLines(n = OVERLAY_LINES): ChatLine[] {
   const out: ChatLine[] = [];
   for (let i = state.lines.length - 1; i >= 0 && out.length < n; i--) {

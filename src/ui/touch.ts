@@ -21,11 +21,7 @@ export function isTouchDevice(): boolean {
   return typeof window !== "undefined" && ("ontouchstart" in window || navigator.maxTouchPoints > 0);
 }
 
-/** Hooks that let the caller run finger drag-and-drop for inventory items.
- *  `probe` runs at touch-start: returning true claims that touch as a drag
- *  candidate and DEFERS its tap to touch-end (so a still finger is still a
- *  tap, but a moving one becomes a drag instead of instantly firing the
- *  slot's tap action, which is what makes dragging possible at all). */
+/** Hooks that let the caller run finger drag-and-drop for inventory items. */
 export interface TouchDragHooks {
   probe(sx: number, sy: number): boolean;
   move(sx: number, sy: number): void;
@@ -39,14 +35,9 @@ export const LONG_PRESS_MS = 420;
 /** How far it may drift and still count as still, in device px. */
 export const LONG_PRESS_SLOP = 14;
 
-/**
- * Wire touch handlers. A touch that starts on the left ~45% and lower ~65% of
- * the screen drives a floating joystick (its base appears where you press);
- * every other touch is forwarded to `onTap` as a world/HUD tap in device px.
- *
- * `blocked(sx,sy)` lets the caller veto joystick activation (e.g. when the
- * press lands on an on-screen button or an open panel).
- */
+/** Wire touch handlers. A touch that starts on the left ~45% and lower ~65% of the screen drives a
+ *  floating joystick (its base appears where you press); every other touch is forwarded to `onTap`
+ *  as a world/HUD tap in device px. */
 export function initTouch(
   canvas: HTMLCanvasElement,
   onTap: (sx: number, sy: number) => void,
@@ -95,12 +86,9 @@ export function initTouch(
         touch.jx = 0;
         touch.jy = 0;
       } else if (onLongPress) {
-        /* With a long press wired up, a plain touch waits for RELEASE rather
-         * than firing on contact. It has to: the same finger cannot both have
-         * already tapped and be about to open a menu. The cost is that a tap
-         * registers a few tens of milliseconds later, which is imperceptible;
-         * the alternative is a menu that opens on top of an action it has
-         * already taken. The joystick zone has worked this way all along. */
+        /* With a long press wired up, a plain touch waits for RELEASE rather than firing on
+         * contact. It has to: the same finger cannot both have already tapped and be about to open
+         * a menu. */
         tapId = t.identifier;
         tapStart = { x, y, moved: false };
         longFired = false;

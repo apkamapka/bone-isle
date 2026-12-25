@@ -1,81 +1,23 @@
 /**
- * Tiny pixel glyphs for the sidebar's control buttons.
- *
- * The buttons carried their keyboard letter, which works for B (Build) and Q
- * (Quest) and does not work at all for K (Skills) — and S, the obvious letter,
- * is taken by walking. Tibia's sidebar buttons are pictures for the same
- * reason: a picture does not have to agree with a keybind.
- *
- * Drawn with fillRect only, like the window chrome, so they need no art file,
- * carry no licence, scale to any size, and can be tested by recording the
- * rectangles rather than by looking at them.
- *
- * Every glyph is authored on a 12x12 grid and scaled to the box it is given.
+ * The pictures on the control buttons. Pack 4 brings them as `ui-build`,
+ * `ui-skull-white` and so on; until then they are drawn here, on a 12x12 grid
+ * scaled to the box it is given.
  */
+import { dashed } from "../gfx/icons.ts";
+import { piece } from "../gfx/sheets.ts";
 
-/**
- * Source grid the glyphs are authored on, in pixels.
- *
- * Everything is drawn at a whole multiple of this, so replacing these shapes
- * with hand-drawn 16x16 pixel art needs no rescaling: it lands on exact 1x,
- * 2x or 3x and stays crisp. Scaled by anything in between, pixel art is mush.
- */
+/** Side of a drawn icon. Icons are shown at a whole multiple of it, so pixel
+ *  art stays crisp. */
 export const ICON_SRC = 16;
 
 export type ControlIcon =
   | "build" | "skills" | "equip" | "bag" | "quest" | "atk" | "options"
-  /* The two faces of one button: whether you follow what you are fighting.
-   * A word fits in half the room a word needs — CHASE and STAND were the two
-   * widest labels on the row — and freeing that half is what let the skull
-   * sit next to them without taking a row off the map. */
+  /* Whether you follow what you are fighting. */
   | "chase" | "stand"
-  /* Tibia's PvP marks. Two jobs each: the button that says whether you MEAN
-   * to hit another player, and the mark that hangs beside the head of someone
-   * who already has. Same art, drawn twice at different sizes. */
+  /* The PvP marks: on the button, and beside the head of whoever wears one. */
   | "skullWhite" | "skullRed"
-  /* Not a button: the mark that shows while a fight blocks logging out
-   * (Etap 91). Tibia's crossed swords, gone the moment Ctrl+L would work. */
+  /* Shows while a fight blocks logging out. */
   | "battle";
-
-/** The hand-drawn 16x16 art, one file per button.
- *
- * RELATIVE, like every other asset URL in the game (Etap 74): on xebeka.com
- * the game lives under /play/, and a path that starts with a slash asks the
- * website for the file instead of the game. */
-const ICON_SRC_FILE: Record<ControlIcon, string> = {
-  build: "./icon-build.png",
-  skills: "./icon-skill.png",
-  equip: "./icon-eq.png",
-  bag: "./icon-backpack.png",
-  quest: "./icon-quest.png",
-  options: "./icon-options.png",
-  atk: "./icon-atk.png",
-  chase: "./icon-chase.png",
-  stand: "./icon-stand.png",
-  skullWhite: "./icon-skull-white.png",
-  skullRed: "./icon-skull-red.png",
-  battle: "./icon-battle.png",
-};
-
-const loaded: Partial<Record<ControlIcon, CanvasImageSource>> = {};
-
-/**
- * Start loading the drawn icons. No-op headless, safe to call repeatedly.
- *
- * The procedural glyphs below stay in the file rather than being deleted: they
- * are what the buttons show during the first few frames and if a file ever
- * fails to load. A button with nothing in it is worse than a plain one.
- */
-export function loadControlIcons(): void {
-  if (typeof Image === "undefined" || typeof document === "undefined") return;
-  for (const key of Object.keys(ICON_SRC_FILE) as ControlIcon[]) {
-    if (loaded[key]) continue;
-    const img = new Image();
-    img.onload = () => { loaded[key] = img; };
-    img.onerror = () => { console.warn(`control icon '${key}' failed to load, the drawn stand-in stays`); };
-    img.src = ICON_SRC_FILE[key];
-  }
-}
 
 /** [x, y, w, h] on a 12x12 grid, plus a colour index into the palette below. */
 type Cell = readonly [number, number, number, number, number];
@@ -84,42 +26,21 @@ type Cell = readonly [number, number, number, number, number];
 const PALETTE_ON = ["#2a2008", "#5d4a14", "#8a6c1c"] as const;
 const PALETTE_OFF = ["#0e0b06", "#c9b483", "#efe4c4"] as const;
 
-/**
- * Icons whose COLOUR is part of what they mean, and so cannot take the
- * button's palette.
- *
- * The gold-on-dark pair above says "pressed" and "not pressed". A skull says
- * "white" or "red", and those two words are the entire message — a red skull
- * drawn in gold because the button happens to be lit is a different fact.
- * Only ever seen if the PNG fails to load; the art is already these colours.
- */
+/** Icons whose COLOUR is part of what they mean, and so cannot take the button's palette. */
 const GLYPH_PALETTE: Partial<Record<ControlIcon, readonly [string, string, string]>> = {
   skullWhite: ["#15110c", "#e8e8e8", "#ffffff"],
   skullRed: ["#2a0508", "#ed1c24", "#ff344f"],
   battle: ["#6e4618", "#c3c3c3", "#ffffff"],
 };
 
-/**
- * Silhouettes of the drawn art, one per colour asked for, made once and kept.
- *
- * Radek's chase and stand figures are drawn in black and two greys, which is
- * right for the art and invisible on a dark button face. Rather than ask for
- * a second set of files in every colour a button can be, the alpha channel is
- * used as a stencil and filled with whatever the caller wants — so the shape
- * stays exactly as drawn and the colour follows the state, the way the WORD
- * it replaced already did (blue for stand, red for chase).
- *
- * Flat fill, not a tint: at sixteen pixels the three greys are one silhouette
- * anyway, and a flat fill is the only version that survives being drawn on
- * both the lit and the unlit face.
- */
+/** A drawn icon in one flat colour: the shape as drawn, the colour of the
+ *  button's state. */
 const stencils = new Map<string, HTMLCanvasElement>();
 
 function stencil(art: CanvasImageSource, icon: ControlIcon, color: string): CanvasImageSource {
   const key = `${icon}|${color}`;
   const hit = stencils.get(key);
   if (hit) return hit;
-  if (typeof document === "undefined" || !document.createElement) return art;
   const c = document.createElement("canvas");
   c.width = ICON_SRC;
   c.height = ICON_SRC;
@@ -168,7 +89,7 @@ const GLYPHS: Record<ControlIcon, readonly Cell[]> = {
     [4, 1, 4, 2, 1], [2, 5, 8, 1, 0],
     [5, 6, 2, 2, 0],
   ],
-  /* A gear (Etap 73): four square teeth, four corner ones, a hub with a hole. */
+  /* A gear: four square teeth, four corner ones, a hub with a hole. */
   options: [
     [5, 0, 2, 2, 1], [5, 10, 2, 2, 1], [0, 5, 2, 2, 1], [10, 5, 2, 2, 1],
     [1, 1, 2, 2, 1], [9, 1, 2, 2, 1], [1, 9, 2, 2, 1], [9, 9, 2, 2, 1],
@@ -192,10 +113,7 @@ const GLYPHS: Record<ControlIcon, readonly Cell[]> = {
     [8, 2, 2, 2, 0], [7, 3, 2, 2, 1], [6, 4, 2, 2, 1],
     [4, 6, 2, 2, 1], [3, 7, 2, 2, 1], [2, 8, 2, 2, 0],
   ],
-  /* A figure standing square: head, a torso as wide as the shoulders, two
-   * legs straight down. Read against `chase` below rather than on its own —
-   * the pair only has to be told APART, and the thing that tells them apart
-   * is the outline, not the detail. */
+  /* A figure standing square: head, a torso as wide as the shoulders, two legs straight down. */
   stand: [
     [5, 0, 2, 2, 1],
     [4, 3, 4, 5, 1], [4, 3, 4, 1, 2],
@@ -236,27 +154,14 @@ const GLYPHS: Record<ControlIcon, readonly Cell[]> = {
   ],
 };
 
-/**
- * Draw a control glyph filling `size` at `x,y`.
- *
- * `on` picks the dark-on-gold palette used when the button is pressed, so the
- * glyph stays legible against the lit face instead of vanishing into it.
- *
- * `tint` overrides both: the art is drawn as a flat silhouette in that colour.
- * Used by the buttons whose glyph replaced a coloured WORD and has to carry
- * the same meaning the colour did.
- *
- * Not only for buttons any more, despite the name: the skulls are drawn over
- * a player's head in the world with the same call, because the alternative is
- * a second loader and a second fallback for the same two files.
- */
+/** Draw a control glyph filling `size` at `x,y`. */
 export function drawControlIcon(
   ctx: CanvasRenderingContext2D,
   icon: ControlIcon,
   x: number, y: number, size: number, on: boolean,
   tint?: string,
 ): void {
-  const art = loaded[icon];
+  const art = piece(`ui-${dashed(icon)}`);
   if (art) {
     /* Nearest-neighbour, always. The caller snaps `size` to a whole multiple
      * of ICON_SRC, so this is an exact 1x/2x/3x blit and smoothing would only
@@ -280,22 +185,7 @@ export function drawControlIcon(
   }
 }
 
-/**
- * The up/down arrows on a resizable window's foot.
- *
- * Five dots sat there before and promised nothing — a row of dots is a grip in
- * some interfaces and pure decoration in others, so it read as decoration.
- *
- * SIDE BY SIDE, not stacked. Stacking is the natural way to draw an up/down
- * pair and it does not survive here: the strip is about twelve pixels tall in
- * the sidebar, so two stacked arrowheads come out four pixels each and merge
- * into one hexagonal blob. Vertical room is the scarce thing and horizontal
- * room is not, so the pair is laid out across instead — full-height arrows,
- * each with a stem, which read as arrows at the size they actually get.
- *
- * Drawn as rows rather than as a font glyph: the arrow characters are missing
- * from plenty of monospace faces, and a missing glyph is a hollow box.
- */
+/** The up/down arrows on a resizable window's foot. */
 export function drawResizeArrows(
   ctx: CanvasRenderingContext2D,
   cx: number, cy: number, barH: number, color: string,

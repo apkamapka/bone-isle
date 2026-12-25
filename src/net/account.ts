@@ -1,20 +1,6 @@
-/**
- * The game's side of the account (etap 1.9): the login the website left in
- * this browser, refreshed when it has run out, and the account's characters
- * with the name of each one's world (etap 1.10). The save itself lives in
- * net/cloudSave.ts.
- *
- * Plain `fetch` against Supabase's REST endpoints rather than supabase-js: the
- * game ships no production dependencies, and two calls do not justify the
- * first. The login is the one supabase-js keeps for the website under
- * AUTH_STORAGE_KEY (same origin, so the same storage). When the game refreshes
- * it, the new one is written back in the same shape and the website stays
- * logged in with it.
- *
- * The three values below are the ones in web/src/site.ts, and the smoke suite
- * keeps them equal. All three are public by design: what they can reach is
- * decided by the database's own rules (etap 1.3).
- */
+/** The game's side of the account: the login the website left in this browser, refreshed when it
+ *  has run out, and the account's characters with the name of each one's world. The save itself
+ *  lives in net/cloudSave.ts. */
 import { isSex, type Sex } from "../systems/sex.ts";
 
 export const SUPABASE_URL = "https://yjtojtvakkcokomrzcyh.supabase.co";
@@ -105,11 +91,9 @@ function stored(): string | null {
   }
 }
 
-/**
- * Trade the refresh token for a new login, kept where the website keeps it.
- * Null when the server refuses it (spent, revoked, logged out): log in again.
- * Throws when the server cannot be reached, which is not the login's fault.
- */
+/** Trade the refresh token for a new login, kept where the website keeps it. Null when the server
+ *  refuses it (spent, revoked, logged out): log in again. Throws when the server cannot be reached,
+ *  which is not the login's fault. */
 export async function refresh(s: Session): Promise<Session | null> {
   const r = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
     method: "POST",
@@ -133,11 +117,9 @@ export async function refresh(s: Session): Promise<Session | null> {
   return next;
 }
 
-/**
- * A login good for at least a minute (or `marginMs`), refreshed if it had to
- * be; null means log in again. It reads the stored login every time, so a
- * refresh the website did in another tab is picked up rather than repeated.
- */
+/** A login good for at least a minute (or `marginMs`), refreshed if it had to be; null means log in
+ *  again. It reads the stored login every time, so a refresh the website did in another tab is
+ *  picked up rather than repeated. */
 export async function freshSession(marginMs = 60_000): Promise<Session | null> {
   const s = parseSession(stored());
   if (!s) return null;

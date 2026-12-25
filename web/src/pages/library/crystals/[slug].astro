@@ -1,11 +1,14 @@
 ---
 import Library from "../../../layouts/Library.astro";
+import { LIBRARY_OPEN } from "../../../site.ts";
+import Icon from "../../../components/Icon.astro";
 import HowToGet from "../../../components/HowToGet.astro";
 import WhereToSell from "../../../components/WhereToSell.astro";
 import { DATA, ITEM, elementLabel } from "../../../lib/game-data.ts";
 import { slugOf, crystalUrl, crystalFacts, CRYSTAL_FORMS, roman, span, num, duration } from "../../../lib/library.ts";
 
 export function getStaticPaths() {
+  if (!LIBRARY_OPEN) return [];
   return DATA.items
     .filter((i) => i.category === "crystal")
     .map((i) => ({ params: { slug: slugOf(i.key) }, props: { key: i.key } }));
@@ -34,7 +37,7 @@ const description = `${item.name}, ${element ? `a tier ${roman(c.tier ?? 1)} ${e
     <header class="entry-head">
       {item.icon && (
         <div class="entry-head__stage entry-head__stage--item notch-lg">
-          <img class="px" src={`/play/${item.icon}`} width="128" height="128" alt={item.name} />
+          <Icon icon={item.icon} size={128} label={item.name} />
         </div>
       )}
       <div class="entry-head__text">

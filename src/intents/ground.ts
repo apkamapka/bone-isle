@@ -1,19 +1,11 @@
-/**
- * Putting things down, throwing them and picking them up (Etap 3.1c moved
- * this here from main.ts).
- *
- * The ground is the one place every player shares, so everything that lands
- * on it goes through `placeOnGround` (world/ground.ts): one square, one pile,
- * newest on top. A throw is clamped to the throw range and slides back along
- * its line to the first square it may land on; the sea swallows what reaches
- * it, and a live portal carries it to the far side.
- */
+/** Putting things down, throwing them and picking them up. */
 import type { Game } from "../game.ts";
 import type { Bag, EqSlot, ItemKind, ItemStack } from "../items.ts";
 import { ITEMS, addItem, addStack, bagWeight, itemWeight, isContainer, compactBag } from "../items.ts";
-import { Tile, type GroundItem, type World, type WorldKey } from "../world/types.ts";
+import type { WorldKey } from "../content/maps.ts";
+import { Tile, type GroundItem, type World } from "../world/types.ts";
 import { TILE, THROW_RANGE_PX } from "../config.ts";
-import { lineOfSight, blockedAt, portalCovers } from "../world/collision.ts";
+import { lineOfSight, blockedAt, portalCovers, portalSpawn, worldSpawn } from "../world/collision.ts";
 import { placeOnGround, moveToPile } from "../world/ground.ts";
 import { freeCap, refreshDerived } from "../entities/player.ts";
 import { sound, tone, floatAt } from "../systems/fxEvents.ts";
@@ -27,19 +19,7 @@ function waterAt(w: World, px: number, py: number): boolean {
   return w.tile[y][x] === Tile.Water;
 }
 
-/**
- * Where a throw aimed at (tx,ty) actually lands. The target is clamped to
- * THROW_RANGE_PX from the player, snapped to the tile centre, then — if that
- * tile is solid or out of sight — slides back along the throw line toward the
- * player half a tile at a time until it's legal (Tibia does the same: an item
- * thrown at a wall falls at its foot). Worst case it lands at your feet.
- *
- * WATER is a legal landing spot even though it is not walkable, and `sank`
- * says so. The sea is the game's rubbish bin: what goes in does not come
- * back, there is no prompt, and the throw range is the ordinary one — the
- * whole gesture has to be as cheap as throwing onto grass or it stops being
- * a way to get rid of things.
- */
+/** Where a throw aimed at (tx,ty) actually lands. */
 export function resolveThrowTarget(g: Game, tx: number, ty: number): { x: number; y: number; sank: boolean } {
   const P = g.player;
   const world = g.current;
@@ -69,32 +49,25 @@ export function sink(g: Game, kind: ItemKind, n: number, x: number, y: number): 
   sound("splash", { world: g.current, x, y });
 }
 
-/**
- * A thrown stack that lands on a portal travels THROUGH it (Etap 11) — the
- * classic loot-bag trick: pitch your haul into the teleport and it drops out
- * beside the matching portal on the far side, exactly where you'd arrive.
- */
+/** A thrown stack that lands on a portal travels through it and drops out on the far side, where
+ *  you would arrive. */
 export function sendThroughPortal(g: Game, kind: ItemKind, n: number, pt: { dest: WorldKey }, contents?: Bag): void {
   const from = g.current;
   const dest = g.worlds[pt.dest];
-  const back = dest.portals.find((p2) => p2.dest === from.key) ?? dest.portals[0];
-  const gx = back?.x ?? dest.w * TILE / 2;
-  const gy = (back?.y ?? dest.h * TILE / 2) + 28;
+  const back = dest.portals.find((p2) => p2.dest === from.key);
+  const at = back ? portalSpawn(dest, back) : worldSpawn(dest);
   /* One rule for landing on a square, and `placeOnGround` is it: the haul
    * arrives on top of whatever is already lying by the far portal, and a pack
    * shoved through arrives WITH what is in it and never merges. */
-  placeOnGround(dest, kind, n, gx, gy, { items: contents });
+  placeOnGround(dest, kind, n, at.x, at.y, { items: contents });
   tell(g, `whoosh — ${n} ${ITEMS[kind].name} through the portal!`, "#8ab6ff");
   sound("portal");
 }
 
-/** The portal (if any) whose swirl covers world point (x,y). A dormant pad is
- *  not a portal for this purpose: it refuses to carry the player, so it must
- *  not swallow a thrown stack either — the goods would land on the far side of
- *  a door that doesn't open. Items simply drop on top of it instead. */
+/** The portal (if any) whose swirl covers world point (x,y). */
 export function portalAt(g: Game, x: number, y: number): { dest: WorldKey } | null {
   for (const pt of g.current.portals) {
-    if (pt.inactive) continue;
+    if (pt.closed) continue;
     if (portalCovers(pt, x, y, 24)) return pt;
   }
   return null;
@@ -116,10 +89,8 @@ export function dropToGround(g: Game, kind: ItemKind, n: number, tx?: number, ty
     if (t.sank) { sink(g, kind, n, t.x, t.y); return; }
     gx = t.x; gy = t.y;
   } else {
-    /* At your feet means at your feet — the square you are standing on, not a
-     * jittered point inside it. The jitter was there to keep a heap from
-     * overlapping exactly, and it cost the pile its order: a random `y` is a
-     * random depth, so half the drops slid under what was already there. */
+    /* At your feet means at your feet — the square you are standing on, not a jittered point inside
+     * it. */
     gx = P.x;
     gy = P.y;
   }
@@ -153,10 +124,7 @@ export function throwGroundItem(g: Game, gi: GroundItem, tx: number, ty: number)
     sink(g, gi.kind, gi.n, t.x, t.y);
     return;
   }
-  /* It lands like anything else: on TOP of the square it was aimed at. Moving
-   * the coordinates alone used to leave it wherever it sat in `world.ground`,
-   * so a stack shoved onto a pile kept the depth of the square it came from —
-   * and two backpacks still never merge, which `moveToPile` enforces. */
+  /* It lands like anything else: on TOP of the square it was aimed at. */
   moveToPile(world, gi, t.x, t.y);
   tone(200, 0.06, "sine", 0.04, -60);
 }

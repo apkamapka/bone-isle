@@ -1,22 +1,7 @@
-/**
- * The way into the world (etap 1.9).
- *
- * The game at /play/ is played by a character of an account, so before any of
- * the world loads, this:
- *   1. finds the login the website left in this browser; with none, the Log
- *      in page, which sends the player straight back here;
- *   2. asks the database for the account's characters;
- *   3. lists them, the way the Tibia client does right after logging in;
- *   4. enters as the one picked: its name over the head and in the chat, its
- *      body and the Time Sage's grammar (systems/character.ts);
- *   5. takes its save from the database (etap 1.10, net/cloudSave.ts), which
- *      also makes this window the one the character is played from.
- * Only then is main.ts imported, so nothing of the world runs (no monster
- * moves, no Time Sage speaks) before the player is someone.
- *
- * `npm run dev` serves the game alone, with no website beside it and so no
- * login: there the list is skipped and the world starts as it always has.
- */
+/** The way into the world. Finds the login the website left in this browser (none: off to the Log
+ *  in page), lists the account's characters, enters as the one picked and takes its save from the
+ *  database. Only then is main.ts loaded, so nothing of the world runs before the player is
+ *  someone. `npm run dev` has no website beside it: there the world simply starts. */
 import "./style.css";
 import {
   LAST_CHARACTER_KEY, LOGIN_URL, fetchCharacters, freshSession, preselect, refresh, type CharacterRow,

@@ -1,17 +1,11 @@
-/**
- * Using, wearing and taking off what the player carries (Etap 3.1c moved this
- * here from the panel actions in main.ts).
- *
- * Eating, drinking a potion, reading a blessing, the TEST stones, putting a
- * piece of gear on or taking it off, loading the next kind of arrow, and
- * changing gold for platinum at Morgan's counter.
- */
+/** Using, wearing and taking off what the player carries. */
 import type { Game } from "../game.ts";
 import type { EqSlot, ItemKind } from "../items.ts";
 import { ITEMS, addItem, removeItem, cycleArrow, exchangeCoins } from "../items.ts";
 import { FED_MAX_S, totalExpFor } from "../config.ts";
 import { rndi } from "../util.ts";
 import { refreshDerived, freeCap } from "../entities/player.ts";
+import { hasRole } from "../entities/npcs.ts";
 import { grantExp } from "../systems/combat.ts";
 import { skills, type SkillKey } from "../systems/skills.ts";
 import { isReady, startCooldown } from "../systems/cooldowns.ts";
@@ -22,44 +16,16 @@ import { tell, nearNpc } from "./actor.ts";
 import { refSlots, refUsable, closeIfEmpty } from "./containers.ts";
 import { dropToGround } from "./ground.ts";
 
-/**
- * What became of a request to use something.
- *
- *   - `handled`: it was used, or refused with a word said to the player.
- *   - `move`: it lies somewhere that is not the player's, and only food and
- *     drink are used where they lie — the client offers to move it instead.
- *   - `crystal`: a crystal is cast rather than consumed, by the crystal code.
- */
+/** What became of a request to use something. */
 export type UseOutcome = "handled" | "move" | "crystal";
 
-/**
- * Use one `kind` — out of the player's own pack, or, for food and drink, out
- * of the body, chest or floor bag `from` it is lying in.
- */
+/** Use one `kind` — out of the player's own pack, or, for food and drink, out of the body, chest or
+ *  floor bag `from` it is lying in. */
 export function useItem(g: Game, kind: ItemKind, from?: ContainerRef): UseOutcome {
   const P = g.player;
   const def = ITEMS[kind];
-  /* WHERE IT IS BEING EATEN FROM.
-   *
-   * This used to assume the pack, unconditionally — `removeItem(P.bag, …)` —
-   * so clicking the meat inside a corpse found nothing to remove and
-   * returned in silence. The click landed, the handler ran, and nothing
-   * happened, which reads as a dead button rather than as a rule.
-   *
-   * Tibia's rule is the right one and it is the one Radek asked for: food
-   * and drink are USED where they lie. You do not carry a ham home to eat
-   * it, and in a fight against four things at once the two seconds spent
-   * moving it into the pack are the two seconds you did not have.
-   *
-   * Only food and potions, though. A crystal is bound to a hotbar slot and
-   * counted out of the pack, and a corpse is not a quiver — those still have
-   * to be picked up, and fall through to the ordinary take below. */
-  /* IN PLACE means "somewhere that is not already yours". The pack and any
-   * pack inside it are yours, so eating out of those is the ordinary spend
-   * — `removeItem` walks the tree and finds it wherever it is nested. A
-   * body, a chest or a bag on the floor is not, and that is the case this
-   * whole branch exists for. `rootOf` is what tells the two apart; asking
-   * `from.c !== "bag"` got a pack inside the pack wrong. */
+  /* Lying somewhere that is not yours (a body, a chest, the floor) it is eaten in place; out of
+   * your own pack, or a pack inside it, it is spent the ordinary way. */
   const outside = !!from && rootOf(from) !== "player";
   const inPlace = outside && !!(def.food || def.heal);
   const spend = (): boolean => {
@@ -77,7 +43,7 @@ export function useItem(g: Game, kind: ItemKind, from?: ContainerRef): UseOutcom
 
   if (def.crystal) return "crystal";
   if (def.blessing) {
-    /* Huntress' Blessing (Etap 92). One at a time: a second scroll on a
+    /* A blessing. One at a time: a second scroll on a
      * blessed character is refused, and kept, which is also how a player
      * finds out that the first one still holds. */
     if (P.blessed) { tell(g, "you are already blessed", "#c9a6ff"); return "handled"; }
@@ -90,10 +56,7 @@ export function useItem(g: Game, kind: ItemKind, from?: ContainerRef): UseOutcom
   if (def.food) {
     // Tibia rule: you can bank at most 20 minutes of fed time — eating past
     // it is refused (and the food is NOT consumed)
-    /* Naming the wait matters more than it looks. A click that is refused in
-     * silence and a click that does nothing are the same event to the
-     * player, and "can't eat any more" was being read as "eating is
-     * broken". */
+    /* Say why: a click refused in silence reads as broken. */
     if (P.fedS + def.food > FED_MAX_S) {
       tell(g, `too full — wait ${Math.ceil((P.fedS + def.food - FED_MAX_S) / 60)} min`, "#e0a06a");
       return "handled";
@@ -136,15 +99,7 @@ export function useItem(g: Game, kind: ItemKind, from?: ContainerRef): UseOutcom
   }
   // don't waste a potion charge when already at full health
   if (def.heal && P.hp >= P.maxhp) { tell(g, "full hp", "#7dff9e"); return "handled"; }
-  /* THE HEAL CLOCK (Etap 58). A potion used to skip it entirely — no
-   * cooldown, forty-five points a click for as long as the gold lasted. It
-   * now shares the Life Crystal's two seconds both ways: drinking starts the
-   * clock the crystal reads, and a crystal just used refuses the potion.
-   * Checked BEFORE `spend`, so a refused drink keeps the potion.
-   *
-   * Both lines speak the way the Life Crystal does (Etap 61): the refusal
-   * floats where the crystal's does and in its colour, and the heal is the
-   * crystal's green number. One heal clock should be one set of words. */
+  /* Potions run on the healing clock too. */
   if (def.heal && !isReady(kind)) { floatSelf(g.current, P.x, P.y - 44, "still cooling", "#8ab6ff"); return "handled"; }
   if (!spend()) return "handled";
   if (def.heal) {
@@ -156,27 +111,15 @@ export function useItem(g: Game, kind: ItemKind, from?: ContainerRef): UseOutcom
   return "handled";
 }
 
-/**
- * Put `kind` on, out of the pack. Whatever it displaces goes back into the
- * pack — a bow takes the shield off with it, a shield the bow — and the whole
- * thing is refused, with nothing moved, when there is no room for that.
- */
+/** Put `kind` on, out of the pack. Whatever it displaces goes back into the pack — a bow takes the
+ *  shield off with it, a shield the bow — and the whole thing is refused, with nothing moved, when
+ *  there is no room for that. */
 export function equipItem(g: Game, kind: ItemKind): void {
   const P = g.player;
   const def = ITEMS[kind];
   const slot = def.slot;
   if (!slot) return;
-  /* WHAT COMES OFF, decided before anything moves.
-   *
-   * Equipping displaces up to two pieces: whatever is in the slot, and — for
-   * a bow — the shield the second hand was holding. Both used to be handed
-   * to a `stowOrDrop` that put them on the FLOOR when the bag was full, and
-   * a bow swap in a full pack therefore left a shield lying in a dungeon
-   * with nothing said about it. Gear does not fall out of a character.
-   *
-   * So the room is checked first and the whole equip is refused if it is not
-   * there. The incoming item vacates its own slot on the way out, which is
-   * why one displaced piece always fits and only the SECOND needs room. */
+  /* What comes off, decided before anything moves. */
   const displaced: ItemKind[] = [];
   const prev = P.eq[slot];
   if (prev) displaced.push(prev);
@@ -208,7 +151,7 @@ export function unequip(g: Game, slot: EqSlot): void {
   const P = g.player;
   const cur = P.eq[slot];
   if (!cur) return;
-  // worn gear is carried weight already (Etap 3.1e), so moving it into the
+  // worn gear is carried weight already, so moving it into the
   // pack changes nothing on the scales — only room can refuse it
   if (addItem(P.bag, cur, 1) > 0) { tell(g, "bag full"); return; }
   P.eq[slot] = null;
@@ -226,25 +169,11 @@ export function cycleAmmo(g: Game): void {
   tone(520, 0.05, "sine", 0.04, 60);
 }
 
-/**
- * The one place gold and platinum actually change denomination: Morgan's
- * counter in Bonetown.
- *
- * It used to be a right-click on a coin slot and a button in the quantity
- * dialog. Both are gone — a wallet that folds itself up anywhere in the world
- * makes the weight of money meaningless, and Tibia always made you walk back
- * to a banker for it. `n` is how many platinum coins are being made or broken;
- * the amount buttons in the window work it out from what the bag can take.
- *
- * The weight check is only ever needed going DOWN: a hundred gold weigh ten
- * ounces against the platinum coin's tenth of one. `maxExchange` applies the
- * same limit when it sizes the Max button, so this is the backstop for x1 and
- * x10, not the usual path.
- */
+/** The one place gold and platinum change into each other: the money changer's counter. */
 export function changeCoins(g: Game, to: "goldCoin" | "platinumCoin", n: number): void {
   const P = g.player;
-  // only over Morgan's counter, to whoever is standing at it
-  if (!nearNpc(g, (q) => q.key === "morgan")) { tell(g, "too far away", "#d96a5a"); return; }
+  // only over the money changer's counter, to whoever is standing at it
+  if (!nearNpc(g, (q) => hasRole(q, "exchange"))) { tell(g, "too far away", "#d96a5a"); return; }
   if (to === "goldCoin") {
     const added = (ITEMS.goldCoin.weight * 100 - ITEMS.platinumCoin.weight) * n;
     if (added > freeCap(P)) { tell(g, "too heavy", "#d96a5a"); return; }
@@ -254,15 +183,9 @@ export function changeCoins(g: Game, to: "goldCoin" | "platinumCoin", n: number)
   sound("coins");
 }
 
-/**
- * Quick weapon swap: toggles the equipped weapon between a bow and a melee
- * weapon, pulling the best matching spare from the pack. Reuses the normal
- * equip path so the two-handed bow↔shield rule and bag stow-away still apply.
- *
- * The CHOICE is made in `systems/loadout.ts` and only carried out here — see
- * that file for the two bugs that split it in half, both of which were about
- * what the search could see rather than about what the button does.
- */
+/** Quick weapon swap: toggles the equipped weapon between a bow and a melee weapon, pulling the
+ *  best matching spare from the pack. Reuses the normal equip path so the two-handed bow↔shield
+ *  rule and bag stow-away still apply. */
 export function swapWeapon(g: Game): void {
   const P = g.player;
   if (P.dead) return;

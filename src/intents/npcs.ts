@@ -1,12 +1,6 @@
-/**
- * The task board and the Task Points shelf at the taskmaster, and the
- * Wardrobe at the tailor (Etap 3.1c moved this here from main.ts).
- *
- * Each is asked over a counter, so each is refused to a player who is not
- * standing at it — the window closes behind anyone who walks off, and a
- * request is held to the same reach.
- */
+/** The task board and the Task Points shelf at the taskmaster, and the wardrobe at the tailor. */
 import type { Game } from "../game.ts";
+import { hasRole } from "../entities/npcs.ts";
 import { MAX_ACTIVE, acceptTask, abandonTask, handInTask, taskById, hasRoomForTask, isActive, isComplete, rewardFits, maxActive } from "../systems/tasks.ts";
 import { buyShelf, shelfEntry, shelfLabel, RANKS } from "../systems/shelf.ts";
 import { setOutfitColor, resetOutfitColors, wearOutfit, type OutfitZone } from "../systems/outfit.ts";
@@ -16,14 +10,14 @@ import { tell, nearNpc } from "./actor.ts";
 
 /** Standing at the taskmaster's board? */
 function atBoard(g: Game): boolean {
-  if (nearNpc(g, (n) => n.key === "taskmaster")) return true;
+  if (nearNpc(g, (n) => hasRole(n, "tasks"))) return true;
   tell(g, "too far away", "#d96a5a");
   return false;
 }
 
 /** Standing at the tailor's Wardrobe? */
 function atWardrobe(g: Game): boolean {
-  if (nearNpc(g, (n) => n.key === "tailor")) return true;
+  if (nearNpc(g, (n) => hasRole(n, "wardrobe"))) return true;
   tell(g, "too far away", "#d96a5a");
   return false;
 }
@@ -98,6 +92,6 @@ export function dyeOutfit(g: Game, zone: OutfitZone, idx: number): void {
 export function resetDyes(g: Game): void {
   if (!atWardrobe(g)) return;
   resetOutfitColors();
-  tell(g, "back to the classic look", "#e8dcc0");
+  tell(g, "back to the first colours", "#e8dcc0");
   tone(360, 0.08, "sine", 0.04);
 }

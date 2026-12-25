@@ -1,84 +1,24 @@
 /**
- * What a utility crystal looks like once it is on you.
+ * What the utility runes look like on a character: a flare as one goes off, and
+ * an aura for as long as protection or fury lasts.
  *
- * Everything in `spellFx.ts` happens to a TILE: a blast goes off on a square,
- * a field burns on a square, a bolt crosses between two of them. None of that
- * fits a Protective Crystal, which happens to a PERSON and follows them for
- * fifteen seconds — so this is a second, much smaller effect system rather than
- * a sixth slot bolted onto the first.
- *
- * Two kinds, from one animation:
- *
- *   AURA  looped for as long as the effect runs, drawn over the character and
- *         moving with them. Protective and Fury only.
- *   FLARE one pass of the same loop, played where the caster stood. Mending,
- *         Acceleration and Slowdown, which are instants and have nothing to
- *         keep showing.
- *
- * That split is why five colourways of one eight-frame loop do not read as one
- * effect used five times. A thing still circling you is a state; a thing that
- * flares and stops is an event, and the eye sorts those apart before it has
- * registered the colour.
- *
- * AURAS HOLD NO STATE. Protective and Fury are drawn straight from the buff
- * clocks in `Buffs`, so they cannot drift out of step with the effect they
- * illustrate, cannot survive it, and cost nothing to save. Only the flares need
- * a list, because an instant has no clock of its own to read.
+ * Pictures come from pack 2 as `fx-aura-guard` and so on (64x64, a loop).
+ * Until then, rings and sparks in each one's colour.
  */
-import { loopFrameIndex, fxFrameIndex, fxDuration } from "./spellArt.ts";
 import type { Buffs } from "../systems/buffs.ts";
-import type { World } from "../world/types.ts";
 import type { AuraName } from "../systems/fxEvents.ts";
+import type { World } from "../world/types.ts";
+import { piece, pieceInfo } from "./sheets.ts";
 
-/** Which aura art a thing uses. Named in systems/fxEvents.ts since Etap 3.1a,
- *  because the logic asks for a flare by name. */
-export type { AuraName };
+const FPS = 10;
+/** How long a flare without a picture lasts. */
+const BARE_FLARE_S = 0.8;
+/** An aura fades over its last seconds, so its end is no surprise. */
+const FADE_S = 1.5;
 
-export const AURA_NAMES: readonly AuraName[] =
-  ["guard", "fury", "mend", "speed", "slow", "recall"];
-
-/** Frames per second for both kinds. Slower than a blast: a blast is an
- *  impact and wants to be over, an aura is weather and wants to circle. */
-export const AURA_FPS = 10;
-
-const sheets: Partial<Record<AuraName, HTMLCanvasElement[]>> = {};
-
-function slice(img: HTMLImageElement): HTMLCanvasElement[] {
-  const fh = img.naturalHeight;
-  const n = Math.max(1, Math.round(img.naturalWidth / Math.max(1, fh)));
-  const fw = Math.floor(img.naturalWidth / n);
-  const out: HTMLCanvasElement[] = [];
-  for (let i = 0; i < n; i++) {
-    const cv = document.createElement("canvas");
-    cv.width = fw;
-    cv.height = fh;
-    const x = cv.getContext("2d")!;
-    x.imageSmoothingEnabled = false;
-    x.drawImage(img, i * fw, 0, fw, fh, 0, 0, fw, fh);
-    out.push(cv);
-  }
-  return out;
-}
-
-/** Start loading the five sheets. No-op headless, safe to call twice. */
-export function loadAuraArt(): void {
-  if (typeof Image === "undefined" || typeof document === "undefined") return;
-  for (const name of AURA_NAMES) {
-    if (sheets[name]) continue;
-    const img = new Image();
-    img.onload = () => { sheets[name] = slice(img); };
-    img.onerror = () => { /* no artwork — the effect still works, silently */ };
-    img.src = `./fx-aura-${name}.png`;
-  }
-}
-
-export function auraSheet(name: AuraName): HTMLCanvasElement[] | null {
-  return sheets[name] ?? null;
-}
-
-/* ------------------------------------------------------------------ *
- *  Flares: one pass, at a fixed spot
- * ------------------------------------------------------------------ */
+const COLOR: Readonly<Record<AuraName, string>> = {
+  guard: "#dfe6f2", fury: "#e01e5a", mend: "#3ee07a", speed: "#ffd23a", slow: "#3a8fe0", recall: "#c9a6ff",
+};
 
 interface Flare {
   world: World;
@@ -86,85 +26,52 @@ interface Flare {
   y: number;
   name: AuraName;
   t: number;
-  /** Multiplies the base size. The lesser version of a spell flares smaller. */
   scale: number;
 }
 
 const flares: Flare[] = [];
 
-/**
- * Play one pass of `name` centred on (x, y).
- *
- * `scale` exists for the pairs where one crystal is plainly the small version
- * of another: a Life Crystal and a Grand Life Crystal do the same thing to the
- * same bar, and the honest way to draw that is the same green flare at two
- * sizes rather than two different pictures the player has to learn apart.
- */
-export function addFlare(
-  world: World, x: number, y: number, name: AuraName, scale = 1,
-): void {
+/** One pass of an aura, centred on a spot. */
+export function addFlare(world: World, x: number, y: number, name: AuraName, scale = 1): void {
   flares.push({ world, x, y, name, t: 0, scale });
+}
+
+function flareLife(name: AuraName): number {
+  const at = pieceInfo(`fx-aura-${name}`);
+  return at ? (at.frames ?? 1) / FPS : BARE_FLARE_S;
 }
 
 export function tickAuraFx(dt: number): void {
   for (let i = flares.length - 1; i >= 0; i--) {
-    const f = flares[i];
-    f.t += dt;
-    const frames = sheets[f.name]?.length ?? 8;
-    if (f.t > fxDuration(frames, AURA_FPS)) flares.splice(i, 1);
+    flares[i].t += dt;
+    if (flares[i].t > flareLife(flares[i].name)) flares.splice(i, 1);
   }
 }
-
-/** Drop every flare in a world — travelling should not carry one along. */
-export function clearAuraFx(world?: World): void {
-  for (let i = flares.length - 1; i >= 0; i--) {
-    if (!world || flares[i].world === world) flares.splice(i, 1);
-  }
-}
-
-/** Count, for the tests. */
-export function flareCount(): number {
-  return flares.length;
-}
-
-/* ------------------------------------------------------------------ *
- *  Drawing
- * ------------------------------------------------------------------ */
-
-/** How many tiles across an aura is drawn. Fury is bigger, and should be. */
-const AURA_SCALE: Readonly<Record<AuraName, number>> = {
-  guard: 1.9,
-  fury: 2.3,
-  mend: 1.8,
-  speed: 1.8,
-  slow: 2.1,
-  recall: 2.2,
-};
 
 function blit(
-  ctx: CanvasRenderingContext2D, frame: HTMLCanvasElement,
-  cx: number, cy: number, scale: number, alpha: number,
-): void {
-  const w = frame.width * scale;
-  const h = frame.height * scale;
-  const prev = ctx.globalAlpha;
-  ctx.globalAlpha = prev * alpha;
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(frame, Math.round(cx - w / 2), Math.round(cy - h / 2), Math.round(w), Math.round(h));
-  ctx.globalAlpha = prev;
+  ctx: CanvasRenderingContext2D, name: AuraName, frame: number, cx: number, cy: number, scale: number, alpha: number,
+): boolean {
+  const f = piece(`fx-aura-${name}`, frame);
+  if (!f) return false;
+  const w = f.width * scale;
+  const h = f.height * scale;
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(f, Math.round(cx - w / 2), Math.round(cy - h / 2), Math.round(w), Math.round(h));
+  ctx.globalAlpha = 1;
+  return true;
 }
 
-/**
- * Which auras are on this character, and how solid each should be.
- *
- * The last second and a half FADES rather than cutting out. A fifteen-second
- * ward that vanishes between one frame and the next reads as a bug the first
- * time and as a lost second of protection every time after — the fade is the
- * only warning the player gets that the thing is about to stop working, and it
- * costs nothing.
- */
-const FADE_S = 1.5;
+function ring(ctx: CanvasRenderingContext2D, name: AuraName, cx: number, cy: number, r: number, alpha: number): void {
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = COLOR[name];
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, r, r * 1.25, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
 
+/** The auras that are on, and how strongly. */
 export function activeAuras(b: Buffs): { name: AuraName; alpha: number }[] {
   const out: { name: AuraName; alpha: number }[] = [];
   if (b.aegis > 0) out.push({ name: "guard", alpha: Math.min(1, b.aegis / FADE_S) });
@@ -172,37 +79,48 @@ export function activeAuras(b: Buffs): { name: AuraName; alpha: number }[] {
   return out;
 }
 
-/**
- * Draw the auras on a character at screen position (cx, cy).
- *
- * Called from the player's own entry in the depth-sorted draw list, so an aura
- * is occluded by whatever occludes its owner rather than floating over the
- * whole scene.
- */
-export function drawAuras(
-  ctx: CanvasRenderingContext2D, b: Buffs, cx: number, cy: number, now: number,
-): void {
+export function drawAuras(ctx: CanvasRenderingContext2D, b: Buffs, cx: number, cy: number, now: number): void {
   for (const a of activeAuras(b)) {
-    const frames = sheets[a.name];
-    if (!frames || !frames.length) continue;
-    const i = loopFrameIndex(now, frames.length, AURA_FPS);
-    blit(ctx, frames[i], cx, cy, AURA_SCALE[a.name], a.alpha);
+    const frames = pieceInfo(`fx-aura-${a.name}`)?.frames ?? 1;
+    if (!blit(ctx, a.name, Math.floor(now * FPS) % frames, cx, cy, 1, a.alpha)) {
+      ring(ctx, a.name, cx, cy, 19 + Math.sin(now * 5) * 1.5, a.alpha * 0.6);
+    }
   }
 }
 
-/** Draw every flare in `world`, in screen space via the camera offset. */
-export function drawFlares(
-  ctx: CanvasRenderingContext2D, world: World, camX: number, camY: number,
-): void {
+export function drawFlares(ctx: CanvasRenderingContext2D, world: World, camX: number, camY: number): void {
   for (const f of flares) {
     if (f.world !== world) continue;
-    const frames = sheets[f.name];
-    if (!frames || !frames.length) continue;
-    const i = fxFrameIndex(f.t, frames.length, AURA_FPS);
-    if (i < 0) continue;
-    // Flares brighten as they open and thin out as they close, so a one-pass
-    // effect does not simply stop mid-swirl.
-    const p = i / Math.max(1, frames.length - 1);
-    blit(ctx, frames[i], f.x - camX, f.y - camY, AURA_SCALE[f.name] * f.scale, 1 - p * 0.65);
+    const p = f.t / flareLife(f.name);
+    const x = f.x - camX;
+    const y = f.y - camY;
+    if (!blit(ctx, f.name, Math.floor(f.t * FPS), x, y, f.scale, 1 - p * 0.65)) {
+      ring(ctx, f.name, x, y, (8 + p * 22) * f.scale, (1 - p) * 0.9);
+    }
   }
+}
+
+/** The golden ring under an elite, and the motes that rise from it. Pack 3
+ *  brings a loop for it as `fx-elite`. */
+export function drawEliteAura(ctx: CanvasRenderingContext2D, sx: number, sy: number, t: number): void {
+  const art = pieceInfo("fx-elite");
+  if (art) {
+    const f = piece("fx-elite", Math.floor(t * FPS) % (art.frames ?? 1))!;
+    ctx.drawImage(f, Math.round(sx - f.width / 2), Math.round(sy - f.height + 16));
+    return;
+  }
+  const pulse = 0.5 + 0.5 * Math.sin(t * 3);
+  ctx.globalAlpha = 0.3 + 0.35 * pulse;
+  ctx.strokeStyle = "#ffd23a";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(sx, sy + 12, 15 + pulse * 2, 6 + pulse, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = "#ffe98a";
+  for (let i = 0; i < 3; i++) {
+    const ph = (t * 0.6 + i / 3) % 1;
+    ctx.globalAlpha = 0.8 * (1 - ph);
+    ctx.fillRect(Math.round(sx + Math.sin(i * 2.1 + t * 1.7) * 10) - 1, Math.round(sy + 8 - ph * 26) - 1, 2, 2);
+  }
+  ctx.globalAlpha = 1;
 }

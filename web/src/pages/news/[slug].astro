@@ -2,7 +2,7 @@
 import { getCollection, render } from "astro:content";
 import Doc from "../../layouts/Doc.astro";
 
-/* One page per news post (etap 1.11); the posts are src/content/news/*.md. */
+/* One page per news post; the posts are src/content/news/*.md. */
 export async function getStaticPaths() {
   const posts = await getCollection("news");
   return posts.map((post) => ({ params: { slug: post.id }, props: { post } }));

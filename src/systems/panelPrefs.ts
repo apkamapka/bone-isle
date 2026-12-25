@@ -1,13 +1,7 @@
-/**
- * Per-window UI preferences (Etap 12b): every panel (Equipment, Skills, Bag,
- * Forge, ...) remembers its own user zoom (50–150%) and whether it's rolled
- * up to just its title bar (Tibia-style collapse).
- *
- * Device-local, persisted separately from the game save — the same key space
- * as the HUD layout, shared across characters.
- */
+/** How each window was left: its zoom (50-150%), whether it is rolled up to its title bar and how
+ *  many rows it shows. Kept in this browser, and so is the language. */
 import { clamp } from "../util.ts";
-import { DEFAULT_LANG, isLang, type Lang } from "../text/speech.ts";
+import { DEFAULT_LANG, isLang, type Lang } from "../text.ts";
 
 export const PANEL_ZOOM_MIN = 0.5;
 export const PANEL_ZOOM_MAX = 1.5;
@@ -16,38 +10,21 @@ export const PANEL_ZOOM_STEP = 0.1;
 interface PanelPref {
   zoom: number;
   collapsed: boolean;
-  /**
-   * Visible rows in a container window, or 0 for "all of them".
-   *
-   * Tibia lets you drag a container's foot up so it shows fewer rows and
-   * stacks more packs in the column. Remembered per panel kind, so the size
-   * you chose for your backpack survives closing and reopening it.
-   */
+  /** Visible rows in a container window, or 0 for "all of them". */
   rows: number;
 }
 
 const KEY = "bone-isle-panels-v1";
 const prefs = new Map<string, PanelPref>();
 
-/**
- * The narration language.
- *
- * It lives HERE, beside the panel zooms, rather than in the save — because it
- * is a property of the person at the keyboard, not of the character. It has to
- * work before a save exists, survive rolling a new character, and mean nothing
- * at all to a server once there is one. What a character has READ is save
- * state; which language they read it in is not.
- */
+/** The language. It is kept here and not in the save: it belongs to the person at the keyboard, not
+ *  to the character. */
 let chosenLang: Lang = DEFAULT_LANG;
-/** Whether the player picked the language themselves (Etap 73). Until they
+/** Whether the player picked the language themselves. Until they
  * do, it follows the browser's own languages and nothing is written down. */
 let langChosen = false;
 
-/**
- * The stored blob is `{ panels, lang }` and USED to be a bare panel map. Both
- * shapes load: an object with no `panels` key is the old one and is read whole
- * as the panel table, so nobody loses their window sizes to this change.
- */
+/** Stored as `{ panels, lang }`; an older bare panel map is read too. */
 interface PrefFile {
   panels?: Record<string, Partial<PanelPref>>;
   lang?: string;
@@ -76,12 +53,8 @@ export function setLang(next: Lang): void {
   persist();
 }
 
-/** Load saved panel prefs (called once at boot). Corrupt data keeps defaults. */
-/**
- * The first language of ours the browser asks for (Etap 73): any Portuguese
- * reads Brazilian, any Polish Polish, any Spanish Spanish; a browser that asks
- * for none of them gets English.
- */
+/** The first language of ours the browser asks for; a browser that asks for none of them gets
+ *  English. */
 export function detectLang(tags: readonly string[]): Lang {
   for (const raw of tags) {
     const t = String(raw).toLowerCase();
@@ -103,6 +76,7 @@ function browserLangs(): readonly string[] {
   }
 }
 
+/** Load saved panel prefs (called once at boot). Corrupt data keeps defaults. */
 export function loadPanelPrefs(): void {
   chosenLang = detectLang(browserLangs());
   langChosen = false;
@@ -116,8 +90,8 @@ export function loadPanelPrefs(): void {
   try {
     const file = JSON.parse(raw) as PrefFile;
     if (!file || typeof file !== "object") return;
-    // A stored language counts as chosen. Blobs from before Etap 73 carry no
-    // flag; for them a non-default language can only have been picked.
+    // A stored language counts as chosen. An older blob carries
+    // no flag; there a non-default language can only have been picked.
     if (isLang(file.lang) && (file.langChosen === true || file.lang !== DEFAULT_LANG)) {
       chosenLang = file.lang;
       langChosen = true;

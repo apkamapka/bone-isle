@@ -1,10 +1,5 @@
-/**
- * Tile-grid movement core (Tibia-style). Every creature logically stands on
- * exactly ONE tile (tx,ty) and its render position (x,y) glides smoothly
- * toward that tile's centre. A step claims the destination tile immediately,
- * so no two creatures can ever share a square — a free tile is always a real
- * escape route, and a small rock blocks exactly its own tile, nothing more.
- */
+/** Tile-grid movement core (Tibia-style). Every creature logically stands on exactly ONE tile
+ *  (tx,ty) and its render position (x,y) glides smoothly toward that tile's centre. */
 import { TILE } from "../config.ts";
 import type { World } from "./types.ts";
 
@@ -34,11 +29,6 @@ export function placeWalker(e: GridWalker, px: number, py: number): void {
   e.y = tileCenter(e.ty);
 }
 
-/** Re-derive the logical tile from the current render position and snap. */
-export function snapWalker(e: GridWalker): void {
-  placeWalker(e, e.x, e.y);
-}
-
 /** True when the render position sits exactly on the logical tile centre. */
 export function atCenter(e: GridWalker): boolean {
   return e.x === tileCenter(e.tx) && e.y === tileCenter(e.ty);
@@ -53,12 +43,7 @@ export function walkable(w: World, tx: number, ty: number): boolean {
 /** Occupancy probe: is the tile claimed by some OTHER body? */
 export type Occupied = (tx: number, ty: number) => boolean;
 
-/**
- * Glide the render position toward the logical tile centre, spending up to
- * `budget` pixels. Returns the UNSPENT budget — 0 while still travelling,
- * positive once the centre is reached (snap included), so callers can chain
- * `glide → step → glide` inside one frame and keep long strides seamless.
- */
+/** Glide the render position toward the logical tile centre, spending up to `budget` pixels. */
 export function glideWalker(e: GridWalker, budget: number): number {
   const cx = tileCenter(e.tx);
   const cy = tileCenter(e.ty);
@@ -77,12 +62,8 @@ export function glideWalker(e: GridWalker, budget: number): number {
   return 0;
 }
 
-/**
- * Claim a step onto the neighbouring tile (sx,sy ∈ {-1,0,1}). Succeeds only
- * from the tile centre, onto walkable, unoccupied ground. Diagonals need just
- * the destination free (Tibia rule) — you CAN slip diagonally between two
- * orthogonally-adjacent monsters, which is exactly the escape the ring leaves.
- */
+/** Claim a step onto the neighbouring tile (sx,sy ∈ {-1,0,1}). Succeeds only from the tile centre,
+ *  onto walkable, unoccupied ground. */
 export function tryStep(w: World, e: GridWalker, sx: number, sy: number, occ?: Occupied): boolean {
   if (!sx && !sy) return false;
   const nx = e.tx + sx;
@@ -99,11 +80,9 @@ export function chebTiles(ax: number, ay: number, bx: number, by: number): numbe
   return Math.max(Math.abs(ax - bx), Math.abs(ay - by));
 }
 
-/**
- * The same distance, but to a loose world POINT — a corpse, a dropped stack.
- * Squares are the unit interaction reach is written in: pixels lie about the
- * diagonal (45.3 against 32) and lie worse about anything wider than a tile.
- */
+/** The same distance, but to a loose world POINT — a corpse, a dropped stack. Squares are the unit
+ *  interaction reach is written in: pixels lie about the diagonal (45.3 against 32) and lie worse
+ *  about anything wider than a tile. */
 export function chebToPoint(tx: number, ty: number, px: number, py: number): number {
   return chebTiles(tx, ty, toTile(px), toTile(py));
 }
@@ -132,22 +111,71 @@ export function octile(ax: number, ay: number, bx: number, by: number): number {
   return 10 * Math.max(dx, dy) + 4 * Math.min(dx, dy);
 }
 
-/* ---------------- A* pathfinding ---------------- */
+/* ---------------- finding a way ---------------- */
 
 interface PathOpts {
-  /** Route THROUGH occupied tiles is refused, but the goal itself may be a
-   *  creature's tile (walking up to a monster / NPC). Default true. */
+  /** The goal itself may be someone's tile (walking up to a creature). Default true. */
   goalMayBeOccupied?: boolean;
-  /** Node-expansion cap; past it the best-effort partial path is returned. */
+  /** How many squares it may look at before it settles for the best so far. */
   maxNodes?: number;
 }
 
+/* Scratch memory, kept between searches: a search over a whole map touches
+ * thousands of squares, and making it anew each time is most of the cost. A
+ * square's entries count only when its `seen` is this search's number. */
+let seen = new Uint32Array(0);
+let cost = new Int32Array(0);
+let from = new Int32Array(0);
+let search = 0;
+let heapF = new Int32Array(1024);
+let heapG = new Int32Array(1024);
+let heapK = new Int32Array(1024);
+let heapN = 0;
+
+function heapPush(f: number, g: number, k: number): void {
+  if (heapN === heapF.length) {
+    const grow = (a: Int32Array<ArrayBuffer>): Int32Array<ArrayBuffer> => {
+      const b = new Int32Array(a.length * 2);
+      b.set(a);
+      return b;
+    };
+    heapF = grow(heapF);
+    heapG = grow(heapG);
+    heapK = grow(heapK);
+  }
+  let i = heapN++;
+  while (i > 0) {
+    const p = (i - 1) >> 1;
+    if (heapF[p] <= f) break;
+    heapF[i] = heapF[p]; heapG[i] = heapG[p]; heapK[i] = heapK[p];
+    i = p;
+  }
+  heapF[i] = f; heapG[i] = g; heapK[i] = k;
+}
+
+/** Drop the smallest entry; read it from slot 0 before calling. */
+function heapDrop(): void {
+  const n = --heapN;
+  if (n === 0) return;
+  const f = heapF[n];
+  const g = heapG[n];
+  const k = heapK[n];
+  let i = 0;
+  for (;;) {
+    let c = 2 * i + 1;
+    if (c >= n) break;
+    if (c + 1 < n && heapF[c + 1] < heapF[c]) c++;
+    if (heapF[c] >= f) break;
+    heapF[i] = heapF[c]; heapG[i] = heapG[c]; heapK[i] = heapK[c];
+    i = c;
+  }
+  heapF[i] = f; heapG[i] = g; heapK[i] = k;
+}
+
 /**
- * 8-directional A* over walkable+unoccupied tiles (octile heuristic, straight
- * 10 / diagonal 14, so routes minimise walking TIME). Returns the tile list
- * from the first step (start excluded) to the goal. If the goal is solid,
- * occupied or unreachable, returns the best-effort path to the reachable tile
- * closest to it — Tibia's map-click behaviour: walk as near as you can get.
+ * The quickest way over free squares, 8 directions, as the list of tiles from
+ * the first step to the goal. When the goal cannot be reached it leads to the
+ * reachable square closest to it, the way a Tibia map click does.
  */
 export function findPath(
   w: World,
@@ -161,88 +189,50 @@ export function findPath(
   const maxNodes = opts?.maxNodes ?? 6000;
   const goalOcc = opts?.goalMayBeOccupied ?? true;
   if (sx === gx && sy === gy) return [];
-
   const W = w.w;
-  const idx = (x: number, y: number): number => y * W + x;
-  const gCost = new Map<number, number>();
-  const parent = new Map<number, number>();
-  // binary min-heap of [f, g, x, y]
-  const heap: [number, number, number, number][] = [];
-  const push = (f: number, g: number, x: number, y: number): void => {
-    heap.push([f, g, x, y]);
-    let i = heap.length - 1;
-    while (i > 0) {
-      const p = (i - 1) >> 1;
-      if (heap[p][0] <= heap[i][0]) break;
-      [heap[p], heap[i]] = [heap[i], heap[p]];
-      i = p;
-    }
-  };
-  const pop = (): [number, number, number, number] | undefined => {
-    const top = heap[0];
-    const last = heap.pop();
-    if (heap.length && last) {
-      heap[0] = last;
-      let i = 0;
-      for (;;) {
-        const l = 2 * i + 1;
-        const r = l + 1;
-        let s = i;
-        if (l < heap.length && heap[l][0] < heap[s][0]) s = l;
-        if (r < heap.length && heap[r][0] < heap[s][0]) s = r;
-        if (s === i) break;
-        [heap[s], heap[i]] = [heap[i], heap[s]];
-        i = s;
-      }
-    }
-    return top;
-  };
-
-  const passable = (x: number, y: number): boolean => {
-    if (!walkable(w, x, y)) return false;
-    if (x === gx && y === gy) return goalOcc || !occ || !occ(x, y);
-    return !occ || !occ(x, y);
-  };
-
-  gCost.set(idx(sx, sy), 0);
-  push(octile(sx, sy, gx, gy), 0, sx, sy);
-  let bestKey = idx(sx, sy);
+  const size = W * w.h;
+  if (seen.length < size) {
+    seen = new Uint32Array(size);
+    cost = new Int32Array(size);
+    from = new Int32Array(size);
+    search = 0;
+  }
+  search++;
+  heapN = 0;
+  const startKey = sy * W + sx;
+  const goalKey = gy * W + gx;
+  seen[startKey] = search;
+  cost[startKey] = 0;
+  from[startKey] = -1;
+  let bestKey = startKey;
   let bestH = octile(sx, sy, gx, gy);
-  let expanded = 0;
-
-  while (heap.length && expanded < maxNodes) {
-    const node = pop();
-    if (!node) break;
-    const [, g, x, y] = node;
-    const key = idx(x, y);
-    if (g > (gCost.get(key) ?? Infinity)) continue; // stale heap entry
-    expanded++;
-    if (x === gx && y === gy) { bestKey = key; break; }
+  heapPush(bestH, 0, startKey);
+  for (let looked = 0; heapN > 0 && looked < maxNodes;) {
+    const g = heapG[0];
+    const key = heapK[0];
+    heapDrop();
+    if (g > cost[key]) continue; // an older, longer way to the same square
+    looked++;
+    if (key === goalKey) { bestKey = key; break; }
+    const x = key % W;
+    const y = (key - x) / W;
     const h = octile(x, y, gx, gy);
     if (h < bestH) { bestH = h; bestKey = key; }
     for (const [ox, oy] of STEPS8) {
       const nx = x + ox;
       const ny = y + oy;
-      if (!passable(nx, ny)) continue;
-      const nk = idx(nx, ny);
+      if (!walkable(w, nx, ny)) continue;
+      const nk = ny * W + nx;
       const ng = g + (ox && oy ? 14 : 10);
-      if (ng >= (gCost.get(nk) ?? Infinity)) continue;
-      gCost.set(nk, ng);
-      parent.set(nk, key);
-      push(ng + octile(nx, ny, gx, gy), ng, nx, ny);
+      if (seen[nk] === search && ng >= cost[nk]) continue;
+      if (occ && !(nk === goalKey && goalOcc) && occ(nx, ny)) continue;
+      seen[nk] = search;
+      cost[nk] = ng;
+      from[nk] = key;
+      heapPush(ng + octile(nx, ny, gx, gy), ng, nk);
     }
   }
-
-  // walk parents back from the goal (or the closest reached tile)
   const out: { x: number; y: number }[] = [];
-  let cur = bestKey;
-  const startKey = idx(sx, sy);
-  while (cur !== startKey) {
-    out.push({ x: cur % W, y: Math.floor(cur / W) });
-    const p = parent.get(cur);
-    if (p === undefined) return [];
-    cur = p;
-  }
-  out.reverse();
-  return out;
+  for (let k = bestKey; k !== startKey; k = from[k]) out.push({ x: k % W, y: Math.floor(k / W) });
+  return out.reverse();
 }

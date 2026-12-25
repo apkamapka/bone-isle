@@ -1,10 +1,12 @@
 ---
 import Library from "../../../layouts/Library.astro";
+import { LIBRARY_OPEN } from "../../../site.ts";
 import Sprite from "../../../components/Sprite.astro";
 import { DATA, PLACE } from "../../../lib/game-data.ts";
 import { npcUrl, fitScale, listOf } from "../../../lib/library.ts";
 
-// In the order the town lists them (NPC_DATA): the stalls first, Morgan last.
+if (!LIBRARY_OPEN) return Astro.redirect("/library/");
+
 const npcs = DATA.npcs.map((n) => ({
   ...n,
   where: listOf([...new Set(n.places.map((p) => PLACE.get(p.place)?.name ?? p.place))]),
@@ -12,7 +14,7 @@ const npcs = DATA.npcs.map((n) => ({
 ---
 <Library
   title="NPCs · Xebeka"
-  description={`The ${npcs.length} people of Bonetown in Xebeka: what each one sells and buys, the hunting tasks, the tailor and the money changer.`}
+  description={`The ${npcs.length} people of the town in Xebeka: what each one sells and buys, the hunting tasks, the tailor and the money changer.`}
 >
   <header class="lib__head">
     <h1 class="lib__title">NPCs</h1>
@@ -22,7 +24,7 @@ const npcs = DATA.npcs.map((n) => ({
     {npcs.map((n) => (
       <li class="roster__card notch">
         <div class="roster__stage">
-          {n.sprite && <Sprite sheet={n.sprite} scale={fitScale(n.sprite.frameW, 128, 2)} />}
+          {n.sprite && <Sprite sheet={n.sprite} scale={fitScale(n.sprite.frame, 128, 2)} />}
         </div>
         <h2 class="roster__name"><a href={npcUrl(n.key)}>{n.name}</a></h2>
         <p class="roster__role">{n.title}, {n.where}</p>

@@ -1,41 +1,14 @@
 /**
- * Everything a CHARACTER owns that is not their body.
+ * Everything a CHARACTER owns that is not their body: progress, choices and
+ * clocks, in one object per character.
  *
- * WHY THIS FILE EXISTS
- * --------------------
- * Until now each of these lived as module state: `let current: Stance` in
- * stance.ts, `const skills = {...}` in skills.ts, `const rt` in tasks.ts, and
- * so on. That is correct and cheap for a game with exactly one character in
- * the process — and it is the single thing that makes a server impossible,
- * because a server process holds hundreds of characters at once and every one
- * of them would be reading the same `let`.
- *
- * So the state moves HERE, into one object per character, and the feature
- * modules keep their public API unchanged — `stance()`, `skills`, `taskState()`
- * all still exist and still mean the same thing. They simply read out of
- * `active()` instead of out of a `let` above them. Call sites did not change;
- * `main.ts` does not know this happened. That is the whole design: one seam,
- * added while there is still only one character to break.
- *
- * When the server arrives, serving a request becomes:
- *
- *     setActive(session.state);
- *     …run the existing game code verbatim…
- *
- * and every module follows without further edits.
- *
- * WHAT DOES *NOT* BELONG HERE
- * ---------------------------
- * Anything about the character's body (position, hp, backpack, equipment)
- * lives on `Player` and always did. Anything about the WORLD (monsters,
- * corpses, ground items) belongs to `World` and is shared between characters.
- * This object is the third thing: progress, choices and clocks.
- *
- * UI PREFERENCES ARE NOT HERE EITHER. `panelPrefs` and `hudLayout` are
- * per-DEVICE, not per-character — the same character on a phone and a desktop
- * wants different window sizes — so they stay where they are, in localStorage,
- * and never travel to a server.
+ * The feature modules (stance, skills, tasks...) read it through `active()`, so
+ * a server that holds hundreds of characters only has to say whose turn it is.
+ * The body (position, hp, backpack) is on `Player`; creatures and things on the
+ * ground belong to `World`; window sizes and the like belong to the device and
+ * live in localStorage (panelPrefs, hudLayout).
  */
+import { DEFAULT_DYES, DEFAULT_OUTFIT } from "../content/outfits.ts";
 import type { Skill, SkillKey } from "./skills.ts";
 import type { Stance } from "./stance.ts";
 import type { TaskSave } from "./tasks.ts";
@@ -43,7 +16,6 @@ import type { KillSave } from "./kills.ts";
 import type { OutfitSave } from "./outfit.ts";
 import type { Element } from "./elements.ts";
 import type { PvpState } from "./pvp.ts";
-import type { MissionSave } from "./missions.ts";
 import type { CdGroup, CdFamily } from "./cooldowns.ts";
 import type { SlotAction } from "./actions.ts";
 import type { DerivedBonus } from "../entities/player.ts";
@@ -51,41 +23,13 @@ import type { DerivedBonus } from "../entities/player.ts";
 /** Re-exported so actions.ts can pin its own constants against these. */
 export { SLOTS_MIN as STATE_SLOTS_MIN, SLOTS_MAX as STATE_SLOTS_MAX };
 
-/**
- * The three combat toggles. Tibia 8.6 has exactly these, as three independent
- * switches rather than one mode: how hard you swing, whether you follow, and
- * whether you may hit a player at all.
- */
+/** The three combat toggles. Tibia 8.6 has exactly these, as three independent switches rather than
+ *  one mode: how hard you swing, whether you follow, and whether you may hit a player at all. */
 export interface CombatModes {
   stance: Stance;
-  /**
-   * Chase opponent (true) vs stand while fighting (false).
-   *
-   * Defaults to TRUE, which is what the game did before this switch existed —
-   * a marked creature was always walked up to. Turning it off makes the
-   * character swing only at whatever is already in reach and never take a
-   * step on its own, which is how you hold a choke point or shoot without
-   * drifting into the pack.
-   */
+  /** Chase opponent (true) vs stand while fighting (false). */
   chase: boolean;
-  /**
-   * Secure mode: never resolve an attack against another PLAYER.
-   *
-   * Enforced by `mayAttackPlayer()` below and by `mayHit()` in pvp.ts, which
-   * currently have nothing to refuse — there are no other players yet.
-   *
-   * DEFAULTS TO TRUE, and that is a correction. It shipped defaulting to
-   * false, which was written as "secure mode off" and read as the harmless
-   * side of a flag nobody could see. It is not: false is the side on which
-   * you hurt people. The flag had no UI at all until the skull button
-   * arrived, so every character alive today is carrying a default rather than
-   * a decision — which is exactly the accidental first frag the original note
-   * was worried about, sitting in the code the whole time.
-   *
-   * The skull button reads this inverted (`pvpArmed()` in pvp.ts) because
-   * "do I mean to fight people?" is the question a player actually asks. A
-   * fresh character answers no.
-   */
+  /** Secure mode: never resolve an attack against another PLAYER. */
   safeMode: boolean;
 }
 
@@ -94,56 +38,26 @@ export interface PlayerState {
   skills: Record<SkillKey, Skill>;
   modes: CombatModes;
   tasks: TaskSave;
-  /**
-   * Every creature this character has ever killed, keyed by kind. The board in
-   * tasks.ts reads its progress out of this rather than keeping a tally of its
-   * own — see kills.ts for why that is the whole point.
-   */
+  /** Every creature this character has ever killed, keyed by kind. */
   kills: KillSave;
-  /**
-   * The Time Sage's chain: mission id → stage. Absent means `locked`, so a
-   * brand-new character is an empty object rather than fourteen rows of
-   * nothing — and a mission that has not been written yet costs no storage.
-   */
-  missions: MissionSave;
-  /** Mission ids whose chronicle this character has been shown (Etap 42). */
-  lore: Record<string, true>;
   outfit: OutfitSave;
-  /**
-   * Standing among other players: which skull is worn, how long it has left,
-   * and how many people this character has killed. See systems/pvp.ts for why
-   * it is here before there is anybody to kill.
-   */
+  /** Standing among other players: which skull is worn, how long it has left, and how many people
+   *  this character has killed. See systems/pvp.ts for why it is here before there is anybody to
+   *  kill. */
   pvp: PvpState;
   /** Completed Alchemy Tower research project ids. */
   research: Set<string>;
   /** Elemental lanes this character has paid to open. */
   attuned: Set<Element>;
-  /**
-   * Timestamps (seconds) of the hits the shield has engaged recently — the
-   * rolling window behind Tibia's "a shield blocks two creatures" rule.
-   */
+  /** Timestamps (seconds) of the hits the shield has engaged recently — the rolling window behind
+   *  Tibia's "a shield blocks two creatures" rule. */
   shieldBlockTimes: number[];
   /** When this character last DEALT damage; gates Shielding advancement. */
   lastBloodHitAt: number;
   /** When this character last fought: struck at a creature or was struck by one.
    *  Tibia's logout block runs from here (systems/battle.ts). Never saved. */
   lastBattleAt: number;
-  /**
-   * Crystal cooldowns: the per-ROLE clock and the per-FAMILY wheel.
-   *
-   * These sat in a module `const` in cooldowns.ts, which was the last of the
-   * combat clocks not to make the move — and the odd one out beside
-   * `shieldBlockTimes` two fields up, whose comment spells out why a clock
-   * cannot be shared between characters. Worse, `resetCooldowns()` documented
-   * itself as running on "new game, character switch, test isolation" and had
-   * no caller in `src/` at all, so a fresh character inherited whatever the
-   * last one had just cast.
-   *
-   * Still not saved, and that is still right: a cooldown is a fact about the
-   * last few seconds. Being per-character and being persistent are different
-   * questions and only the first one applies here.
-   */
+  /** Crystal cooldowns: the per-ROLE clock and the per-FAMILY wheel. */
   cooldowns: { role: Map<CdGroup, number>; wheel: Map<CdFamily, number> };
   /** The hotbar: every binding (including the hidden tail past the current
    *  length) and how many slots are actually in play. Both are saved per
@@ -151,7 +65,7 @@ export interface PlayerState {
   actionSlots: (SlotAction | null)[];
   actionSlotCount: number;
   /** Passive bonuses from the structures this character owns. Per-character
-   *  because the Home Isle is per-character. */
+   *  because home is per-character. */
   bonus: Required<DerivedBonus>;
 }
 
@@ -166,34 +80,16 @@ function defaultSkills(): Record<SkillKey, Skill> {
 
 /** The wardrobe a brand-new character starts in. */
 function defaultOutfit(): OutfitSave {
-  return {
-    pal: 133,
-    hair: 0, primary: 0, secondary: 0, shoes: 0,
-    current: "adventurer", owned: ["adventurer"],
-  };
+  return { ...DEFAULT_DYES, current: DEFAULT_OUTFIT, owned: [DEFAULT_OUTFIT] };
 }
 
-/**
- * A clean sheet: no skull, no frags.
- *
- * Defined here rather than in pvp.ts because pvp.ts reads `active()` out of
- * this module, so the default has to live on this side of the arrow or the two
- * files import each other.
- */
+/** A clean sheet: no skull, no frags. */
 function defaultPvp(): PvpState {
   return { skull: "none", t: 0, frags: 0 };
 }
 
-/**
- * The hotbar a brand-new character wakes up with: the two utility crystals in
- * slots 1–2, the rest empty and waiting for whichever element they attune to.
- *
- * The two numbers live here rather than in actions.ts for the same reason
- * `defaultOutfit` does — this module takes no VALUE import
- * from a feature module, and actions.ts now reads `active()` out of here.
- * There is no second copy to drift: `ACTION_SLOTS_MIN`/`_MAX` are re-exported
- * FROM these, so actions.ts and this file cannot disagree by construction.
- */
+/** The hotbar a brand-new character wakes up with: the two utility crystals in slots 1–2, the rest
+ *  empty and waiting for whichever element they attune to. */
 const SLOTS_MIN = 6;
 const SLOTS_MAX = 24;
 
@@ -212,8 +108,6 @@ export function newPlayerState(): PlayerState {
     modes: { stance: "balanced", chase: true, safeMode: true },
     tasks: { active: [], progress: {}, claims: {}, earned: 0 },
     kills: {},
-    missions: {},
-    lore: {},
     outfit: defaultOutfit(),
     pvp: defaultPvp(),
     research: new Set<string>(),
@@ -228,13 +122,10 @@ export function newPlayerState(): PlayerState {
   };
 }
 
-/**
- * Lazily created, so that module evaluation order cannot matter. tasks.ts and
- * kills.ts import `active()` from here and this module imports nothing but
- * types from them — but even if a value import crept in one day, nothing runs
- * until the first `active()` call, which is long after every module has
- * loaded.
- */
+/** Lazily created, so that module evaluation order cannot matter. tasks.ts and kills.ts import
+ *  `active()` from here and this module imports nothing but types from them — but even if a value
+ *  import crept in one day, nothing runs until the first `active()` call, which is long after every
+ *  module has loaded. */
 let current: PlayerState | null = null;
 
 /** The character this process is currently acting for. */
@@ -242,13 +133,7 @@ export function active(): PlayerState {
   return (current ??= newPlayerState());
 }
 
-/**
- * Point every feature module at a different character.
- *
- * The whole reason this file exists. On the server this is called once per
- * inbound command, before any game code runs. In the browser it is called
- * exactly twice: on new game and on load.
- */
+/** Point every feature module at a different character. */
 export function setActive(s: PlayerState): void {
   current = s;
 }
@@ -289,14 +174,7 @@ export function setSafeMode(on: boolean): void {
   active().modes.safeMode = on;
 }
 
-/**
- * May this character resolve an attack against another PLAYER right now?
- *
- * The one place secure mode is enforced, so that when PvP lands there is a
- * single line to extend with the level threshold and the protection-zone
- * check rather than a rule scattered through every attack path. Monsters are
- * not routed through here — secure mode has never gated them.
- */
+/** May this character resolve an attack against another PLAYER right now? */
 export function mayAttackPlayer(): boolean {
   return !active().modes.safeMode;
 }

@@ -3,7 +3,7 @@ import { TILE } from "../config.ts";
 import { sound, floatSelf } from "./fxEvents.ts";
 import { dist } from "../util.ts";
 import { nextEntityId } from "../world/entities.ts";
-import { countAcross, removeAcross, emptyStash } from "../items.ts";
+import { ITEMS, countAcross, removeAcross, emptyStash } from "../items.ts";
 import { unstick } from "../world/collision.ts";
 import { Tile } from "../world/types.ts";
 import type { ItemKind, Bag } from "../items.ts";
@@ -25,35 +25,16 @@ export interface TierDef {
 }
 
 export interface StructDef {
-  /** The building's name. Its picture is found by its KEY on the client's side
-   *  (gfx/buildingArt.ts `structSprite`), so a definition holds none. */
+  /** The building's name. Its picture is found by its key (`build-<key>`). */
   name: string;
   /** Solid structures block movement. */
   solid: boolean;
   /** Occupies a single tile instead of the full 2×2 pad. */
   single?: boolean;
-  /**
-   * How many rows of the pad, counted from the FRONT (the bottom edge, where
-   * the artwork rests), actually block movement. Omitted means all of them.
-   *
-   * A building you walk around wants the whole pad: the forge is a house, and
-   * there is no standing inside it. Furniture is different — a chest is waist
-   * high, you can see over it, and being unable to step behind one reads as an
-   * invisible wall in the grass. Giving those a shorter block lets the player
-   * stand in the row behind, where the depth sort already draws the structure
-   * over them: the same thing that happens behind a tree.
-   */
+  /** How many rows of the pad, counted from the FRONT (the bottom edge, where the artwork rests),
+   *  actually block movement. Omitted means all of them. */
   solidRows?: number;
-  /**
-   * May the player own more than one of these?
-   *
-   * Everything else on the island is THE forge, THE tower — one of a kind, and
-   * the only way forward is to raise it. A chest is a container: two of them
-   * are useful for sorting long before a bigger one is useful for volume, and
-   * a player who wants ore in one and bones in another should not have to pay
-   * a tier upgrade for the privilege. Each new one is born at tier I and is
-   * raised separately, from its own window.
-   */
+  /** May the player own more than one of these? */
   multi?: boolean;
   /** Tier I first. A one-entry list means the structure has no upgrades. */
   tiers: readonly TierDef[];
@@ -61,25 +42,7 @@ export interface StructDef {
 
 export type StructKey = "forge" | "tower" | "dummy" | "range" | "chest";
 
-/**
- * The catalog.
- *
- * Iron, steel and Essential Gems appear in the upper tiers on purpose, and
- * the ladder they form is airtight: a Forge II costs iron, which only a
- * Forge I can smelt; a Forge III costs steel, which only a Forge II can
- * pull; and an Alchemy Tower III costs gems, which only a Forge III can cut.
- * No tier can be skipped and no tier exists without a job.
- *
- * THE METAL AND GEM COSTS WERE CUT IN ETAP 61, by exactly what Etap 59 took off
- * the drops that feed them. Iron and steel exist only as melted gear, and gear
- * dropped 2.5x rarer at tiers 1-3 and 4x rarer at tiers 4-5; trophies dropped
- * half as often. Left alone, the Tower III bill of 500 steel was about 1 800
- * warlord kills instead of 450 — and, since Etap 60 made gear dear, over a
- * hundred thousand gold of armour thrown in a furnace. Iron is divided by 2.5,
- * steel by 4 and gems by 2, which puts every upgrade back at the hunting it
- * cost before the cut. Wood, stone and bones never came off a corpse and did
- * not move.
- */
+/** The catalog of what can be built. */
 export const STRUCTS: Record<StructKey, StructDef> = {
   forge: {
     name: "Forge", solid: true,
@@ -126,15 +89,7 @@ export const STRUCT_KEYS: StructKey[] = ["forge", "tower", "dummy", "range", "ch
 /** Slots a Storage Chest holds at each tier. */
 export const CHEST_SLOTS: readonly number[] = [10, 50, 100];
 
-/**
- * Training rates by dummy tier, as a fraction of real combat.
- *
- * A dummy costs no travel, no food, no arrows and cannot kill you, so at
- * parity it would be strictly better than hunting — which inverts the point
- * of both. Even a tier III post stays below one, and Shielding lags melee
- * throughout: Shielding's doubled cost is paid back by blocking two
- * creatures at once, and a post in the ground is exactly one creature.
- */
+/** Training rates by dummy tier, as a fraction of real combat. */
 export const DUMMY_TIER_RATE: readonly number[] = [0.5, 0.5, 0.6];
 export const DUMMY_TIER_SHIELD: readonly number[] = [0, 0.25, 0.5];
 
@@ -155,33 +110,17 @@ export function upgradeCost(key: string, tier: number): Cost | null {
   return def.tiers[tier].cost;
 }
 
-/** How many of `key` already stand on Home Isle. */
+/** How many of `key` already stand at home. */
 export function countOwned(home: World, key: string): number {
   let n = 0;
   for (const s of home.structures) if (s.key === key) n++;
   return n;
 }
 
-/**
- * What each extra copy multiplies the tier-I price by.
- *
- * Storage is the one thing a player can buy twice, and at a flat price they
- * would never upgrade: five tier-I chests hold the same fifty slots as one
- * tier-II chest for less wood, less stone and no bones at all, which retires
- * the upgrade ladder the day multiple chests ship. Doubling keeps the second
- * and third chest cheap enough to be worth it for sorting, and makes the sixth
- * absurd next to simply raising one you own — a wall the player runs into by
- * reading the price rather than by being told a limit.
- */
+/** What each extra copy multiplies the tier-I price by. */
 const EXTRA_COST_STEP = 2;
 
-/**
- * Cost of building this structure fresh, always at tier I.
- *
- * `owned` is how many already stand; it only matters for structures that may
- * be owned more than once, and everything else ignores it and charges the
- * catalog price forever.
- */
+/** Cost of building this structure fresh, always at tier I. */
 export function buildCost(key: string, owned = 0): Cost {
   const base = STRUCTS[key as StructKey]?.tiers[0].cost ?? {};
   if (!STRUCTS[key as StructKey]?.multi || owned <= 0) return base;
@@ -191,13 +130,7 @@ export function buildCost(key: string, owned = 0): Cost {
   return out;
 }
 
-/**
- * Highest tier of `key` standing on Home Isle, or 0 if there is none.
- *
- * Deliberately the HIGHEST rather than the nearest: a player who has paid
- * for a Forge III should not lose gem-cutting because they happened to walk
- * up to the old Forge I they never tore down (and nothing can be torn down).
- */
+/** Highest tier of `key` standing at home, or 0 if there is none. */
 export function bestTier(home: World, key: string): number {
   let best = 0;
   for (const s of home.structures) if (s.key === key) best = Math.max(best, tierOf(s));
@@ -214,18 +147,10 @@ export function payCost(bag: Bag, cost: Cost, stash?: readonly Bag[]): void {
   for (const [k, v] of Object.entries(cost) as [ItemKind, number][]) removeAcross(bags, k, v);
 }
 export function costText(cost: Cost): string {
-  return (Object.entries(cost) as [string, number][]).map(([k, v]) => `${v} ${k}`).join(" + ");
+  return (Object.entries(cost) as [ItemKind, number][]).map(([k, v]) => `${v} ${ITEMS[k].name.toLowerCase()}`).join(" + ");
 }
 
-/**
- * How many rows of a structure's pad block movement, counted from the front.
- *
- * Equal to the footprint for anything that does not say otherwise, so the only
- * structure this reports differently is the one that is furniture rather than a
- * building. Exported because the renderer needs the same answer: the tiles a
- * structure blocks are exactly the tiles where a click means "use it" instead
- * of "walk there".
- */
+/** How many rows of a structure's pad block movement, counted from the front. */
 export function solidRows(key: string): number {
   const n = footprint(key);
   const def = STRUCTS[key as StructKey];
@@ -249,15 +174,8 @@ export function structCenter(s: Structure): { x: number; y: number; baseY: numbe
   };
 }
 
-/**
- * How many squares tile (tx,ty) is from the NEAREST tile this structure
- * occupies. Standing on the structure itself reads 0, an adjacent tile 1.
- *
- * Measuring to the footprint rather than to `structCenter` is the whole point:
- * a 2x2 building's centre sits a tile in from every edge, so a rule written
- * against the centre would demand the player stand a square deeper than the
- * wall lets them — the reason the old pixel radius had to be so generous.
- */
+/** How many squares tile (tx,ty) is from the NEAREST tile this structure occupies. Standing on the
+ *  structure itself reads 0, an adjacent tile 1. */
 export function structGap(s: Structure, tx: number, ty: number): number {
   const n = footprint(s.key);
   const dx = Math.max(s.tx - tx, 0, tx - (s.tx + n - 1));
@@ -265,23 +183,21 @@ export function structGap(s: Structure, tx: number, ty: number): number {
   return Math.max(dx, dy);
 }
 
+/** Ground that takes a building. */
+const BUILD_ON: ReadonlySet<Tile> = new Set<Tile>([Tile.Grass, Tile.Deck]);
+
 /**
- * Free-form placement check: can `key` stand with its top-left tile at
- * (tx,ty)? Every footprint tile must be clear grass, the spot must keep
- * clear of portals' stone rings, and it can't overlap any existing
- * structure. `ignore` lets save-migration validate a structure against the
- * others without tripping over itself.
+ * Can `key` stand with its top-left tile here? Every square of it must be clear
+ * ground that takes a building, away from portals and from other structures.
  */
-export function canPlaceAt(home: World, key: StructKey, tx: number, ty: number, ignore?: Structure): boolean {
+export function canPlaceAt(home: World, key: StructKey, tx: number, ty: number): boolean {
   const n = footprint(key);
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
       const x = tx + i;
       const y = ty + j;
       if (x < 1 || y < 1 || x >= home.w - 1 || y >= home.h - 1) return false;
-      if (home.tile[y][x] !== Tile.Grass) return false;
-      if (home.solid[y][x]) return false;
-      if (home.decos.some((d) => d.tx === x && d.ty === y)) return false;
+      if (!BUILD_ON.has(home.tile[y][x]) || home.solid[y][x]) return false;
     }
   }
   const cx = (tx + n / 2) * TILE;
@@ -290,32 +206,24 @@ export function canPlaceAt(home: World, key: StructKey, tx: number, ty: number, 
     if (dist(pt.x, pt.y, cx, cy) < 44 + n * 16) return false;
   }
   for (const s of home.structures) {
-    if (s === ignore) continue;
     const m = footprint(s.key);
     if (tx < s.tx + m && s.tx < tx + n && ty < s.ty + m && s.ty < ty + n) return false;
   }
   return true;
 }
 
-/**
- * Apply a structure's footprint to the solidity grid.
- *
- * Blocking is counted from the front — the last rows of the pad — because that
- * is the end the artwork sits on. A structure that blocks fewer rows than it
- * occupies still owns the whole pad for placement purposes; nothing else may
- * be built there, the player may simply walk in.
- */
-function markSolid(home: World, key: string, tx: number, ty: number): void {
+/** Apply a structure's footprint to the solidity grid. */
+function markSolid(home: World, key: string, tx: number, ty: number, on = true): void {
   const def = STRUCTS[key as StructKey];
   if (!def?.solid) return;
   const n = footprint(key);
   const rows = solidRows(key);
-  for (let j = n - rows; j < n; j++) for (let i = 0; i < n; i++) home.solid[ty + j][tx + i] = true;
+  for (let j = n - rows; j < n; j++) for (let i = 0; i < n; i++) home.solid[ty + j][tx + i] = on;
 }
 
 /**
  * Try to place `key` with its footprint centred on world pixel (wx,wy),
- * anywhere on Home Isle the ground allows. Always builds at tier I.
+ * anywhere at home the ground allows. Always builds at tier I.
  */
 export function tryPlace(home: World, p: Player, key: StructKey, wx: number, wy: number, stash?: readonly Bag[]): boolean {
   const def = STRUCTS[key];
@@ -336,13 +244,7 @@ export function tryPlace(home: World, p: Player, key: StructKey, wx: number, wy:
   return true;
 }
 
-/**
- * Raise one structure by a tier, paying the full cost of the new tier.
- *
- * A Storage Chest grows its inventory in place — the existing stacks keep
- * their slots and empty ones are appended, so an upgrade can never cost a
- * player an item.
- */
+/** Raise one structure by a tier, paying the full cost of the new tier. */
 export function tryUpgrade(home: World, p: Player, s: Structure, stash?: readonly Bag[]): boolean {
   const tier = tierOf(s);
   const cost = upgradeCost(s.key, tier);
@@ -360,7 +262,7 @@ export function tryUpgrade(home: World, p: Player, s: Structure, stash?: readonl
   return true;
 }
 
-/** Rebuild solidity from saved structures (used on load). */
+/** Make every building on this map solid. */
 export function applyStructureSolidity(home: World): void {
   for (const s of home.structures) {
     if (!STRUCTS[s.key as StructKey]) continue;
@@ -368,3 +270,10 @@ export function applyStructureSolidity(home: World): void {
   }
 }
 
+/** Take down what the map put up and stand these there instead (used on load). */
+export function replaceStructures(home: World, list: readonly Structure[]): void {
+  const isBuilding = (s: Structure): boolean => s.key in STRUCTS;
+  for (const s of home.structures) if (isBuilding(s)) markSolid(home, s.key, s.tx, s.ty, false);
+  home.structures = [...home.structures.filter((s) => !isBuilding(s)), ...list];
+  applyStructureSolidity(home);
+}

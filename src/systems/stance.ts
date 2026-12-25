@@ -1,17 +1,4 @@
-/**
- * Attack stance — Tibia's three fight modes, as one piece of module state.
- *
- * Offensive swings for full damage and blocks poorly; defensive gives up half
- * the damage and doubles the shield's ceiling; balanced sits between the two
- * and is where a character starts. The stance is the only combat choice a
- * player makes mid-fight, so it is deliberately one keypress with no cooldown.
- *
- * The stance itself lives on the character's PlayerState (with the other two
- * combat toggles, chase and secure mode) rather than in a module `let`, so a
- * process can hold more than one character. This file keeps the rules — the
- * cycle order, the labels, the multipliers — because those are the same for
- * everyone and belong to the game, not to a character.
- */
+/** Attack stance — Tibia's three fight modes, as one piece of module state. */
 import { STANCE_ATK, STANCE_DEF } from "../config.ts";
 import { active } from "./playerState.ts";
 

@@ -1,6 +1,6 @@
 /** Tile collision helpers operating on a World grid (pure per-tile rules). */
 import { TILE } from "../config.ts";
-import { wrndi } from "../util.ts";
+import { rndi } from "../util.ts";
 import { walkable, tileCenter, toTile } from "./grid.ts";
 import { Tile } from "./types.ts";
 import type { World, Vec, Portal } from "./types.ts";
@@ -20,7 +20,7 @@ export function blockedAt(w: World, px: number, py: number): boolean {
 
 /**
  * True if the GROUND here cannot carry a spell effect: off-map, open water, a
- * cave wall or a palisade.
+ * a wall.
  *
  * Deliberately NOT `walkable()`. That one folds terrain and props into a
  * single `solid` grid, so asking it whether a tile takes fire also refuses
@@ -36,24 +36,20 @@ export function blockedAt(w: World, px: number, py: number): boolean {
 export function groundBlocked(w: World, tx: number, ty: number): boolean {
   if (tx < 0 || ty < 0 || tx >= w.w || ty >= w.h) return true;
   const t = w.tile[ty][tx];
-  return t === Tile.Water || t === Tile.Wall || t === Tile.Palisade;
+  return t === Tile.Water || t === Tile.Wall;
 }
 
 /** True if the pixel sits on a sight-blocking tile (Wall) or off-map. Trees,
- *  rocks and water don't block sight — only proper walls do, so cave chambers
- *  and ruins genuinely break line of sight the way the cave design intends. */function sightBlockedAt(w: World, px: number, py: number): boolean {
+ *  rocks and water don't block sight, only proper walls do. */
+function sightBlockedAt(w: World, px: number, py: number): boolean {
   const x = Math.floor(px / TILE);
   const y = Math.floor(py / TILE);
   if (x < 0 || y < 0 || x >= w.w || y >= w.h) return true;
   return w.tile[y][x] === Tile.Wall;
 }
 
-/**
- * Straight-line visibility between two points, sampled every ~12px (half a
- * tile — was 6 when a tile was 16). Used to
- * gate monster aggro so creatures behind cave walls don't chase you through
- * solid rock — you fight the caverns room by room instead of pulling a floor.
- */
+/** Straight-line visibility between two points, sampled every ~12px (half a tile — was 6 when a
+ *  tile was 16). */
 export function lineOfSight(w: World, x1: number, y1: number, x2: number, y2: number): boolean {
   const steps = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 12));
   for (let i = 1; i < steps; i++) {
@@ -63,19 +59,14 @@ export function lineOfSight(w: World, x1: number, y1: number, x2: number, y2: nu
   return true;
 }
 
-/** With grid movement a body occupies exactly its own tile: "feet blocked"
- *  simply means "standing on a solid tile". Kept under the old name so save
- *  migration and placement checks read the same as before. */
+/** Is the tile under this point solid? */
 export function feetBlocked(w: World, px: number, py: number): boolean {
   return blockedAt(w, px, py);
 }
 
-/**
- * If an entity is sitting on a solid tile (e.g. a house was built on it),
- * teleport it to the nearest open tile centre (spiral search) and re-sync its
- * logical tile. Returns true if it had to move. Used to rescue a player boxed
- * in by a structure placed on their tile, and on load for old saves.
- */
+/** If an entity is sitting on a solid tile (e.g. a house was built on it), teleport it to the
+ *  nearest open tile centre (spiral search) and re-sync its logical tile. Returns true if it had to
+ *  move. */
 export function unstick(w: World, e: Movable): boolean {
   if (!feetBlocked(w, e.x, e.y)) return false;
   const cx = toTile(e.x);
@@ -100,8 +91,8 @@ export function unstick(w: World, e: Movable): boolean {
 /** A random walkable tile center (for spawns). Deterministic (world RNG). */
 export function randomWalkable(w: World): Vec {
   for (let i = 0; i < 800; i++) {
-    const x = wrndi(2, w.w - 3);
-    const y = wrndi(2, w.h - 3);
+    const x = rndi(2, w.w - 3);
+    const y = rndi(2, w.h - 3);
     if (!w.solid[y][x] && w.tile[y][x] > 0) {
       return { x: tileCenter(x), y: tileCenter(y) };
     }
@@ -109,19 +100,7 @@ export function randomWalkable(w: World): Vec {
   return { x: (w.w / 2) * TILE, y: (w.h / 2) * TILE };
 }
 
-/**
- * The haven inside an otherwise hostile map.
- *
- * Creatures consult THIS — not `isSafeTile` — before spawning and before every
- * step, and the distinction matters. A wholly safe world already keeps its
- * monsters out by never running their update at all; folding that case in here
- * as well would also forbid deliberately placing creatures on a safe map,
- * which the test arenas rely on. So this answers false when there is no mask.
- *
- * It reads a tile rather than a row because Bonetown's haven is two islands out
- * of six and no row band can draw that. Off-map is not a haven: a creature
- * asking about a square outside the world has bigger problems than sanctuary.
- */
+/** The haven inside an otherwise hostile map. */
 export function inHaven(w: World, tx: number, ty: number): boolean {
   if (!w.safeMask) return false;
   if (tx < 0 || ty < 0 || tx >= w.w || ty >= w.h) return false;
@@ -137,22 +116,13 @@ export function isSafeTile(w: World, tx: number, ty: number): boolean {
 /** Where an arriving player lands: the map's authored spawn tile when it has
  *  one, otherwise the classic "step off the portal" ring search. */
 export function worldSpawn(w: World): Vec {
+  if (!w.spawn && !w.portals.length) throw new Error(`map ${w.key} has neither a spawn nor a way in`);
   return w.spawn ?? portalSpawn(w);
 }
 
-/**
- * Does the world point (px,py) stand on `pt`?
- *
- * A plain pad is one tile and keeps the classic radius test — you have to be
- * on the swirl, not merely in the same square. A pad with a `span` covers a
- * whole block of tiles and is tested as a rectangle instead, so every square
- * of a 2x2 pad carries you rather than just the one the glyph was authored on.
- *
- * `reach` widens the single-tile radius; it is ignored for spanned pads, whose
- * footprint is already exactly the painted block.
- */
+/** Does the world point (px,py) stand on `pt`? */
 export function portalCovers(pt: Portal, px: number, py: number, reach = 22): boolean {
-  const span = pt.span ?? 1;
+  const span = pt.span;
   if (span <= 1) return Math.hypot(px - pt.x, py - pt.y) < reach;
   const half = (span * TILE) / 2;
   return Math.abs(px - pt.x) <= half && Math.abs(py - pt.y) <= half;
@@ -160,7 +130,7 @@ export function portalCovers(pt: Portal, px: number, py: number, reach = 22): bo
 
 /** Every tile a portal sits on — one square, or the whole spanned block. */
 export function portalTiles(pt: Portal): Array<{ tx: number; ty: number }> {
-  const span = pt.span ?? 1;
+  const span = pt.span;
   const x0 = toTile(pt.x - (span * TILE) / 2 + TILE / 2);
   const y0 = toTile(pt.y - (span * TILE) / 2 + TILE / 2);
   const out: Array<{ tx: number; ty: number }> = [];
@@ -168,6 +138,19 @@ export function portalTiles(pt: Portal): Array<{ tx: number; ty: number }> {
     for (let dx = 0; dx < span; dx++) out.push({ tx: x0 + dx, ty: y0 + dy });
   }
   return out;
+}
+
+const pads = new WeakMap<World, Set<number>>();
+
+/** Is this tile part of a portal? Creatures keep off them: one standing in the
+ *  only way out would hold the player prisoner. */
+export function onPortal(w: World, tx: number, ty: number): boolean {
+  let set = pads.get(w);
+  if (!set) {
+    set = new Set(w.portals.flatMap(portalTiles).map((t) => t.ty * w.w + t.tx));
+    pads.set(w, set);
+  }
+  return set.has(ty * w.w + tx);
 }
 
 /** A guaranteed-walkable tile centre just beside a portal (ring search). */

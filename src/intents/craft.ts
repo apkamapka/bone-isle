@@ -1,13 +1,5 @@
-/**
- * The Forge and the building plots (Etap 3.1c moved this here from main.ts).
- *
- * Crafting, smelting and cutting gems happen at a Forge, so they are asked
- * only of a player standing at one — the forge window closes behind anyone
- * who walks off, and a request is held to the same rule. Materials and fees
- * come out of the backpack and every Storage Chest on Home Isle, as they
- * always have. Placing a building and raising its tier are Home Isle's.
- */
-import { homeChests, type Game } from "../game.ts";
+/** The Forge and the building plots. */
+import { homeChests, homeWorld, onHome, type Game } from "../game.ts";
 import type { ItemKind, Recipe } from "../items.ts";
 import { ITEMS, addItem, craftAcross, walletAcross, takeGoldAcross } from "../items.ts";
 import type { Structure } from "../world/types.ts";
@@ -40,20 +32,12 @@ export function craft(g: Game, r: Recipe): boolean {
   return false;
 }
 
-/** Best Forge standing on Home Isle: 0 none, 1..3 otherwise. */
+/** Best Forge standing at home: 0 none, 1..3 otherwise. */
 export function forgeTier(g: Game): ForgeTier {
-  return Math.max(1, bestTier(g.worlds.home, "forge")) as ForgeTier;
+  return Math.max(1, bestTier(homeWorld(g), "forge")) as ForgeTier;
 }
 
-/**
- * Put one piece of gear in the furnace.
- *
- * Only ever consumes from the BACKPACK, never from a chest: melting is
- * destructive and irreversible, and reaching into storage to destroy
- * something the player did not have in hand is exactly the kind of help
- * nobody wants. Coal, being a bulk material like any other, may come from
- * the chest.
- */
+/** Put one piece of gear in the furnace. */
 export function smelt(g: Game, kind: ItemKind): void {
   const P = g.player;
   if (!nearStructure(g, "forge")) { tell(g, "too far away", "#d96a5a"); return; }
@@ -96,34 +80,23 @@ export function makeGem(g: Game): void {
 /** Raise the structure the player is standing at by one tier. */
 export function upgrade(g: Game, s: Structure): void {
   const P = g.player;
-  // only what stands on Home Isle — a request names it, it does not bring it
-  if (!g.worlds.home.structures.includes(s)) return;
+  // only what stands at home — a request names it, it does not bring it
+  if (!homeWorld(g).structures.includes(s)) return;
   const cost = upgradeCost(s.key, tierOf(s));
   if (!cost) { tell(g, "already at the top tier", "#e0a06a"); return; }
   if (!canAfford(P.bag, cost, homeChests(g))) { tell(g, "not enough materials", "#d96a5a"); return; }
-  tryUpgrade(g.worlds.home, P, s, homeChests(g));
+  tryUpgrade(homeWorld(g), P, s, homeChests(g));
 }
 
-/**
- * What became of a request to build.
- *
- *   - `built`: it stands, and the client leaves build mode.
- *   - `away`: not on Home Isle — nothing is built anywhere else.
- *   - `poor`: the backpack and the chests do not hold the cost.
- *   - `blocked`: not on that square; the client stays in build mode so the
- *     player can try another.
- */
+/** What became of a request to build. */
 export type BuildOutcome = "built" | "away" | "poor" | "blocked";
 
-/**
- * Build `key` on the square under world point (x, y). The touch ghost — park
- * it with one tap, build with the second — is the client's; this is the
- * second tap.
- */
+/** Build `key` on the square under world point (x, y). The touch ghost — park it with one tap,
+ *  build with the second — is the client's; this is the second tap. */
 export function build(g: Game, key: StructKey, x: number, y: number): BuildOutcome {
   const P = g.player;
-  const home = g.worlds.home;
-  if (g.current !== home) { tell(g, "you can only build on Home Isle", "#e0a06a"); return "away"; }
+  const home = homeWorld(g);
+  if (!onHome(g)) { tell(g, "you can only build on your ship", "#e0a06a"); return "away"; }
   if (tryPlace(home, P, key, x, y, homeChests(g))) {
     // keep the max HP in step with what is owned (it was `recomputeBonuses`)
     setActiveBonus({ maxhp: 0 });

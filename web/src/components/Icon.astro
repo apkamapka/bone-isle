@@ -1,0 +1,16 @@
+---
+import { iconStyle, type IconLike } from "../lib/library.ts";
+
+/** An item's icon, cut from its sheet under /play/. Without a picture yet it
+ *  keeps its place, so a list stays in line. */
+interface Props {
+  icon: IconLike | null;
+  size?: number;
+  /** Read out by screen readers; without it the picture is decoration. */
+  label?: string;
+}
+const { icon, size = 32, label } = Astro.props;
+---
+{icon
+  ? <span class="icon" style={iconStyle(icon, size)} role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : "true"}></span>
+  : <span class="entry-table__blank" aria-hidden="true"></span>}

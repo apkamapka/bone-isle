@@ -1,9 +1,8 @@
 /**
- * Crystals: charge-based consumables that replace the old spell system.
- * Each crystal kind is a stackable item whose stack count IS its charges —
- * one use spends one charge. Life = heal; every offensive shape belongs to
- * the elemental line. Recall is a travel action handled in the main loop
- * (it needs the game object).
+ * Crystals (the runes of the packs): consumables that cast something, one
+ * charge at a time. Heals and the utility ones work at once; the attack ones
+ * are thrown, and land when the animation lets go of them. Recall is a journey
+ * and lives with the other journeys (intents/cast.ts).
  */
 import { markBloodHit } from "./skills.ts";
 import { markBattle } from "./battle.ts";
@@ -20,20 +19,17 @@ import {
   FURY_DEBT_TICK_S,
 } from "../config.ts";
 import { aegisReady, furyReady, startAegis, startFury, startHaste } from "./buffs.ts";
-import { cooldownLeft, blockedBy, startCooldown, tickCooldowns, resetCooldowns } from "./cooldowns.ts";
+import { cooldownLeft, blockedBy, startCooldown, tickCooldowns } from "./cooldowns.ts";
 import { killMonster } from "./combat.ts";
 import { lineOfSight, groundBlocked } from "../world/collision.ts";
-import { sound, floatAt, floatSelf, flare, blast, bolt } from "./fxEvents.ts";
+import { dirToward, hitDelay, type Dir } from "./anims.ts";
+import { landIn } from "./blows.ts";
+import { act, sound, floatAt, floatSelf, flare, blast, bolt, PLAYER_ID } from "./fxEvents.ts";
 import type { Player } from "../entities/player.ts";
-import type { Facing } from "./outfit.ts";
-import type { World } from "../world/types.ts";
+import type { Monster, Vec, World } from "../world/types.ts";
 import type { ItemKind } from "../items.ts";
 
-/**
- * The two UTILITY crystals. Flare and Spear left in Etap 26 — the elemental
- * line covers offence now, and it does it behind an attunement stone, which
- * is the point: a crystal that hurts things is something you go and earn.
- */
+/** The ones that do something other than hurt. */
 export const CRYSTAL_KINDS: readonly ItemKind[] = [
   "healCrystal", "recallCrystal",
   "healRune", "hasteRune", "mireRune", "aegisRune", "furyRune",
@@ -43,11 +39,7 @@ export function isCrystal(kind: ItemKind): boolean {
   return CRYSTAL_KINDS.includes(kind);
 }
 
-/**
- * The crystal cooldowns are no longer one number — see systems/cooldowns.ts.
- * These three are kept as the names the rest of the game already calls, so the
- * main loop and the tests did not all have to learn a new vocabulary at once.
- */
+/** The names the rest of the game calls. The clocks are in systems/cooldowns.ts. */
 export function tickCrystalCooldown(dt: number): void {
   tickCooldowns(dt);
 }
@@ -57,27 +49,8 @@ export function crystalCooldownLeft(kind: ItemKind): number {
   return cooldownLeft(kind);
 }
 
-/** Clear every timer (new game / test isolation). */
-export function resetCrystalCooldown(): void {
-  resetCooldowns();
-}
-
-/**
- * The elemental crystal table, generated from the naming scheme so a new tier
- * or element cannot drift out of step with its neighbours.
- *
- * A Shard flies at one creature and hits hard. A Burst is thrown, goes off
- * where it lands and splits its damage across everything in the blast — worse
- * against one target, decisive against a pack. That is the whole role split:
- * not "more damage", but "damage arranged differently".
- *
- * A Knell is the one exception to that rule, and it is allowed to be because
- * it is not paid for in the same currency. It IS a Shard with double the
- * damage — same target, same clock, one tile less reach — and what stops that
- * from retiring the Shard is the shelf: a Knell costs two Essential Gems, so
- * you own three of them, not thirty. The decision it offers is "is this the
- * creature worth it", which is a decision a bigger number can carry.
- */
+/** The elemental crystal table, generated from the naming scheme so a new tier or element cannot
+ *  drift out of step with its neighbours. */
 export interface CrystalSpec {
   element: Element;
   tier: Tier;
@@ -87,26 +60,16 @@ export interface CrystalSpec {
   range: number;
 }
 
-/**
- * Exori: the eight tiles touching the caster, and nothing further. No target
- * to pick and no line of sight to check — you are standing in it. That is the
- * trade: the widest damage in the game for the price of being in reach of
- * everything it hits.
- */
+/** Exori: the eight tiles touching the caster, and nothing further. No target to pick and no line
+ *  of sight to check — you are standing in it. */
 const NOVA_TILES: readonly (readonly [number, number])[] = [
   [-1, -1], [0, -1], [1, -1],
   [-1, 0], [1, 0],
   [-1, 1], [0, 1], [1, 1],
 ];
 
-/**
- * Exevo flam hur: three tiles wide at distance 1 and 2, five wide at 3 and 4.
- * Sixteen tiles, fired along the way the character is facing.
- *
- * Written here facing UP and rotated at cast time, so the shape is stated
- * once. Getting a wave to point the right way is otherwise four copies of the
- * same table that drift apart the first time anyone edits one.
- */
+/** Exevo flam hur: three tiles wide at distance 1 and 2, five wide at 3 and 4. Sixteen tiles, fired
+ *  along the way the character is facing. */
 const WAVE_TILES: readonly (readonly [number, number])[] = [
   [-1, -1], [0, -1], [1, -1],
   [-1, -2], [0, -2], [1, -2],
@@ -114,17 +77,7 @@ const WAVE_TILES: readonly (readonly [number, number])[] = [
   [-2, -4], [-1, -4], [0, -4], [1, -4], [2, -4],
 ];
 
-/**
- * Exevo gran mas flam: the diamond, thirteen tiles, every square within two
- * steps counted the way you walk them — |dx| + |dy| <= 2.
- *
- * This replaced a splash measured in PIXELS, which was the older and worse
- * idea: the blast was a circle of 56-80 px that the player could not see, so
- * whether the goblin one tile past the target was caught came down to
- * sub-tile positioning nobody could read. A footprint drawn in tiles is a
- * footprint the player can count, and it is the same every tier — a Pyre
- * Burst hits HARDER than an Ember Burst, not WIDER.
- */
+/** A Burst is a diamond: every square within this many steps of the middle, 25 of them. */
 export const BURST_REACH = 3;
 
 const BURST_TILES: readonly (readonly [number, number])[] = (() => {
@@ -141,40 +94,24 @@ const BURST_TILES: readonly (readonly [number, number])[] = (() => {
 export { BURST_TILES, NOVA_TILES, WAVE_TILES };
 
 /** Turn an UP-facing offset to face where the player is looking. */
-function rotate(dx: number, dy: number, dir: Facing, face: 1 | -1): [number, number] {
+function rotate(dx: number, dy: number, dir: Dir): [number, number] {
   if (dir === "up") return [dx, dy];
   if (dir === "down") return [-dx, -dy];
-  return face === 1 ? [-dy, dx] : [dy, -dx];
+  return dir === "right" ? [-dy, dx] : [dy, -dx];
 }
 
-
-/**
- * Damage budgets per form. Every creature caught takes a FULL roll — the same
- * rule Tibia runs on, where a wave that clips four creatures hurts all four.
- * The forms are separated by base damage and by how hard their shape is to
- * land, not by dividing one number up.
- */
+/** Damage budgets per form. Every creature caught takes a FULL roll — the same rule Tibia runs on,
+ *  where a wave that clips four creatures hurts all four. */
 const FORM_BASE: Readonly<Record<CrystalSpec["role"], readonly [number, number]>> = {
   shard: [14, 22],  // one target, longest reach, safest
   burst: [9, 15],   // thrown, lands on a pack at range
   nova: [11, 17],   // everything touching you, no aiming, worst position
   wave: [8, 14],    // eleven tiles, but only where you are looking
-  /* TWO SHARDS AND A HALF since Etap 62, up a fifth from the flat double it
-   * was. The Knell stopped costing gems that tier and started costing the
-   * Essence — none at tier I, one at tier II, two at tier III — so the hit
-   * that a dragon's drop pays for should land like one. */
+  /* About two and a half Shards: the strongest single hit, paid for in gems. */
   rune: [34, 53],
 };
 
-/**
- * The picture a shape leaves where it lands.
- *
- * Four of the five names match their slot, which is why this used to be
- * `spec.role` passed straight through — but a Shard has always painted `hit`
- * rather than `shard`, so the mapping was already a lie in one place. Written
- * out, it is a lie in none, and a sixth shape cannot be added without saying
- * what it looks like.
- */
+/** The picture a shape leaves where it lands. */
 const FX_SLOT: Readonly<Record<CrystalSpec["role"], "burst" | "wave" | "nova" | "hit" | "rune">> = {
   shard: "hit", burst: "burst", nova: "nova", wave: "wave", rune: "rune",
 };
@@ -197,13 +134,8 @@ export const CRYSTAL_SPECS: Readonly<Record<string, CrystalSpec>> = (() => {
   return out;
 })();
 
-/**
- * Choose what a crystal goes at. The MARKED target comes first — before this
- * existed, bolts flew at whatever wandered closest rather than the creature
- * you were fighting. A marked target out of range or behind rock refuses the
- * cast and keeps the charge, which is far better than silently retargeting.
- */
-function pickTarget(world: World, p: Player, range: number): World["monsters"][number] | null {
+/** Choose what a crystal goes at: the marked target first, else the nearest one in reach. */
+function pickTarget(world: World, p: Player, range: number): Monster | null {
   const t = p.target;
   // The marked creature, resolved in THIS world. A mark left behind on another
   // island resolves to nothing here and falls through to the nearest-target
@@ -222,7 +154,7 @@ function pickTarget(world: World, p: Player, range: number): World["monsters"][n
   }
   // no marked target: nearest creature with a CLEAR line — crystals never
   // blast through cave walls, same rule as every other ranged attack
-  let best: World["monsters"][number] | null = null;
+  let best: Monster | null = null;
   let bd = range;
   for (const m of world.monsters) {
     const d = dist(p.x, p.y, m.x, m.y);
@@ -241,18 +173,7 @@ interface Struck {
   delay: number;
 }
 
-/**
- * Light up a footprint.
- *
- * Only the GROUND can refuse a flame — water, a cave wall, a palisade. A tree
- * or a rock does not: the tile burns and the prop stands in front of the fire,
- * exactly the way it stands in front of the player who walks behind it. The
- * first version skipped those tiles too and punched a visible hole in every
- * blast that clipped a trunk.
- *
- * A wave whose far end vanishes into rock still tells the player where the
- * room ends — that part was right, and walls keep doing it.
- */
+/** Light up a footprint: Only the GROUND can refuse a flame — water, a cave wall, a palisade. */
 function paint(
   world: World, tiles: readonly Struck[], el: Element, tier: Tier,
   slot: "burst" | "wave" | "nova" | "hit" | "rune",
@@ -275,7 +196,7 @@ function caughtOn(world: World, tiles: readonly Struck[]): World["monsters"] {
 
 /** One creature takes one full elemental roll, straight past its armor. */
 function damageWithElement(
-  world: World, p: Player, m: World["monsters"][number], spec: CrystalSpec, col: string,
+  world: World, p: Player, m: Monster, spec: CrystalSpec,
 ): void {
   const resist = monsterResist(MONSTER_DEFS[m.kind]);
   const dmg = crystalDamage(spec.base, spec.tier, p.level, resist, spec.element);
@@ -283,22 +204,11 @@ function damageWithElement(
   m.hurtT = 0.2;
   m.aggroT = MONSTER_AGGRO_HIT_S;
   const resisted = (resist?.[spec.element] ?? 1) < 1;
-  floatAt(world, m.x, m.y - 32, resisted ? `${dmg}!` : String(dmg), col);
+  floatAt(world, m.x, m.y - 32, resisted ? `${dmg}!` : String(dmg), ELEMENT_COLOR[spec.element]);
   if (m.hp <= 0) killMonster(world, p, m);
 }
 
-/**
- * Crystals the player AIMS rather than points at a creature.
- *
- * A Burst is thrown at GROUND, not at a target: twenty-five tiles land where
- * you put them, so letting it pick the nearest creature threw away the only
- * decision the shape exists to offer. This is Tibia's great fireball — select
- * the rune, then click the square.
- *
- * Everything else keeps auto-targeting. A Shard is one bolt at one creature
- * and a second click to say which would be ceremony, and Nova and Wave are
- * anchored on the caster with nothing to aim at.
- */
+/** Crystals the player AIMS rather than points at a creature. */
 export function isAimedCrystal(kind: ItemKind): boolean {
   return CRYSTAL_SPECS[kind]?.role === "burst";
 }
@@ -306,14 +216,22 @@ export function isAimedCrystal(kind: ItemKind): boolean {
 const UTILITY_RUNE_KINDS: ReadonlySet<ItemKind> =
   new Set<ItemKind>(["healRune", "hasteRune", "mireRune", "aegisRune", "furyRune"]);
 
-/**
- * The five utility runes.
- *
- * Each one refuses BEFORE it spends the charge, and each refusal says which
- * thing was wrong. That matters more here than anywhere else in the file: a
- * Fury Rune is the single most expensive consumable in the game, and "nothing
- * happened" after clicking one is not a failure a player forgives.
- */
+/** Two clocks, and the refusal says which one it was: the crystal's own ("still
+ *  cooling", press another) or the shared one ("too soon", wait a beat). */
+function refuseCooling(world: World, p: Player, kind: ItemKind): boolean {
+  const why = blockedBy(kind);
+  if (!why) return false;
+  floatSelf(world, p.x, p.y - 44, why === "own" ? "still cooling" : "too soon", "#8ab6ff");
+  return true;
+}
+
+function spend(p: Player, kind: ItemKind): void {
+  removeItem(p.bag, kind, 1);
+  startCooldown(kind);
+}
+
+/** The five utility runes: Each one refuses BEFORE it spends the charge, and each refusal says
+ *  which thing was wrong. */
 function useUtilityRune(world: World, p: Player, kind: ItemKind): boolean {
   const b = p.buffs;
 
@@ -324,13 +242,8 @@ function useUtilityRune(world: World, p: Player, kind: ItemKind): boolean {
       floatSelf(world, p.x, p.y - 44, "full hp", "#7dff9e");
       return false;
     }
-    const why = blockedBy(kind);
-    if (why) {
-      floatSelf(world, p.x, p.y - 44, why === "own" ? "still cooling" : "too soon", "#8ab6ff");
-      return false;
-    }
-    removeItem(p.bag, kind, 1);
-    startCooldown(kind);
+    if (refuseCooling(world, p, kind)) return false;
+    spend(p, kind);
     const amount = HEAL_RUNE_BASE + p.level * HEAL_RUNE_PER_LEVEL;
     p.hp = Math.min(p.maxhp, p.hp + amount);
     flare(world, p.x, p.y - 24, "mend");
@@ -339,10 +252,7 @@ function useUtilityRune(world: World, p: Player, kind: ItemKind): boolean {
     return true;
   }
 
-  // FURY IS CHECKED BEFORE THE COOLDOWN, not after. Its own half-hour lock is
-  // the interesting refusal and the four-second group clock is noise next to
-  // it: being told "still cooling" when what is actually wrong is that you
-  // used a Fury nine minutes ago teaches the player the wrong rule.
+  // Fury's own lock before the cooldown: "still cooling" would name the wrong reason.
   if (kind === "furyRune" && !furyReady(b)) {
     const left = b.debt > 0 ? b.debt : b.furyLock;
     const msg = b.debt > 0 ? "still burning" : `fury in ${Math.ceil(left / 60)} min`;
@@ -358,13 +268,8 @@ function useUtilityRune(world: World, p: Player, kind: ItemKind): boolean {
     return false;
   }
 
-  const why = blockedBy(kind);
-  if (why) {
-    floatSelf(world, p.x, p.y - 44, why === "own" ? "still cooling" : "too soon", "#8ab6ff");
-    return false;
-  }
-  removeItem(p.bag, kind, 1);
-  startCooldown(kind);
+  if (refuseCooling(world, p, kind)) return false;
+  spend(p, kind);
 
   if (kind === "hasteRune") {
     startHaste(b, HASTE_RUNE_S);
@@ -375,10 +280,7 @@ function useUtilityRune(world: World, p: Player, kind: ItemKind): boolean {
   }
   if (kind === "aegisRune") {
     startAegis(b, AEGIS_RUNE_S);
-    // A flare on top of the aura, and not a duplicate of it. The aura fades in
-    // and says "this is on"; the flare is the moment it went on, and without it
-    // the two crystals that leave something behind are the only two whose CAST
-    // you cannot see.
+    // A flare on top of the aura, and not a duplicate of it.
     flare(world, p.x, p.y - 24, "guard", 1.15);
     floatAt(world, p.x, p.y - 40, "guarded", "#dfe6f2");
     sound("buff", { world, x: p.x, y: p.y });
@@ -412,12 +314,10 @@ function useUtilityRune(world: World, p: Player, kind: ItemKind): boolean {
 }
 
 /**
- * Apply a Life or elemental crystal. Returns true if a charge was consumed.
- * Recall is NOT handled here — the caller (main loop) does travel + charge.
+ * Use one crystal. True if a charge was spent.
  *
- * `aim` is the world point an aimed crystal was thrown at. An aimed crystal
- * with no aim point refuses the cast and keeps the charge: that is the signal
- * for the caller to arm its targeting cursor instead of guessing a target.
+ * `aim` is the point an aimed crystal was thrown at. Without one it refuses and
+ * keeps the charge: the signal for the caller to arm its targeting cursor.
  */
 export function useCrystal(
   world: World, p: Player, kind: ItemKind, aim?: { x: number; y: number },
@@ -427,159 +327,109 @@ export function useCrystal(
     floatSelf(world, p.x, p.y - 44, "no crystal", "#8ab6ff");
     return false;
   }
-
   if (kind === "healCrystal") {
     if (p.hp >= p.maxhp) {
       floatSelf(world, p.x, p.y - 44, "full hp", "#7dff9e");
       return false;
     }
-    // Healing shares ONE timer with the elemental line (Etap 30). Tibia pays
-    // for a heal in mana; with no mana here the only currency left is the
-    // turn, so a crystal spent on your own bar is a crystal not thrown at
-    // what is hitting you. The refusal says which clock blocked it — "still
-    // cooling" for the heal's own, "too soon" for the group's — and a Health
-    // Potion on the same clock says the same words (Etap 61).
-/* Two clocks now, and they ask for opposite things: your OWN says press a
-     * different crystal, the group's says wait a beat. "Not ready" could not
-     * tell them apart, so it taught the player nothing about what to do. */
-    const why = blockedBy(kind);
-    if (why) {
-      floatSelf(world, p.x, p.y - 44,
-        why === "own" ? "still cooling" : "too soon", "#8ab6ff");
-      return false;
-    }
-    removeItem(p.bag, kind, 1);
-    startCooldown(kind);
+    if (refuseCooling(world, p, kind)) return false;
+    spend(p, kind);
     const amount = HEAL_CRYSTAL_BASE + p.level * HEAL_CRYSTAL_PER_LEVEL;
     p.hp = Math.min(p.maxhp, p.hp + amount);
-    // The same green flare the Grand Life Crystal throws, at two thirds the
-    // size. Two heals that do the same thing to the same bar should not be two
-    // pictures to learn — the size IS the difference, and it is the difference
-    // that matters.
+    // The Grand Life Crystal's flare at two thirds the size: one picture to
+    // learn, and its size is the difference.
     flare(world, p.x, p.y - 24, "mend", 0.65);
     floatAt(world, p.x, p.y - 40, `+${amount}`, "#7dff9e");
     sound("heal", { world, x: p.x, y: p.y });
     return true;
   }
-
-  // ---- the utility runes ----
   if (UTILITY_RUNE_KINDS.has(kind)) return useUtilityRune(world, p, kind);
-
-  // ---- the elemental line ----
   const spec = CRYSTAL_SPECS[kind];
-  if (spec) {
-/* Two clocks now, and they ask for opposite things: your OWN says press a
-     * different crystal, the group's says wait a beat. "Not ready" could not
-     * tell them apart, so it taught the player nothing about what to do. */
-    const why = blockedBy(kind);
-    if (why) {
-      floatSelf(world, p.x, p.y - 44,
-        why === "own" ? "still cooling" : "too soon", "#8ab6ff");
-      return false;
-    }
-    const col = ELEMENT_COLOR[spec.element];
+  return spec ? castAttack(world, p, kind, spec, aim) : false;
+}
 
-    // Nova and Wave are anchored on the caster: no target to pick, no line of
-    // sight to fail. They resolve on TILES, so what they hit is exactly what
-    // the player can see themselves standing next to or looking at.
-    if (spec.role === "nova" || spec.role === "wave") {
-      const px = Math.floor(p.x / TILE);
-      const py = Math.floor(p.y / TILE);
-      // A Nova goes off all at once — you are standing in the middle of it.
-      // A Wave travels, so its rows light up in order, and the delay is read
-      // off the offset BEFORE rotation: `dy` is -1, -2, -3 no matter which way
-      // the caster is looking, which is the one number that survives the turn.
-      const shape: Struck[] = spec.role === "nova"
-        ? NOVA_TILES.map(([dx, dy]) => ({ tx: px + dx, ty: py + dy, delay: 0 }))
-        : WAVE_TILES.map(([dx, dy]) => {
-          const [rx, ry] = rotate(dx, dy, p.dir, p.face);
-          return { tx: px + rx, ty: py + ry, delay: (Math.abs(dy) - 1) * 0.05 };
-        });
-      const hit = caughtOn(world, shape);
-      // The charge is spent whether or not anything was standing there —
-      // aiming is the skill, and a wave that refunds itself on a miss is a
-      // wave you fire blindly.
-      removeItem(p.bag, kind, 1);
-      startCooldown(kind);
-      paint(world, shape, spec.element, spec.tier, FX_SLOT[spec.role]);
-      if (hit.length) {
-        markBloodHit();
-        markBattle();
-      }
-      for (const m of hit) damageWithElement(world, p, m, spec, col);
-      sound("cast", { world, x: p.x, y: p.y });
-      return true;
-    }
-
-    // Where this one is going. A Burst goes where it was AIMED and nowhere
-    // else; a Shard still finds its own creature.
-    let toX: number;
-    let toY: number;
-    let target: World["monsters"][number] | null = null;
-    if (spec.role === "burst") {
-      // No aim point means the caller has not asked the player yet. Refuse
-      // quietly and keep the charge — the cursor gets armed instead.
-      if (!aim) return false;
-      if (dist(p.x, p.y, aim.x, aim.y) > spec.range) {
-        floatSelf(world, p.x, p.y - 44, "too far", "#ff9e6a");
-        return false;
-      }
-      if (!lineOfSight(world, p.x, p.y, aim.x, aim.y)) {
-        floatSelf(world, p.x, p.y - 44, "no line of sight", "#ff9e6a");
-        return false;
-      }
-      if (groundBlocked(world, Math.floor(aim.x / TILE), Math.floor(aim.y / TILE))) {
-        floatSelf(world, p.x, p.y - 44, "you cannot throw there", "#ff9e6a");
-        return false;
-      }
-      toX = aim.x;
-      toY = aim.y;
-    } else {
-      target = pickTarget(world, p, spec.range);
-      if (!target) return false;
-      toX = target.x;
-      toY = target.y;
-    }
-    removeItem(p.bag, kind, 1);
-    startCooldown(kind);
+/** The elemental line. Everything is checked now, before the charge is spent;
+ *  the spell itself leaves the hand a few frames later. */
+function castAttack(
+  world: World, p: Player, kind: ItemKind, spec: CrystalSpec, aim: Vec | undefined,
+): boolean {
+  if (refuseCooling(world, p, kind)) return false;
+  const refuse = (why: string): boolean => {
+    floatSelf(world, p.x, p.y - 44, why, "#ff9e6a");
+    return false;
+  };
+  let target: Monster | null = null;
+  if (spec.role === "burst") {
+    if (!aim) return false;
+    if (dist(p.x, p.y, aim.x, aim.y) > spec.range) return refuse("too far");
+    if (!lineOfSight(world, p.x, p.y, aim.x, aim.y)) return refuse("no line of sight");
+    if (groundBlocked(world, Math.floor(aim.x / TILE), Math.floor(aim.y / TILE))) return refuse("you cannot throw there");
+  } else if (spec.role === "shard" || spec.role === "rune") {
+    target = pickTarget(world, p, spec.range);
+    if (!target) return false;
+  }
+  // Spent whether or not it catches anyone: aiming is the skill.
+  spend(p, kind);
+  const at = target ?? aim;
+  if (at && spec.role !== "nova" && spec.role !== "wave") {
+    p.dir = dirToward(at.x - p.x, at.y - p.y, p.dir);
     markBloodHit();
     markBattle();
-    p.face = toX < p.x ? -1 : 1;
-
-    // The projectile is cosmetic and the hit is already resolved, exactly as
-    // an arrow's is — but the BLOOM waits for it to arrive, so an explosion
-    // never beats its own fireball to the ground.
-    //
-    // A Knell throws NOTHING. Its skull opens on the creature itself, the way
-    // Tibia's Sudden Death does, and that absence is the whole of how it reads
-    // differently from the Shard it shares a clock with: no flight, no warning,
-    // the thing is simply already on you. `flight` stays the timing seam either
-    // way — zero here, the bolt's travel for the other two.
-    const flight = spec.role === "rune"
-      ? 0
-      : bolt(world, p.x, p.y - 16, toX, toY - 12, spec.element, spec.tier);
-    const ox = Math.floor(toX / TILE);
-    const oy = Math.floor(toY / TILE);
-    const shape: Struck[] = spec.role === "burst"
-      ? BURST_TILES.map(([dx, dy]) => ({
-        tx: ox + dx, ty: oy + dy,
-        delay: flight + (Math.abs(dx) + Math.abs(dy)) * 0.045,
-      }))
-      : [{ tx: ox, ty: oy, delay: flight }];
-    paint(world, shape, spec.element, spec.tier, FX_SLOT[spec.role]);
-
-    // A burst catches everything on its footprint, a shard puts it all into
-    // one creature. Both go STRAIGHT to hp — elemental damage is the channel
-    // that armor does not get to stop, and that bypass is the entire reason to
-    // spend gold on crystals at all.
-    const caught = spec.role === "burst" ? caughtOn(world, shape) : [target!];
-    for (const m of caught) damageWithElement(world, p, m, spec, col);
-    // The Knell tolls: low, long, and falling. It is the only crystal whose
-    // sound is meant to land AFTER you have already seen the thing die.
-    if (spec.role === "rune") sound("rune", { world, x: p.x, y: p.y });
-    else sound("cast", { world, x: p.x, y: p.y });
-    return true;
   }
+  act(world, PLAYER_ID, "cast");
+  landIn(world, hitDelay("cast"), () => {
+    if (p.dead) return;
+    if (target) strikeOne(world, p, spec, target);
+    else if (spec.role === "burst") strikeGround(world, p, spec, aim!);
+    else strikeAround(world, p, spec);
+    sound(spec.role === "rune" ? "rune" : "cast", { world, x: p.x, y: p.y });
+  });
+  return true;
+}
 
-  return false;
+/** Nova and Wave: around the caster, or in front of them. A Nova goes off all
+ *  at once, a Wave travels, so its rows light up in order. */
+function strikeAround(world: World, p: Player, spec: CrystalSpec): void {
+  const px = Math.floor(p.x / TILE);
+  const py = Math.floor(p.y / TILE);
+  const shape: Struck[] = spec.role === "nova"
+    ? NOVA_TILES.map(([dx, dy]) => ({ tx: px + dx, ty: py + dy, delay: 0 }))
+    : WAVE_TILES.map(([dx, dy]) => {
+      const [rx, ry] = rotate(dx, dy, p.dir);
+      return { tx: px + rx, ty: py + ry, delay: (Math.abs(dy) - 1) * 0.05 };
+    });
+  paint(world, shape, spec.element, spec.tier, FX_SLOT[spec.role]);
+  const hit = caughtOn(world, shape);
+  if (hit.length) {
+    markBloodHit();
+    markBattle();
+  }
+  for (const m of hit) damageWithElement(world, p, m, spec);
+}
+
+/** Burst: flies to the square it was aimed at and catches everything there. */
+function strikeGround(world: World, p: Player, spec: CrystalSpec, aim: Vec): void {
+  const flight = bolt(world, p.x, p.y - 16, aim.x, aim.y - 12, spec.element, spec.tier);
+  const ox = Math.floor(aim.x / TILE);
+  const oy = Math.floor(aim.y / TILE);
+  const shape: Struck[] = BURST_TILES.map(([dx, dy]) => ({
+    tx: ox + dx, ty: oy + dy, delay: flight + (Math.abs(dx) + Math.abs(dy)) * 0.045,
+  }));
+  paint(world, shape, spec.element, spec.tier, "burst");
+  landIn(world, flight, () => {
+    for (const m of caughtOn(world, shape)) damageWithElement(world, p, m, spec);
+  });
+}
+
+/** Shard and Knell: all of it into one creature. A Knell throws nothing, it
+ *  opens on the creature itself. */
+function strikeOne(world: World, p: Player, spec: CrystalSpec, m: Monster): void {
+  if (m.hp <= 0) return;
+  const flight = spec.role === "rune"
+    ? 0
+    : bolt(world, p.x, p.y - 16, m.x, m.y - 12, spec.element, spec.tier);
+  paint(world, [{ tx: m.tx, ty: m.ty, delay: flight }], spec.element, spec.tier, FX_SLOT[spec.role]);
+  landIn(world, flight, () => {
+    if (m.hp > 0) damageWithElement(world, p, m, spec);
+  });
 }

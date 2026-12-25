@@ -3,7 +3,7 @@ import { glob } from "astro/loaders";
 import { z } from "astro/zod";
 
 /*
- * News (etap 1.11): one Markdown file per post in src/content/news/. The file
+ * News: one Markdown file per post in src/content/news/. The file
  * name is the post's address: welcome-to-xebeka.md is /news/welcome-to-xebeka/.
  *
  * Every post starts with this header, between two lines of three dashes:

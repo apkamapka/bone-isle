@@ -1,25 +1,10 @@
-/**
- * The save in the database (etap 1.10): one per character.
- *
- *   enter   Once a character is picked, boot.ts calls enterWorld(). The
- *           database hands back its save (null for a new character) and a
- *           session: proof that this window is where the character is played
- *           from. Entering it from another window or device later hands out a
- *           new session, and this one stops counting. The newest entry wins.
- *   record  save.ts gives every save to record(); main.ts saves every 5
- *           seconds and after anything that matters. Until the database has
- *           it, the save is also kept in this browser, so a lost connection or
- *           a tab closed too fast loses nothing: the next entry here sends it
- *           along, unless the character was entered elsewhere in between.
- *   push    Once a minute, on Ctrl+L or Logout, and when the tab is hidden or
- *           closed, the newest save goes to the database. If the database
- *           says the character was entered elsewhere since, this window writes
- *           nothing more and goes back to the character list with a notice.
- *
- * The database side is supabase/003-saves.sql. Where nobody logged in
- * (`npm run dev`, the smoke suite) nothing here runs, and save.ts keeps its
- * single slot in localStorage, as before accounts.
- */
+/** The save in the database, one per character. Entering hands back the save and a session, the
+ *  proof that this window is where the character is played from; entering from another window later
+ *  ends this one, and the newest entry wins. Every save goes to record(), which also keeps it in
+ *  this browser until the database has it, so a lost connection loses nothing. push() sends the
+ *  newest one: once a minute, on logout and when the tab is hidden or closed. The database side is
+ *  supabase/003-saves.sql. Where nobody logged in (`npm run dev`, the tests) nothing here runs and
+ *  save.ts keeps one slot in localStorage. */
 import { SUPABASE_KEY, SUPABASE_URL, freshSession, refresh, type Session } from "./account.ts";
 
 /** The save from before accounts: one slot per browser, removed on the first entry. */
@@ -43,12 +28,8 @@ export const NOTICE_GONE = "This character can no longer be played.";
 export const NOTICE_LOGIN = "Your login has expired. Please log in again.";
 
 export type EnterResult = "ok" | "gone" | "login";
-/**
- * "saved": the database has the newest save, or there was nothing new.
- * "failed": it could not be reached; the save stays kept here and goes later.
- * "ended": this window no longer holds the character and is on its way back
- * to the list.
- */
+/** "saved": the database has the newest save, or there was nothing new. "failed": it could not be
+ *  reached; the save stays kept here and goes later. */
 export type PushResult = "saved" | "failed" | "ended";
 
 interface Held {
@@ -144,11 +125,9 @@ function byteLength(text: string): number {
   return typeof TextEncoder === "undefined" ? text.length * 3 : new TextEncoder().encode(text).length;
 }
 
-/**
- * Enter the world as this character. A save an earlier visit kept in this
- * browser goes along; the database keeps it only if nobody entered the
- * character since. Throws when the database cannot be reached.
- */
+/** Enter the world as this character. A save an earlier visit kept in this browser goes along; the
+ *  database keeps it only if nobody entered the character since. Throws when the database cannot be
+ *  reached. */
 export async function enterWorld(s: Session, id: string): Promise<EnterResult> {
   const kept = readPending(id);
   const resume = kept ? `,"p_resume_session":${JSON.stringify(kept.session)},"p_resume_save":${kept.save}` : "";
@@ -253,12 +232,8 @@ async function settle(h: Held, save: string | null, r: Response): Promise<PushRe
   return "failed";
 }
 
-/**
- * This window is done with the character: nothing more is written, and the
- * page goes back to the character list, which shows the notice. A login that
- * ran out keeps the kept save, which goes with the next entry here; a
- * character entered elsewhere or deleted drops it.
- */
+/** This window is done with the character: nothing more is written, and the page goes back to the
+ *  character list, which shows the notice. */
 function end(notice: string, dropKept: boolean): "ended" {
   if (!ended) {
     ended = true;
@@ -281,11 +256,9 @@ async function keepAuth(): Promise<Session | null> {
   return s;
 }
 
-/**
- * The tab is being hidden or closed: send the newest save without waiting.
- * The browser finishes the request even after the page is gone (keepalive).
- * Whatever does not make it is still kept here and goes with the next entry.
- */
+/** The tab is being hidden or closed: send the newest save without waiting. The browser finishes
+ *  the request even after the page is gone (keepalive). Whatever does not make it is still kept
+ *  here and goes with the next entry. */
 export function sendOnLeave(nowMs: number = Date.now()): void {
   const h = held;
   const s = auth;
@@ -365,12 +338,12 @@ export function takeNotice(): string | null {
   }
 }
 
-/** For the smoke suite: another way back to the list than a reload. */
+/** For the tests: another way back to the list than a reload. */
 export function setLeave(fn: () => void): void {
   leave = fn;
 }
 
-/** For the smoke suite: as if nobody had entered. */
+/** For the tests: as if nobody had entered. */
 export function resetCloudSave(): void {
   stopAutosave();
   held = null;

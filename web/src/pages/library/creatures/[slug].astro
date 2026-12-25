@@ -1,10 +1,13 @@
 ---
 import Library from "../../../layouts/Library.astro";
+import { LIBRARY_OPEN } from "../../../site.ts";
+import Icon from "../../../components/Icon.astro";
 import Sprite from "../../../components/Sprite.astro";
 import { DATA, ITEM, PLACE, ELEMENT } from "../../../lib/game-data.ts";
 import { slugOf, creatureUrl, itemUrl, itemHref, npcUrl, rarityLabel, rarityRank, span, num, taken, tilesPerSecond, listOf, fitScale } from "../../../lib/library.ts";
 
 export function getStaticPaths() {
+  if (!LIBRARY_OPEN) return [];
   return DATA.monsters.map((m) => ({ params: { slug: slugOf(m.kind) }, props: { kind: m.kind } }));
 }
 
@@ -36,7 +39,7 @@ const description =
   <article>
     <header class="entry-head">
       <div class="entry-head__stage notch-lg">
-        {m.sprite && <Sprite sheet={m.sprite} scale={fitScale(m.sprite.frameW, 240)} walk label={`${m.name}, walking`} />}
+        {m.sprite && <Sprite sheet={m.sprite} scale={fitScale(m.sprite.frame, 240)} walk label={`${m.name}, walking`} />}
       </div>
       <div class="entry-head__text">
         <h1 class="lib__title">{m.name}</h1>
@@ -64,9 +67,7 @@ const description =
                 <tr>
                   <td>
                     <span class="entry-table__item">
-                      {l.item.icon
-                        ? <img class="px" src={`/play/${l.item.icon}`} width="32" height="32" alt="" loading="lazy" decoding="async" />
-                        : <span class="entry-table__blank" aria-hidden="true"></span>}
+                      <Icon icon={l.item.icon} />
                       <a href={itemHref(l.item)}>{l.item.name}</a>
                     </span>
                   </td>

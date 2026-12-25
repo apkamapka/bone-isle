@@ -195,7 +195,7 @@ a:hover { color: var(--lantern-hi); }
   .brand__name { display: none; }
 }
 
-/* On phones the live entries take a row of their own under the bar (etap 2.3);
+/* On phones the live entries take a row of their own under the bar;
  * the dimmed ones stay off it, and while nothing is live the row is not drawn. */
 @media (max-width: 860px) {
   .topbar__inner { flex-wrap: wrap; height: auto; gap: 0 16px; }
@@ -347,7 +347,7 @@ a:hover { color: var(--lantern-hi); }
 .news__item { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 32px; background: var(--shallows); }
 .news__item p { margin: 0; }
 
-/* The whole card is the link to the post (etap 1.11), an easy target for a thumb. */
+/* The whole card is the link to the post, an easy target for a thumb. */
 .news__title a { color: var(--bone); text-decoration: none; }
 .news__title a::after { content: ""; position: absolute; inset: 0; }
 .news__item:hover .news__title a { color: var(--lantern); }
@@ -364,7 +364,7 @@ a:hover { color: var(--lantern-hi); }
 
 /* ------------------------------------------------------------------- library */
 
-/* Every library page (etap 2): the river strip, the shelves as tabs, the page. */
+/* Every library page: the river strip, the shelves as tabs, the page. */
 .lib { max-width: 1440px; margin: 0 auto; padding: 40px var(--page-pad) 0; }
 
 .lib__tabs {
@@ -419,6 +419,9 @@ a:hover { color: var(--lantern-hi); }
   background: var(--sprite) 0 var(--y) / var(--sheet) no-repeat;
   image-rendering: pixelated;
 }
+
+/* an item's icon, cut out of its sheet */
+.icon { display: block; flex: none; image-rendering: pixelated; }
 
 /* The page's one moving thing: the creature walking on the spot. */
 .sprite--walk { animation: lib-walk var(--cycle) steps(var(--steps)) infinite; }

@@ -1,15 +1,5 @@
-/**
- * The character list on the way into /play (etap 1.9), the way the Tibia
- * client shows one right after logging in: the account's characters, one of
- * them selected, Ok to enter.
- *
- * Plain DOM over the page, because none of the canvas UI exists yet: main.ts,
- * which draws everything else, loads only after a character is picked.
- *
- * Mouse, touch and keyboard: a click or tap selects a row, a second one on the
- * same row enters, and so do Ok and Enter; the arrow keys move the selection.
- * Each row has the character's name and, on the right, its world (etap 1.10).
- */
+/** The character list on the way into the game, as the Tibia client shows one after logging in: the
+ *  account's characters, one of them selected, Ok to enter. */
 import { ACCOUNT_URL, deletionNote, type CharacterRow } from "../net/account.ts";
 
 export interface CharList {

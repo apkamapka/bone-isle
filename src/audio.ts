@@ -1,19 +1,8 @@
-/**
- * Everything the game plays, and the three knobs on it (Etap 73).
- *
- * Three buses into one context: `beep` (the interface's own blips, as before),
- * `sfx` (the named sounds in sound/synth.ts) and the ambient loop. The first
- * two share the effects volume; the loop has its own. Both volumes and the
- * vibration switch are device settings, kept in localStorage beside nothing
- * else, and changed from the OPTIONS window.
- *
- * A browser will not make a sound before the player has touched the page, so
- * the context is resumed on the first tap or key — and the loop that was
- * asked for while it slept starts then. A hidden tab suspends the lot: a game
- * in the background should not be heard through the pocket.
- */
+/** Everything the game plays: the interface's own blips, the named sounds (sound/synth.ts) and the
+ *  ambient loop. Two volumes and the vibration switch, kept in this browser. A browser makes no
+ *  sound before the first tap or key, so the loop starts then; a hidden tab is silent. */
 import { renderAmbient, renderSfx, type AmbientId, type SfxId } from "./sound/synth.ts";
-import { isUnderground, type WorldKey } from "./world/types.ts";
+import { MAPS, type WorldKey } from "./content/maps.ts";
 
 export type { AmbientId, SfxId };
 
@@ -192,10 +181,10 @@ const ambBuffers = new Map<AmbientId, AudioBuffer>();
 let wantAmbient: AmbientId | null = null;
 let loop: { id: AmbientId; src: AudioBufferSourceNode; gain: GainNode } | null = null;
 
-/** What a map sounds like: Bonetown, a cave, or the sea. */
+/** What a map sounds like: what it says, else a cave below and the sea above. */
 export function ambientFor(key: WorldKey): AmbientId {
-  if (key === "town") return "town";
-  return isUnderground(key) ? "cave" : "sea";
+  const def = MAPS[key];
+  return def.sound ?? (def.underground ? "cave" : "sea");
 }
 
 /** Ask for a loop. Cheap to call every frame: it only acts on a change. */

@@ -1,6 +1,6 @@
 /**
  * What Supabase Auth answers, turned into sentences a player can act on.
- * Pure functions, no DOM and no network, so the smoke suite can test them.
+ * Pure functions, no DOM and no network, so the tests can check them.
  */
 
 export const SUPPORT_EMAIL = "kontakt@xebeka.com";

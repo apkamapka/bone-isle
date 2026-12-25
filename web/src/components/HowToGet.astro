@@ -6,8 +6,8 @@ import type { ExportItem } from "../../../tools/export-data.ts";
 /**
  * Every listed way to get an item: who drops it, who sells it, and the rest
  * (the tower, the forge, a chest, trees and rocks, the money changer,
- * Grizelda's shelf). The item pages and the crystal pages share it, so each source is put into words
- * in one place.
+ * the taskmaster's shelf). The item pages and the crystal pages share it, so each
+ * source is put into words in one place.
  */
 interface Props {
   item: ExportItem;
@@ -39,8 +39,6 @@ const others = item.sources.filter((s) => s.type !== "drop" && s.type !== "shop"
 <section class="entry-part" aria-labelledby="get">
   <h2 class="entry-part__title" id="get">How to get it</h2>
 
-  {/* Gear nothing hands out yet and the rings of the mission hoards read alike, on purpose:
-       if the words differed, the page would give away which is which (Radek, Oct 2026). */}
   {item.sources.length === 0 && <p class="entry-part__lead">Unknown.</p>}
 
   {drops.length > 0 && (

@@ -1,100 +1,53 @@
 /**
- * Spell effects in flight: the bolt travelling and the blooms it leaves.
+ * The spells on screen: bolts in flight, blooms on tiles, ground on fire.
  *
- * Before this existed a crystal was a number appearing over a creature. The
- * damage was right and the screen said nothing, which made the whole elemental
- * channel feel like a spreadsheet — you could not tell a Nova from a Wave
- * without reading the bag.
+ * The pictures come from pack 2, under these names (tier 1 to 3, or without a
+ * tier when all three share one):
  *
- * Two things live here, and the split is Tibia's:
+ *   fx-fire-1-bolt    in flight, 32x32, a row per direction
+ *   fx-fire-1-burst   on one tile; a ring and a wave are made of these
+ *   fx-fire-1-rune    the heavy blow
+ *   fx-fire-field     ground that keeps burning, a loop
  *
- *   BLAST  a one-shot animation played on ONE TILE. Everything that lands on
- *          ground is made of these — a Burst is thirteen of them, a Wave is
- *          eleven, a Nova is eight. The spell decides which tiles; this module
- *          only knows how to make a tile catch fire.
- *   BOLT   the projectile, drawn between two points and rotated to face the
- *          way it flies. Purely cosmetic: the hit resolved when it was cast,
- *          exactly as an arrow's does.
- *   FIELD  a flame LEFT BEHIND on a tile, looping until its life runs out.
- *          The odd one out: a blast is over when its animation is, a field
- *          outlives its animation and so has to loop and be told when to
- *          stop. It is also the only effect that is still dangerous after the
- *          cast that made it, which is why its list moved to
- *          systems/fields.ts in Etap 3.1a — the damage tick needs it where
- *          there is no screen. This module only draws it.
- *
- * Both are world-bound so an explosion on Bone Reach does not flash over Home
- * Isle, the same guard `fx.ts` puts on floating text.
- *
- * A blast can carry a DELAY. That is what turns thirteen simultaneous
- * explosions into something that reads as a blast wave travelling outwards,
- * and it costs one number.
+ * Until they come, plain rings and dots in the element's colour. What a field
+ * does to whoever stands in it is the rules' business (systems/fields.ts).
  */
 import { TILE } from "../config.ts";
+import { DIRS, dirToward } from "../systems/anims.ts";
 import { ELEMENT_COLOR, type Element, type Tier } from "../systems/elements.ts";
-import { BOLT_SPEED, boltFlight } from "../systems/fxEvents.ts";
+import { boltFlight, type FxSlot } from "../systems/fxEvents.ts";
 import { allFields, fieldCount, clearFields, type Field } from "../systems/fields.ts";
-import {
-  FX_FPS, BOLT_FPS, fxFrameIndex, fxDuration, loopFrameIndex, spellSheet, type FxSlot,
-} from "./spellArt.ts";
 import type { World } from "../world/types.ts";
+import { piece, pieceInfo } from "./sheets.ts";
 
-/**
- * How long a blast runs when the element has no artwork. Four elements are in
- * that state right now, so this is not an edge case — it is what most of the
- * game looks like until the sheets land, and it has to be worth watching.
- */
+const FPS = 15;
+/** How long a bloom without a picture lasts. */
 const BARE_BLAST_S = 0.42;
+/** The last part of a field's life, over which it fades. */
+const FIELD_FADE = 0.2;
 
-/**
- * How large an effect is drawn, in TILES.
- *
- * One frame used to cover exactly one tile, which sounded right and looked
- * wrong: the wave's flame is only THIRTEEN pixels across inside its 32-px
- * frame, so a tile-sized draw put a sliver on the ground next to a hero who
- * stands two tiles tall. These numbers are the fix, and they are the first
- * knob to reach for if a spell still reads small.
- *
- * The blast shapes are the ones that had to grow: burst peaks at 30 px and can
- * afford less, the rising flames are thin and need more. Bolt is nudged up
- * only enough to stop looking like a thrown pebble.
- */
-const SCALE: Readonly<Record<FxSlot, number>> = {
-  bolt: 1.25,
-  burst: 1.35,
-  hit: 1.35,
-  wave: 1.4,
-  nova: 1.4,
-  // The biggest thing on the shelf draws biggest. A Knell that came up the
-  // size of a Shard's impact would be a spell you have to read the damage
-  // number to notice you cast.
-  rune: 1.6,
-  // Under one tile on purpose, and the only slot that is. Every other effect
-  // is a moment and can spill past its square; a field PERSISTS, five at a
-  // time, around a player who has to keep reading the fight through them.
-  field: 1.05,
-};
+/** Whose picture is borrowed when a shape has none of its own. */
+const BORROWS: Readonly<Partial<Record<FxSlot, FxSlot>>> = { hit: "burst", wave: "burst", nova: "burst", rune: "burst" };
 
-/** How bright the baked halo is drawn behind the artwork. */
-const GLOW_ALPHA = 0.55;
+/** The name of the picture for this effect, or null when no pack has it yet. */
+function artName(el: Element, tier: Tier, slot: FxSlot): string | null {
+  for (let s: FxSlot | undefined = slot; s; s = BORROWS[s]) {
+    for (const name of [`fx-${el}-${tier + 1}-${s}`, `fx-${el}-${s}`]) if (pieceInfo(name)) return name;
+  }
+  return null;
+}
 
-/** How bright the pool of light under an effect is at its peak. */
-const POOL_ALPHA = 0.1;
-
-/** A one-shot animation sitting on a single tile. */
 interface Blast {
   world: World;
-  /** Tile CENTRE in world px. */
   x: number;
   y: number;
   el: Element;
   tier: Tier;
   slot: FxSlot;
-  /** Seconds since it should have started — negative while it waits. */
+  /** Below zero while it waits its turn. */
   t: number;
 }
 
-/** A projectile crossing the map. Cosmetic; the hit already landed. */
 interface Bolt {
   world: World;
   fromX: number;
@@ -110,341 +63,138 @@ interface Bolt {
 const blasts: Blast[] = [];
 const bolts: Bolt[] = [];
 
-/**
- * How much of a field's life is spent fading out. The last fifth fades so a
- * field expires instead of vanishing between one frame and the next — a flame
- * that blinks off is the clearest way to tell a player the rules changed
- * without warning them.
- */
-const FIELD_FADE = 0.2;
-
-/** A field's share of the usual glow — see `drawField`. */
-const FIELD_GLOW = 0.45;
-
-/** How fast a bolt crosses the map, px/s. Defined beside the events in
- *  systems/fxEvents.ts, because the logic times the bloom after a bolt. */
-export { BOLT_SPEED };
-
-/**
- * Light a tile. Coordinates are TILE indices, not pixels — every caller here
- * thinks in tiles, and converting in one place is one place to get it wrong.
- */
+/** Light one tile, `delay` seconds from now. */
 export function addBlast(
-  world: World, tx: number, ty: number, el: Element, tier: Tier,
-  slot: FxSlot, delay = 0,
+  world: World, tx: number, ty: number, el: Element, tier: Tier, slot: FxSlot, delay = 0,
 ): void {
-  blasts.push({
-    world,
-    x: tx * TILE + TILE / 2,
-    y: ty * TILE + TILE / 2,
-    el, tier, slot,
-    t: -delay,
-  });
+  blasts.push({ world, x: tx * TILE + TILE / 2, y: ty * TILE + TILE / 2, el, tier, slot, t: -delay });
 }
 
-/** Throw a projectile. Returns its flight time so the caller can time the
- *  blast that follows it. */
+/** Send a bolt; seconds until it gets there. */
 export function addBolt(
-  world: World, fromX: number, fromY: number, toX: number, toY: number,
-  el: Element, tier: Tier,
+  world: World, fromX: number, fromY: number, toX: number, toY: number, el: Element, tier: Tier,
 ): number {
   const dur = boltFlight(fromX, fromY, toX, toY);
   bolts.push({ world, fromX, fromY, toX, toY, el, tier, t: 0, dur });
   return dur;
 }
 
-/** How long one blast lives, given whatever artwork it has right now. */
 function blastLife(b: Blast): number {
-  const sheet = spellSheet(b.el, b.tier, b.slot);
-  return sheet ? fxDuration(sheet.base.length, FX_FPS) : BARE_BLAST_S;
+  const name = artName(b.el, b.tier, b.slot);
+  return name ? (pieceInfo(name)!.frames ?? 1) / FPS : BARE_BLAST_S;
 }
 
-/**
- * Age the blasts and bolts. Burning tiles are NOT aged here any more: they
- * are world state, and `tickFields` (systems/fields.ts) runs them beside this.
- */
 export function updateSpellFx(dt: number): void {
   for (let i = blasts.length - 1; i >= 0; i--) {
-    const b = blasts[i];
-    b.t += dt;
-    if (b.t >= blastLife(b)) blasts.splice(i, 1);
+    blasts[i].t += dt;
+    if (blasts[i].t >= blastLife(blasts[i])) blasts.splice(i, 1);
   }
   for (let i = bolts.length - 1; i >= 0; i--) {
-    const s = bolts[i];
-    s.t += dt;
-    if (s.t >= s.dur) bolts.splice(i, 1);
+    bolts[i].t += dt;
+    if (bolts[i].t >= bolts[i].dur) bolts.splice(i, 1);
   }
 }
 
-/**
- * A pool of light on the ground under an effect.
- *
- * Four additive rings rather than a radial gradient: the gradient looks
- * marginally better and needs a `CanvasGradient`, which is one more thing that
- * has to exist for the headless tests to draw a frame. Stacked translucent
- * circles in `lighter` fall off much the same way.
- *
- * This is the part that makes a spell read in a dark cave. The artwork can be
- * as black as tier III likes; the ground still lights up underneath it.
- */
-function pool(
-  vctx: CanvasRenderingContext2D, sx: number, sy: number, r: number, a: number, col: string,
-): void {
-  if (a <= 0.001) return;
-  vctx.globalCompositeOperation = "lighter";
-  vctx.fillStyle = col;
-  for (const f of [1, 0.85, 0.7, 0.55, 0.42, 0.3]) {
-    vctx.globalAlpha = a;
-    vctx.beginPath();
-    vctx.arc(sx, sy, r * f, 0, Math.PI * 2);
-    vctx.fill();
-  }
-  vctx.globalAlpha = 1;
-  vctx.globalCompositeOperation = "source-over";
+/** An expanding ring and a fading core: a bloom with no picture. */
+function bareBlast(ctx: CanvasRenderingContext2D, sx: number, sy: number, p: number, col: string, a = 1): void {
+  ctx.globalAlpha = Math.max(0, 1 - p) * 0.9 * a;
+  ctx.strokeStyle = col;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(sx, sy, 4 + p * TILE * 0.5, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = Math.max(0, 1 - p * 1.8) * 0.8 * a;
+  ctx.fillStyle = col;
+  ctx.beginPath();
+  ctx.arc(sx, sy, Math.max(1, 6 - p * 6), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
 }
 
-/**
- * The bloom drawn when an element has no sheet: a ring opening out of a bright
- * core and fading. Deliberately not a good explosion — it is legible, it is
- * the right colour, and it is obviously a placeholder, which is what a
- * placeholder should be.
- */
-function bareBlast(
-  vctx: CanvasRenderingContext2D, sx: number, sy: number, p: number, col: string,
-): void {
-  const r = 4 + p * (TILE * 0.5);
-  vctx.globalAlpha = Math.max(0, 1 - p) * 0.9;
-  vctx.strokeStyle = col;
-  vctx.lineWidth = 3;
-  vctx.beginPath();
-  vctx.arc(sx, sy, r, 0, Math.PI * 2);
-  vctx.stroke();
-  vctx.globalAlpha = Math.max(0, 1 - p * 1.8) * 0.8;
-  vctx.fillStyle = col;
-  vctx.beginPath();
-  vctx.arc(sx, sy, Math.max(1, 6 - p * 6), 0, Math.PI * 2);
-  vctx.fill();
-  vctx.globalAlpha = 1;
+/** A frame centred on a point, at its own size. */
+function centred(ctx: CanvasRenderingContext2D, f: HTMLCanvasElement, sx: number, sy: number): void {
+  ctx.drawImage(f, Math.round(sx - f.width / 2), Math.round(sy - f.height / 2));
 }
 
-/**
- * One tile's worth of fire, ready for the depth-sorted draw list.
- *
- * Effects USED to be painted after the whole scene, which put every flame on
- * top of everything — a Nova drew over the caster's face and a Burst hid the
- * creatures it was killing. They belong in the sort like any other sprite, so
- * this hands main the two numbers it needs (where to cull, where to sort) and
- * a closure that paints when its turn comes.
- */
+/** Something to draw among the characters, sorted by `y`. */
 export interface SpellDrawable {
-  /** Tile centre, for the viewport cull. */
   x: number;
-  /**
-   * Depth key: the tile CENTRE, not its bottom edge.
-   *
-   * That choice is what settles the two ties that matter. A tree anchors at
-   * the bottom of its tile, so a flame on the same tile sorts first and burns
-   * behind the trunk. A grid-locked player sits at his tile's centre exactly,
-   * so a flame beside him ties — and because blasts are pushed into the list
-   * before the player is, the stable sort leaves him in front.
-   */
   y: number;
-  fn: (vctx: CanvasRenderingContext2D, camX: number, camY: number) => void;
+  fn: (ctx: CanvasRenderingContext2D, camX: number, camY: number) => void;
 }
 
-/**
- * Every ground effect in `world` that is currently visible, as sortable
- * drawables — blasts past their delay, and every burning tile.
- *
- * Fields go in FIRST so that a blast landing on a tile that is already alight
- * paints over the steady flame rather than under it. Both share the depth key,
- * so only insertion order separates them and the stable sort keeps it.
- */
 export function spellBlastDrawables(world: World): SpellDrawable[] {
   const out: SpellDrawable[] = [];
   for (const f of allFields()) {
-    if (f.world !== world) continue;
-    // Sorted on the tile's TOP edge, not its centre. A field is ground: a
-    // creature standing in one has to draw over it, and at the centre the two
-    // tie and the flame wins, which buried the player under his own square.
-    // Half a tile of bias is enough to lose every tie and changes nothing
-    // about how a field orders against the tiles around it.
-    out.push({ x: f.x, y: f.y - TILE / 2, fn: (v, cx, cy) => drawField(v, f, cx, cy) });
+    // Whoever stands in it stands in front of it.
+    if (f.world === world) out.push({ x: f.x, y: f.y - TILE / 2, fn: (c, cx, cy) => drawField(c, f, cx, cy) });
   }
   for (const b of blasts) {
-    if (b.world !== world || b.t < 0) continue;
-    out.push({ x: b.x, y: b.y, fn: (v, cx, cy) => drawBlast(v, b, cx, cy) });
+    if (b.world === world && b.t >= 0) out.push({ x: b.x, y: b.y, fn: (c, cx, cy) => drawBlast(c, b, cx, cy) });
   }
   return out;
 }
 
-/**
- * One burning tile. Same anchoring rules as a blast — the difference is only
- * that the frame index wraps instead of ending, and that the whole thing dims
- * over the last stretch of its life.
- */
-function drawField(
-  vctx: CanvasRenderingContext2D, f: Field, camX: number, camY: number,
-): void {
-  const sx = Math.round(f.x - camX);
-  const sy = Math.round(f.y - camY);
-  const col = ELEMENT_COLOR[f.el];
+function drawField(ctx: CanvasRenderingContext2D, f: Field, camX: number, camY: number): void {
   const left = f.life - f.t;
-  const fade = left < f.life * FIELD_FADE ? Math.max(0, left / (f.life * FIELD_FADE)) : 1;
-  const sheet = spellSheet(f.el, f.tier, "field");
-  if (!sheet) {
-    vctx.globalAlpha = fade;
-    bareBlast(vctx, sx, sy, (f.t % BARE_BLAST_S) / BARE_BLAST_S, col);
-    vctx.globalAlpha = 1;
+  const fade = Math.min(1, Math.max(0, left / (f.life * FIELD_FADE)));
+  flame(ctx, f.el, f.tier, f.x - camX, f.y - camY, f.t, fade);
+}
+
+/** Ground that burns with an element, at time `t`. */
+export function flame(
+  ctx: CanvasRenderingContext2D, el: Element, tier: Tier, sx: number, sy: number, t: number, alpha = 1,
+): void {
+  const name = artName(el, tier, "field");
+  if (name) {
+    const n = pieceInfo(name)!.frames ?? 1;
+    ctx.globalAlpha = alpha;
+    centred(ctx, piece(name, Math.floor(t * FPS) % n)!, sx, sy);
+    ctx.globalAlpha = 1;
     return;
   }
-  const i = loopFrameIndex(f.t, sheet.base.length, FX_FPS);
-  const size = Math.round(TILE * SCALE.field);
-  pool(vctx, sx, sy, TILE * 0.75, POOL_ALPHA * fade, col);
-  const leftPx = sx - size / 2;
-  const top = sheet.grounded ? sy + TILE / 2 - size : sy - size / 2;
-  const gs = size * sheet.glowScale;
-  vctx.globalCompositeOperation = "lighter";
-  // Dimmer than a blast's. A blast's glow is on screen for a third of a
-  // second; a field's is there for eight, and at full strength five of them
-  // washed out everything standing between them.
-  vctx.globalAlpha = GLOW_ALPHA * FIELD_GLOW * fade;
-  vctx.drawImage(sheet.glow[i], leftPx + size / 2 - gs / 2, top + size / 2 - gs / 2, gs, gs);
-  vctx.globalCompositeOperation = "source-over";
-  vctx.globalAlpha = fade;
-  vctx.drawImage(sheet.base[i], leftPx, top, size, size);
-  vctx.globalAlpha = 1;
-}
-
-/**
- * A permanent decorative field on one square — the sanctum's ambient element
- * effects and nothing else so far.
- *
- * Deliberately `drawField` with the two things that make a field a SPELL taken
- * out: there is no life, so no fade, and no `Field` record, so nothing ticks
- * it or expires it. Sharing the anchoring and the glow is the point — an
- * ambient fire that sat differently on its square from a cast one would read
- * as a different object, and the whole job of these is to look like the
- * element the wedge grants.
- */
-export function drawAmbientField(
-  vctx: CanvasRenderingContext2D, el: Element, x: number, y: number,
-  camX: number, camY: number, t: number,
-): void {
-  const sheet = spellSheet(el, 0, "field");
-  if (!sheet) return;            // no art, no stand-in: the floor colour speaks
-  const sx = Math.round(x - camX);
-  const sy = Math.round(y - camY);
-  const i = loopFrameIndex(t, sheet.base.length, FX_FPS);
-  const size = Math.round(TILE * SCALE.field);
-  pool(vctx, sx, sy, TILE * 0.75, POOL_ALPHA * AMBIENT_DIM, ELEMENT_COLOR[el]);
-  const leftPx = sx - size / 2;
-  const top = sheet.grounded ? sy + TILE / 2 - size : sy - size / 2;
-  const gs = size * sheet.glowScale;
-  vctx.globalCompositeOperation = "lighter";
-  /* Dimmer again than a field's, which is already dimmer than a blast's.
-   * Ten of these burn on one wedge at once and they are never the thing the
-   * player is looking at — the circle is. */
-  vctx.globalAlpha = GLOW_ALPHA * FIELD_GLOW * AMBIENT_DIM;
-  vctx.drawImage(sheet.glow[i], leftPx + size / 2 - gs / 2, top + size / 2 - gs / 2, gs, gs);
-  vctx.globalCompositeOperation = "source-over";
-  vctx.globalAlpha = AMBIENT_DIM;
-  vctx.drawImage(sheet.base[i], leftPx, top, size, size);
-  vctx.globalAlpha = 1;
-}
-
-/** How far down the ambient decoration sits from a cast field's strength. */
-const AMBIENT_DIM = 0.7;
-
-function drawBlast(
-  vctx: CanvasRenderingContext2D, b: Blast, camX: number, camY: number,
-): void {
-  {
-    const sx = Math.round(b.x - camX);
-    const sy = Math.round(b.y - camY);
-    const col = ELEMENT_COLOR[b.el];
-    const sheet = spellSheet(b.el, b.tier, b.slot);
-    if (!sheet) {
-      bareBlast(vctx, sx, sy, b.t / BARE_BLAST_S, col);
-      return;
-    }
-    const i = fxFrameIndex(b.t, sheet.base.length, FX_FPS);
-    if (i < 0) return;
-
-    // Brightest at the start and dying with the animation, which is how the
-    // eye expects light from a fire to behave.
-    const life = 1 - i / sheet.base.length;
-    const size = Math.round(TILE * SCALE[b.slot]);
-    pool(vctx, sx, sy, TILE * 0.75, POOL_ALPHA * life, col);
-
-    // Bottom-anchored shapes stand ON the tile; the rest bloom around its
-    // centre. Either way the halo shares the artwork's centre exactly, so a
-    // wider glow canvas never shifts the picture inside it.
-    const left = sx - size / 2;
-    const top = sheet.grounded ? sy + TILE / 2 - size : sy - size / 2;
-    const gs = size * sheet.glowScale;
-    vctx.globalCompositeOperation = "lighter";
-    vctx.globalAlpha = GLOW_ALPHA;
-    vctx.drawImage(sheet.glow[i], left + size / 2 - gs / 2, top + size / 2 - gs / 2, gs, gs);
-    vctx.globalAlpha = 1;
-    vctx.globalCompositeOperation = "source-over";
-    vctx.drawImage(sheet.base[i], left, top, size, size);
+  ctx.fillStyle = ELEMENT_COLOR[el];
+  for (let i = 0; i < 5; i++) {
+    const p = (t * 1.3 + i / 5) % 1;
+    const h = 10 * (1 - p) + 3;
+    ctx.globalAlpha = alpha * 0.75 * (1 - p);
+    ctx.fillRect(Math.round(sx - 10 + i * 4.5), Math.round(sy + 11 - p * 16 - h / 2), 4, Math.round(h));
   }
+  ctx.globalAlpha = alpha * 0.18;
+  ctx.fillRect(Math.round(sx - TILE / 2 + 2), Math.round(sy - TILE / 2 + 2), TILE - 4, TILE - 4);
+  ctx.globalAlpha = 1;
 }
 
-/**
- * Projectiles, drawn OVER the sorted scene.
- *
- * Unlike a blast, a bolt is not standing on a tile — it is in the air on its
- * way somewhere, exactly like an arrow, and it is drawn with the arrows for
- * the same reason: something crossing the map has to stay visible while it
- * crosses.
- */
-export function drawSpellBolts(
-  vctx: CanvasRenderingContext2D, world: World, camX: number, camY: number,
-): void {
+function drawBlast(ctx: CanvasRenderingContext2D, b: Blast, camX: number, camY: number): void {
+  const name = artName(b.el, b.tier, b.slot);
+  if (name) centred(ctx, piece(name, Math.floor(b.t * FPS))!, b.x - camX, b.y - camY);
+  else bareBlast(ctx, b.x - camX, b.y - camY, b.t / BARE_BLAST_S, ELEMENT_COLOR[b.el]);
+}
+
+/** Bolts fly above everyone. */
+export function drawSpellBolts(ctx: CanvasRenderingContext2D, world: World, camX: number, camY: number): void {
   for (const s of bolts) {
     if (s.world !== world) continue;
     const p = Math.min(1, s.t / s.dur);
-    const cx = s.fromX + (s.toX - s.fromX) * p;
-    const cy = s.fromY + (s.toY - s.fromY) * p;
-    const sx = Math.round(cx - camX);
-    const sy = Math.round(cy - camY);
-    const sheet = spellSheet(s.el, s.tier, "bolt");
-    if (sheet) {
-      // The sheets are drawn pointing RIGHT, so the rotation is the raw angle
-      // with no correction term — one convention, stated once, and a new
-      // element cannot get it wrong by drawing its fireball facing up.
-      const ang = Math.atan2(s.toY - s.fromY, s.toX - s.fromX);
-      const i = loopFrameIndex(s.t, sheet.base.length, BOLT_FPS);
-      const size = Math.round(TILE * SCALE.bolt);
-      const gs = size * sheet.glowScale;
-      pool(vctx, sx, sy, TILE * 0.5, POOL_ALPHA, ELEMENT_COLOR[s.el]);
-      vctx.save();
-      vctx.translate(sx, sy);
-      vctx.rotate(ang);
-      vctx.globalCompositeOperation = "lighter";
-      vctx.globalAlpha = GLOW_ALPHA;
-      vctx.drawImage(sheet.glow[i], -gs / 2, -gs / 2, gs, gs);
-      vctx.globalAlpha = 1;
-      vctx.globalCompositeOperation = "source-over";
-      vctx.drawImage(sheet.base[i], -size / 2, -size / 2, size, size);
-      vctx.restore();
+    const sx = s.fromX + (s.toX - s.fromX) * p - camX;
+    const sy = s.fromY + (s.toY - s.fromY) * p - camY;
+    const name = artName(s.el, s.tier, "bolt");
+    if (name) {
+      const row = DIRS.indexOf(dirToward(s.toX - s.fromX, s.toY - s.fromY, "down"));
+      centred(ctx, piece(name, Math.floor(s.t * FPS) % (pieceInfo(name)!.frames ?? 1), row)!, sx, sy);
     } else {
-      vctx.fillStyle = ELEMENT_COLOR[s.el];
-      vctx.beginPath();
-      vctx.arc(sx, sy, 5, 0, Math.PI * 2);
-      vctx.fill();
+      ctx.fillStyle = ELEMENT_COLOR[s.el];
+      ctx.beginPath();
+      ctx.arc(Math.round(sx), Math.round(sy), 5, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 }
 
-/** Live counts. Tests and nothing else. */
 export function spellFxCounts(): { blasts: number; bolts: number; fields: number } {
   return { blasts: blasts.length, bolts: bolts.length, fields: fieldCount() };
 }
 
-/** Wipe every effect, burning tiles included — the tests, and nothing else. */
 export function clearSpellFx(): void {
   blasts.length = 0;
   bolts.length = 0;

@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Written by the build
+web/.astro
+web/src/data/generated
+__pycache__

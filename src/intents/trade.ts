@@ -1,11 +1,4 @@
-/**
- * Buying and selling over the townsfolk's counters, and the TEST shop (Etap
- * 3.1c moved this here from main.ts).
- *
- * A counter serves whoever stands at it: the shop window closes when the
- * player walks off, and a request is held to the same reach, because a
- * request is no proof of where its player stands.
- */
+/** Buying and selling over the townsfolk's counters, and the TEST shop. */
 import type { Game } from "../game.ts";
 import type { ItemKind } from "../items.ts";
 import { ITEMS, addItem, giveGold, takeGold, walletRoomFor, removeItemUnpacked, isContainer } from "../items.ts";
@@ -53,24 +46,7 @@ export function sell(g: Game, npc: Npc, kind: ItemKind): void {
   sound("coins");
 }
 
-/**
- * TEST ONLY — 100 of anything for one gold.
- *
- * Weight is deliberately not checked: the point is to put a feature in front
- * of the developer immediately, and refusing on encumbrance would defeat that.
- * Bag SLOTS still apply, because a full backpack has nowhere to put them and
- * silently eating the gold would be worse than saying so.
- */
-/**
- * TEST ONLY — a gold buys one slot's worth of anything.
- *
- * "One slot's worth" rather than a flat 100, because the two halves of the
- * catalog want different numbers. Wood, arrows and coal are things you hold a
- * hundred of, and handing over one is useless for testing. A sword is a thing
- * you hold ONE of: a hundred of them buries the backpack, the chest and the
- * carry limit under a single click, which is exactly what happened before
- * this read the stack size.
- */
+/** Test only — a gold buys one slot's worth of anything. */
 export function testGrant(g: Game, kind: ItemKind): void {
   const P = g.player;
   if (P.gold < 1) { tell(g, "no gold", "#d96a5a"); return; }

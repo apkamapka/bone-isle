@@ -1,18 +1,25 @@
 /**
  * Switches and public keys that change the whole site at once.
  *
- * WORLD_OPEN stays false until etap 1.12. While it is false the home page says
+ * WORLD_OPEN stays false until opening day. While it is false the home page says
  * "Not open yet", and so does the top bar to anyone not logged in; a logged-in
- * player gets Play there (etap 1.9: /play/ itself asks for a login and lists
- * the account's characters). Flip it to true on opening day and Play lights up
- * for everyone, on every page.
+ * player gets Play there (/play/ itself asks for a login and lists the account's
+ * characters). Flip it to true and Play lights up for everyone, on every page.
  */
 export const WORLD_OPEN = false;
 
 /*
+ * The library is written from the game's own tables, and until the first packs
+ * are in, those hold test things only. While this is false every shelf says
+ * "Opens soon" and none of their pages is built. Flip it to true with the first
+ * real creatures and items.
+ */
+export const LIBRARY_OPEN = false;
+
+/*
  * Supabase: the project's address and its PUBLISHABLE key. Both are public by
- * design; what they can reach is decided by the database's own rules (etap
- * 1.3). The secret key never goes into this repo.
+ * design; what they can reach is decided by the database's own rules. The
+ * secret key never goes into this repo.
  */
 export const SUPABASE_URL = "https://yjtojtvakkcokomrzcyh.supabase.co";
 export const SUPABASE_KEY = "sb_publishable_MJn1iEgInCW3zhRHxCip7w_4AhEygnn";

@@ -1,34 +1,7 @@
-/**
- * The docked sidebar, laid out the way Tibia's is.
- *
- * Two things were wrong with the first attempt, and the second is the
- * interesting one.
- *
- * ORDER. Tibia's main right sidebar carries a fixed block in a fixed order —
- * minimap, status bar, inventory (minimisable), combat controls — and open
- * containers stack BELOW it; no widget may sit above that block. The first
- * version had it upside down: containers on top, vitals pinned to the floor.
- *
- * SCALE. Tibia's sidebar does not scale with the display. It is a couple of
- * hundred real pixels wide on a laptop and on a 4K monitor alike, and the game
- * window takes whatever is left. The first version inherited the HUD's design
- * unit, which on a desktop is enormous — the HUD is authored against a 480x320
- * phone — so the column came out three times too fat and a single backpack
- * filled it. Shrinking the windows to compensate was treating the symptom.
- *
- * So the column has its OWN unit, fixed in CSS pixels, and windows inside it
- * are drawn at full size against that unit. Everything below is in design
- * units; `dockScale` converts.
- */
+/** The docked sidebar, laid out the way Tibia's is. */
 import { panelCollapsed, togglePanelCollapsed } from "../systems/panelPrefs.ts";
 
-/**
- * CSS pixels per design unit inside the column.
- *
- * This one number sets the column's real-world size. At 1.25 a slot is 40 CSS
- * px and the whole column is 220 — about 11% of a 1920 display, which is the
- * proportion Tibia's own sidebar occupies.
- */
+/** CSS pixels per design unit inside the column. */
 export const DOCK_UNIT_CSS = 1.25;
 
 /** A container window's natural width: 4 columns of 32, 3 gaps of 4, 24 margin. */
@@ -55,35 +28,17 @@ export const GOLD_ROW_H = 14;
  *  its own copy of the number and the two drifted the first time the vitals
  *  panel grew a row. */
 export const STATUS_H = GOLD_ROW_H + GAP + Math.round(VITALS_H * VITALS_FIT);
-/**
- * Panel-button row and weapon swap.
- *
- * The action slots were a third row here and have moved to a bar across the
- * foot of the map: six of them across a hundred-unit column came out sixteen
- * units each, which no font makes "Recall 3·12" fit into. Losing the row also
- * buys the column another container.
- */
-/* Square, and derived rather than picked: five buttons across the column's
+/* The row of panel buttons: square, and derived rather than picked: five buttons across the column's
  * hundred units leaves about seventeen each, and a 17x34 button is a stretched
  * slot with a small picture floating in the middle of it. */
 export const BTN_ROW_H = Math.floor((DOCK_INNER - 4 * GAP) / 5);
 export const SWAP_H = 20;
-/**
- * Three rows now, not two: panel buttons, then swap + chase, then mark + chat
- * + edit.
- *
- * The phone deck grew those three controls and the column did not, so a
- * desktop player could not mark a target, could not open chat with the mouse
- * and could not bind an action slot at all. A sidebar that does less than the
- * phone version of the same screen is a sidebar with a bug in it.
- */
+/** Three rows: panel buttons, then swap and chase, then mark, chat and edit. */
 export const CONTROLS_H = BTN_ROW_H + GAP + SWAP_H + GAP + SWAP_H;
 
-/**
- * Narrower than this (CSS px) and the column costs more map than it saves, so
- * there is no sidebar at all and every window floats as it did before. Phones
- * therefore keep today's behaviour untouched.
- */
+/** Narrower than this (CSS px) and the column costs more map than it saves, so there is no sidebar
+ *  at all and every window floats as it did before. Phones therefore keep today's behaviour
+ *  untouched. */
 export const DOCK_MIN_SCREEN = 900;
 
 /** Is the sidebar showing at this window size? */
@@ -91,12 +46,7 @@ export function dockEnabled(cssW: number): boolean {
   return cssW >= DOCK_MIN_SCREEN;
 }
 
-/**
- * Device px per design unit inside the column.
- *
- * Capped by the HUD's own scale so that on a small window the column can never
- * be drawn LARGER than the interface around it.
- */
+/** Device px per design unit inside the column. */
 export function dockScale(hudScale: number, dpr: number): number {
   return Math.min(hudScale, DOCK_UNIT_CSS * Math.max(1, dpr));
 }
@@ -160,13 +110,7 @@ export const NO_DOCK: DockLayout = {
   stackTop: 0, stackBottom: 0,
 };
 
-/**
- * Measure the column. `s` is the DOCK's unit (see `dockScale`), not the HUD's.
- *
- * Collapsing a fixed block is how room is recovered — Tibia lets you minimise
- * the inventory for exactly this reason. It is a better trade than shrinking
- * everything permanently: you pay for the space only when you want it.
- */
+/** Measure the column. `s` is the DOCK's unit (see `dockScale`), not the HUD's. */
 export function dockLayout(screenW: number, screenH: number, s: number, enabled: boolean): DockLayout {
   if (!enabled) return { ...NO_DOCK, x: screenW, innerX: screenW };
 
@@ -191,16 +135,7 @@ export function dockLayout(screenW: number, screenH: number, s: number, enabled:
   return { w, x, innerX, innerW, s, blocks, stackTop: y, stackBottom: screenH - pad };
 }
 
-/**
- * How far the container stack is scrolled, in device px.
- *
- * Module state rather than a field on anything, because it is a VIEW position
- * and not a fact about the game: it belongs to this browser tab and this
- * window size, survives nothing, and means nothing to a second character. It
- * is also the one piece of dock state that must not be persisted — restoring a
- * scroll offset against a stack that has since changed height puts the player
- * looking at nothing.
- */
+/** How far the container stack is scrolled, in device px. */
 let scroll = 0;
 /** Total height the stack wanted last frame, measured while drawing it. */
 let stackWanted = 0;
@@ -223,16 +158,7 @@ export function scrollDock(d: DockLayout, dy: number): void {
   setDockScroll(d, scroll + dy);
 }
 
-/**
- * Record how tall the stack came out, and re-clamp.
- *
- * Measured during the draw rather than predicted before it, because a docked
- * window's height depends on its contents — a backpack with a nested bag open
- * is taller than the same backpack closed — and there is no honest way to know
- * that without laying it out. One frame of lag on the clamp is invisible; the
- * alternative is a second layout pass every frame for a number that changes
- * when the player opens something.
- */
+/** Record how tall the stack came out, and re-clamp. */
 export function reportDockStack(d: DockLayout, wanted: number): void {
   stackWanted = wanted;
   if (scroll > dockOverflow(d)) scroll = dockOverflow(d);

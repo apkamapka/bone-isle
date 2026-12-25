@@ -1,25 +1,5 @@
-/**
- * The chat input field.
- *
- * A real DOM `<input>` laid over the canvas, not something drawn on it — and
- * that is the whole design, not an implementation shortcut.
- *
- * A canvas cannot receive typing. The usual dodge is an off-screen input that
- * the canvas mirrors, which works on a desktop and falls apart on a phone: the
- * soft keyboard takes about two fifths of the screen, the browser scrolls the
- * page to keep the focused element visible, and a field drawn at a fixed
- * canvas coordinate ends up underneath the keyboard, on top of it, or halfway
- * off the screen depending on the device. There is no canvas coordinate that
- * is reliably "just above the keyboard", because the canvas does not know the
- * keyboard is there.
- *
- * `visualViewport` does. It reports the part of the page actually visible with
- * the keyboard up, so anchoring the field to `visualViewport.height` puts it
- * exactly where a chat field belongs on every device, and it moves with the
- * keyboard rather than fighting it. Everything else here — styling it to match
- * the game's chrome, echoing the channel it will send to — is decoration on
- * top of that one fact.
- */
+/** The chat input field: A real DOM `<input>` laid over the canvas, not something drawn on it — and
+ *  that is the whole design, not an implementation shortcut. */
 
 export interface ChatInputHooks {
   /** The player pressed Enter with something typed. */
@@ -57,12 +37,7 @@ export function chatInput(): ChatInputHandle {
   return handle;
 }
 
-/**
- * Build the field and attach it to the document.
- *
- * Called once at start-up. Does nothing (and stays the null handle) when there
- * is no DOM, which is how the smoke suite loads this module without a browser.
- */
+/** Build the field and attach it to the document. */
 export function initChatInput(hooks: ChatInputHooks): void {
   if (typeof document === "undefined" || !document.body || !document.createElement) return;
 
@@ -78,10 +53,7 @@ export function initChatInput(hooks: ChatInputHooks): void {
     "align-items:center", "gap:8px", "z-index:50",
   ].join(";");
 
-  /* A plain label, not a button. With one channel there is nothing to switch
-   * to, and a chip that looks pressable and does nothing is worse than no chip
-   * at all — so it loses its pointer cursor and its click handler and just
-   * says what the field is for. */
+  /* A plain label, not a button. */
   label.style.cssText = [
     "font:bold 12px 'Courier New',monospace", "color:#caa15a",
     "flex:0 0 auto", "user-select:none",
@@ -116,24 +88,10 @@ export function initChatInput(hooks: ChatInputHooks): void {
    * When the field was opened, in ms. See the blur handler below.
    */
   let openedAt = -Infinity;
-  /**
-   * How long after opening a blur is treated as the browser's doing rather
-   * than the player's.
-   *
-   * A quarter of a second. Long enough to cover the frame or two between our
-   * `focus()` and the default action that undoes it; far too short to swallow
-   * a real tap somewhere else, which cannot physically arrive that fast after
-   * the tap that opened the field.
-   */
+  /** How long after opening a blur is treated as the browser's doing rather than the player's. */
   const OPEN_GRACE_MS = 250;
 
-  /**
-   * Sit the field on the bottom edge of the VISUAL viewport.
-   *
-   * With the keyboard up, `visualViewport.height` shrinks and `offsetTop`
-   * reports how far the browser scrolled the page — both are needed, or the
-   * field lands correctly on Android and a keyboard's height too low on iOS.
-   */
+  /** Sit the field on the bottom edge of the VISUAL viewport. */
   const place = (): void => {
     if (!open) return;
     const vv = (window as unknown as { visualViewport?: VisualViewport }).visualViewport;
@@ -164,30 +122,9 @@ export function initChatInput(hooks: ChatInputHooks): void {
   });
   field.addEventListener("keyup", (e: KeyboardEvent) => e.stopPropagation());
   field.addEventListener("keypress", (e: KeyboardEvent) => e.stopPropagation());
-  /**
-   * Losing focus closes it. On a phone that is the "hide keyboard" gesture,
-   * and a field left behind after its keyboard is gone is a field that has
-   * eaten the bottom of the screen for nothing.
-   *
-   * EXCEPT FOR THE CLICK THAT OPENED IT — which is why the CHAT button did
-   * nothing at all on a desktop.
-   *
-   * The game resolves a mouse click on `mousedown`. That handler runs, finds
-   * the button, and calls `focus()` on this field. Then the handler returns
-   * and the browser performs mousedown's DEFAULT action, which is to move
-   * focus to what was clicked — the canvas. So the field was focused and
-   * immediately blurred, the blur called `cancel()`, and the field closed in
-   * the same frame it opened. Nothing was visibly wrong; nothing happened.
-   *
-   * A phone never hit it: touch.ts calls `preventDefault` on `touchstart`, so
-   * no synthetic mouse event is ever generated and nothing steals the focus.
-   * That is the entire difference between the two platforms.
-   *
-   * The fix is here rather than a `preventDefault` on the canvas because the
-   * canvas swallowing focus changes is exactly what makes the "tap the world
-   * to dismiss the keyboard" gesture work. So the blur is kept and the one
-   * blur that is not the player's doing is put back.
-   */
+  /** Losing focus closes it. On a phone that is the "hide keyboard" gesture, and a field left
+   *  behind after its keyboard is gone is a field that has eaten the bottom of the screen for
+   *  nothing. */
   field.addEventListener("blur", () => {
     if (!open) return;
     if (now() - openedAt < OPEN_GRACE_MS) {

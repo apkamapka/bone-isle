@@ -1,26 +1,6 @@
-/**
- * Every sound in the game, made from arithmetic (Etap 73).
- *
- * There are no audio files. Each effect is a short recipe — a tone that
- * slides, a burst of filtered noise, a plucked string, a struck bell — turned
- * into samples the first time it is played. Nothing to download, no licence
- * to follow, and a phone on a thin connection never pays megabytes for a
- * sword hit.
- *
- * Pure functions and plain Float32Arrays: nothing here touches Web Audio, so
- * the smoke suite renders every sound headless and checks that it is finite,
- * audible, and ends in silence rather than a click. `audio.ts` plays them.
- *
- * The ambient loops are longer recipes built from the same parts. Each is
- * rendered a second longer than it plays and the spare second is folded back
- * over its head with an equal-power crossfade, so the join is just another
- * moment in the loop.
- */
+/** Every sound in the game, made from arithmetic: there are no sound files. Their names are in
+ *  systems/fxEvents.ts. */
 
-/* The NAMES of the sounds are in systems/fxEvents.ts since Etap 3.1a — the
- * logic asks for a sound by name and must not have to load this file to do
- * it. The record below still has to cover every one of them, and the type
- * checker holds it to that. */
 import type { SfxId } from "../systems/fxEvents.ts";
 export type { SfxId };
 
@@ -34,8 +14,6 @@ const LEN: Readonly<Record<SfxId, number>> = {
   build: 0.55, forge: 0.7, chime: 0.8, mobheal: 0.5,
 };
 
-export const SFX_IDS = Object.keys(LEN) as SfxId[];
-export const AMBIENT_IDS: readonly AmbientId[] = ["sea", "cave", "town"];
 export const AMBIENT_LOOP_S: Readonly<Record<AmbientId, number>> = { sea: 12, cave: 14, town: 16 };
 
 function rng(seed: number): () => number {
@@ -361,7 +339,7 @@ function caveBed(o: Float32Array, sr: number, L: number): void {
   }
 }
 
-/** Bonetown: gulls' cousins in the eaves, a breeze, the harbour far off. */
+/** The town: gulls' cousins in the eaves, a breeze, the harbour far off. */
 function townBed(o: Float32Array, sr: number, L: number): void {
   const r = rng(67);
   const as = 1 - Math.exp((-2 * Math.PI * 300) / sr);

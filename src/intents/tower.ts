@@ -1,60 +1,35 @@
 /**
- * The Alchemy Tower: attunement, research, and the crystal shelves (Etap 3.1c
- * moved this here from main.ts).
- *
- * All of it is asked at the Tower, so all of it is refused to a player who is
- * not standing at one — the window closes behind anyone who walks off, and a
- * request is held to the same rule. Stones, materials and gold come out of
- * the backpack and every Storage Chest on Home Isle.
+ * The Alchemy Tower: the first recipe and the crystal shelves. All of it is
+ * refused to a player who is not standing at the tower. Materials and gold come
+ * out of the backpack and every chest at home. Elements are not bought here:
+ * an altar out in the world awakens them (tick/places.ts).
  */
-import { homeChests, type Game } from "../game.ts";
+import { homeChests, homeWorld, type Game } from "../game.ts";
 import { ITEMS, addItem, removeItem, walletAcross, takeGoldAcross } from "../items.ts";
 import { canAfford, payCost, bestTier } from "../systems/building.ts";
 import {
   researchById, isResearched, markResearched, towerTierOk, towerTierFor, levelOk,
-  ATTUNEMENT, isAttuned, markAttuned, attunementOk, offerById,
+  isAttuned, attunementOk, offerById,
 } from "../systems/tower.ts";
-import { ELEMENT_LABEL, type Element } from "../systems/elements.ts";
 import { canCarry } from "../entities/player.ts";
 import { tone } from "../systems/fxEvents.ts";
 import { tell, nearStructure } from "./actor.ts";
 
-/** Best Alchemy Tower standing on Home Isle. */
+/** The best tower the player has. */
 export function towerTier(g: Game): number {
-  return bestTier(g.worlds.home, "tower");
+  return bestTier(homeWorld(g), "tower");
 }
 
 /**
- * Spend one attunement stone to open an element's lane.
- *
- * Deliberately separate from `research`: attunement is not a project, has no
- * tower-tier gate, and must stay reachable at every tier so a lane can never
- * strand itself off the bottom of the panel.
- */
-export function attune(g: Game, el: Element): void {
-  const P = g.player;
-  if (!nearStructure(g, "tower")) { tell(g, "too far away", "#d96a5a"); return; }
-  if (isAttuned(el)) return;
-  const key = ATTUNEMENT[el];
-  if (!canAfford(P.bag, { [key]: 1 }, homeChests(g))) {
-    tell(g, `needs a ${ITEMS[key].name}`, "#d96a5a");
-    return;
-  }
-  payCost(P.bag, { [key]: 1 }, homeChests(g));
-  markAttuned(el);
-  tell(g, `attuned to ${ELEMENT_LABEL[el]}`, "#c9a6ff");
-  tone(600, 0.22, "square", 0.06, 140);
-}
-
-/**
- * Buy a batch off the elemental shelf. No research step: the stone opened the
- * element, the tower sets the price, and gold does the rest.
+ * Buy a batch off the elemental shelf. No recipe to learn: the altar opened the
+ * element, the tower sets the tier, and gold does the rest.
  */
 export function buyOffer(g: Game, id: string): void {
   const P = g.player;
   if (!nearStructure(g, "tower")) { tell(g, "too far away", "#d96a5a"); return; }
   const o = offerById(id);
   if (!o || !isAttuned(o.element)) return;
+  if (o.tier >= towerTier(g)) { tell(g, `needs an Alchemy Tower ${"I".repeat(o.tier + 1)}`, "#d96a5a"); return; }
   if (!canAfford(P.bag, o.cost, homeChests(g))) { tell(g, "need materials"); return; }
   if (walletAcross([P.bag, ...homeChests(g)]) < o.gold) { tell(g, "need gold", "#d96a5a"); return; }
   if (!canCarry(P, o.crystal, o.buyN)) { tell(g, "too heavy"); return; }
@@ -73,7 +48,7 @@ export function research(g: Game, id: string): void {
   const r = researchById(id);
   if (!r || isResearched(r.id)) return;
   if (!towerTierOk(r, towerTier(g))) { tell(g, `needs an Alchemy Tower ${"I".repeat(towerTierFor(r))}`, "#d96a5a"); return; }
-  if (!attunementOk(r)) { tell(g, "attune this element first", "#d96a5a"); return; }
+  if (!attunementOk(r)) { tell(g, "awaken this element first", "#d96a5a"); return; }
   if (!canAfford(P.bag, r.researchCost, homeChests(g))) { tell(g, "need materials"); return; }
   if (walletAcross([P.bag, ...homeChests(g)]) < (r.researchGold ?? 0)) { tell(g, "need gold", "#d96a5a"); return; }
   payCost(P.bag, r.researchCost, homeChests(g));
@@ -89,10 +64,6 @@ export function buyCrystal(g: Game, id: string): void {
   if (!nearStructure(g, "tower")) { tell(g, "too far away", "#d96a5a"); return; }
   const r = researchById(id);
   if (!r || !isResearched(r.id)) return;
-  // The level gate is checked here as well as drawn in the panel. The panel
-  // already refuses to make the row clickable, but a hotbar or a future
-  // shortcut could reach this function without going through it, and a gate
-  // that only exists in the renderer is not a gate.
   if (!levelOk(r, P.level)) { tell(g, `needs level ${r.minLevel}`, "#c98a5a"); return; }
   if (!canAfford(P.bag, r.buyCost, homeChests(g))) { tell(g, "need materials"); return; }
   if (walletAcross([P.bag, ...homeChests(g)]) < (r.buyGold ?? 0)) { tell(g, "need gold", "#d96a5a"); return; }

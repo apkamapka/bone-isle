@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "test": "tsx tests/run.ts",
     "preview": "vite preview",
     "build:site": "tsc && tsx tools/export-data.ts && npm run build --prefix web && vite build --base=/play/ --outDir web/dist/play --emptyOutDir"
   },

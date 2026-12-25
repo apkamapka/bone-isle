@@ -1,56 +1,20 @@
 /**
- * Spells cast BY monsters.
+ * Spells cast BY creatures: the big attacks, aimed at ground rather than at a
+ * body. A cast commits to its footprint, roots the caster for the wind-up and
+ * only then lands, so a creature that stops dead is the warning.
  *
- * Until now a creature's ranged attack was one thing: a coloured line drawn
- * from it to you, resolving the moment it was fired. That is honest for an
- * arrow and a lie for everything else — the dragon's "fire breath" was an
- * orange stroke, and there was no shape a player could step out of. The whole
- * elemental FX pipeline existed and only the player could reach it.
+ *   bolt   one tile, under the target
+ *   cone   a breath: rows fanning out, each a beat after the one before
+ *   line   one tile wide, further than a cone, and stopped by the first wall
+ *   field  a plus of tiles that keeps burning whoever stands in it
+ *   nova   the eight tiles touching the caster, the answer to being hugged
  *
- * This module is the other half. A monster keeps its ordinary ranged jab (see
- * `RangedDef`, which now just draws itself as a spell bolt when it wants to)
- * and gains a list of BIG attacks: cooldown-gated, aimed at ground rather than
- * at a body, and — the part that matters — TELEGRAPHED.
- *
- * ## The windup, and why nothing is painted on the floor
- *
- * Every cast commits to its footprint, then waits `windupS` before anything
- * lands. The caster is ROOTED for that time, and that root is the whole tell:
- * a creature that stops dead is what a Tibia player reads, and it costs the
- * fight nothing to leave it as the only cue.
- *
- * An earlier pass also painted the committed tiles on the ground. It worked
- * exactly as designed and that was the problem — the shape appeared, you
- * walked off it, nothing happened, and a monster meant to be frightening
- * became a puzzle with the answer printed underneath. The windups are short
- * now (a beat, not a dodge window) and the floor stays clean.
- *
- * `telegraphTiles()` survives anyway. It costs nothing, the tests use it to
- * prove a committed footprint never re-aims, and re-enabling the overlay is
- * one loop in the renderer if a later creature wants a readable wind-up that
- * this one deliberately does not get.
- *
- * ## What the shapes are
- *
- *   bolt   one tile, under the target. The jab, promoted to real artwork.
- *   cone   a breath: rows fanning out from the caster toward the target,
- *          each row lighting a beat after the one in front of it.
- *   line   a bolt: one tile wide, reaching further than a cone and arriving
- *          faster, and — unlike every other shape — STOPPED by anything it
- *          cannot pass. A cone skips a blocked tile and carries on behind it,
- *          which is right for a spreading gas and wrong for a discharge. Walls
- *          are cover against lightning and are not cover against fire, and
- *          that difference is most of what separates the two casters.
- *   field  a plus of tiles that KEEPS BURNING after the cast, hurting anyone
- *          who stands in it. The only shape that outlives its own animation.
- *   nova   the eight tiles touching the caster. The answer to being hugged.
- *
- * Footprints are filtered with `groundBlocked()`, never `walkable()` — walls
- * and water stop a blast, trees and rocks do not. Filtering on `walkable()`
- * punches tree-shaped holes in a wall of fire, which reads as a bug.
+ * Footprints are filtered with `groundBlocked()`, never `walkable()`: walls and
+ * water stop a blast, trees and rocks do not.
  */
 import { TILE } from "../config.ts";
-import { blast, bolt } from "./fxEvents.ts";
+import { hitDelay } from "./anims.ts";
+import { act, blast, bolt } from "./fxEvents.ts";
 import { addField, burningTiles } from "./fields.ts";
 import { ELEMENT_COLOR, type Element, type Tier } from "../systems/elements.ts";
 import { groundBlocked } from "../world/collision.ts";
@@ -76,12 +40,11 @@ export interface MonsterSpell {
   /** Cast range in px. 0 for the shapes anchored on the caster. */
   range: number;
   cooldownS: number;
-  /**
-   * Seconds between committing to the shape and it landing. Never zero — the
-   * caster is rooted for this long, and a cast with no root has no tell at
-   * all, just damage appearing out of a creature that never paused.
-   */
-  windupS: number;
+  /** A boss's own attack: plays the extra animation from its pack. */
+  super?: true;
+  /** Seconds from the first frame to the spell landing. Without one it is the
+   *  release frame of the animation (systems/anims.ts). */
+  windupS?: number;
   /** cone/line: how many tiles deep. Ignored by the other shapes. */
   depth?: number;
   /** field: how long each tile burns, seconds. */
@@ -91,48 +54,31 @@ export interface MonsterSpell {
 }
 
 /** A cast that has been committed to but has not landed yet. */
+const actOf = (s: MonsterSpell): "super" | "cast" => (s.super ? "super" : "cast");
+
+/** How long the caster stands rooted before this one lands. */
+export function windupOf(s: MonsterSpell): number {
+  return s.windupS ?? hitDelay(actOf(s));
+}
+
 interface Pending {
   world: World;
   caster: Monster;
   spell: MonsterSpell;
-  /**
-   * The footprint, resolved AT CAST TIME and never re-aimed.
-   *
-   * This is the whole contract of the telegraph: what glows is what lands.
-   * Re-deriving the shape when it goes off would let it follow a player who
-   * stepped out of it, which makes the warning a decoration.
-   */
+  /** The footprint, resolved AT CAST TIME and never re-aimed. */
   tiles: readonly { tx: number; ty: number; delay: number }[];
   t: number;
 }
 
 const pending: Pending[] = [];
 
-/**
- * Seconds since the module woke up.
- *
- * The world has no clock of its own and the burning-ground tick needs one that
- * survives a tile being re-lit. Accumulating `dt` here is the smallest thing
- * that works and cannot drift out of step with the effects it gates, because
- * it is ticked by the same call that ticks them.
- */
+/** Seconds since the module woke up. */
 let clock = 0;
 
 /**
- * When each burning tile may next charge the player, keyed `world|tx|ty`.
- *
- * A field's damage cannot live on the field record itself: the FX module owns
- * those and refreshes them when a tile is re-lit, which would silently reset
- * the clock and let a caster tick you every frame by re-casting. Keeping the
- * clock here means re-lighting a tile extends how long it burns and changes
- * nothing about how often it bites.
- *
- * The world IS in the key, and until now only the comment said so — the code
- * keyed on `tx|ty` alone, so tile (10,10) burning on two islands shared one
- * clock. It was harmless only because `clearMonsterSpells()` empties this on
- * every crossing, which means the invariant was being held from another
- * module. Putting the world back in the key makes it hold on its own, which
- * is what a key is for.
+ * When each burning tile may next charge the player, keyed `world|tx|ty`. Kept
+ * here and not on the field, so lighting a tile again makes it burn longer but
+ * never bite more often.
  */
 const fieldClock = new Map<string, number>();
 
@@ -141,11 +87,8 @@ export function isCasting(m: Monster): boolean {
   return pending.some((p) => p.caster === m);
 }
 
-/**
- * The eight tiles touching the caster. Same footprint as the player's Nova,
- * and for the same reason: no target to pick, nothing to line up, you are
- * either standing in it or you are not.
- */
+/** The eight tiles touching the caster. Same footprint as the player's Nova, and for the same
+ *  reason: no target to pick, nothing to line up, you are either standing in it or you are not. */
 const RING: readonly (readonly [number, number])[] = [
   [-1, -1], [0, -1], [1, -1],
   [-1, 0], [1, 0],
@@ -157,12 +100,7 @@ const PLUS: readonly (readonly [number, number])[] = [
   [0, 0], [0, -1], [0, 1], [-1, 0], [1, 0],
 ];
 
-/**
- * The step direction from one tile toward another, snapped to the eight
- * compass points. A breath has to come out of the creature's mouth along one
- * of the directions its artwork can face, not along the exact bearing to the
- * player's feet.
- */
+/** The step direction from one tile toward another, snapped to the eight compass points. */
 function step8(fx: number, fy: number, tx: number, ty: number): readonly [number, number] {
   const dx = tx - fx;
   const dy = ty - fy;
@@ -178,12 +116,7 @@ function step8(fx: number, fy: number, tx: number, ty: number): readonly [number
   return [s(dx), s(dy)];
 }
 
-/**
- * The tiles a spell covers and the beat each one lands on.
- *
- * Delays are what make a cone read as something travelling outward rather
- * than seven explosions at once; every other shape lands flat.
- */
+/** The tiles a spell covers and the beat each one lands on. */
 export function spellFootprint(
   w: World, spell: MonsterSpell,
   fromTx: number, fromTy: number, toTx: number, toTy: number,
@@ -241,28 +174,20 @@ export function spellFootprint(
   return out;
 }
 
-/**
- * Commit `m` to casting `spell` at a tile. Returns false when the footprint
- * came out empty — a breath aimed into a wall should not lock the creature in
- * place for two thirds of a second and put its spell on cooldown.
- */
+/** Commit `m` to casting `spell` at a tile. Returns false when the footprint came out empty — a
+ *  breath aimed into a wall should not lock the creature in place for two thirds of a second and
+ *  put its spell on cooldown. */
 export function beginCast(
   w: World, m: Monster, spell: MonsterSpell, toTx: number, toTy: number,
 ): boolean {
   const foot = spellFootprint(w, spell, m.tx, m.ty, toTx, toTy);
   if (!foot.length) return false;
   pending.push({ world: w, caster: m, spell, tiles: foot, t: 0 });
+  act(w, m.id, actOf(spell));
   return true;
 }
 
-/**
- * Advance every pending cast and every burning tile.
- *
- * `hurt` is handed the damage rather than the roll so the caller stays a
- * one-liner. `name` is null for damage that needs no announcement — see the
- * burning-ground tick, which fires once a second and would otherwise paper
- * the screen with its own label.
- */
+/** Advance every pending cast and every burning tile. */
 export function updateMonsterSpells(
   w: World, dt: number,
   target: { tx: number; ty: number; dead: boolean },
@@ -279,7 +204,7 @@ export function updateMonsterSpells(
       continue;
     }
     p.t += dt;
-    if (p.t < p.spell.windupS) continue;
+    if (p.t < windupOf(p.spell)) continue;
     pending.splice(i, 1);
     land(w, p, target, hurt);
   }
@@ -304,14 +229,7 @@ export function updateMonsterSpells(
   }
 }
 
-/**
- * What standing in fire costs, and how often.
- *
- * Deliberately NOT read off the spell that made the field. A tile is on fire;
- * it does not remember who lit it, and a player who walks into a two-minute-old
- * flame should not be punished harder because a stronger creature set it. When
- * a second element wants fields of its own this is where the table goes.
- */
+/** What standing in fire costs, and how often. */
 export const FIELD_TICK_S = 1.0;
 export const FIELD_TICK_DMG: readonly [number, number] = [14, 30];
 
@@ -341,30 +259,19 @@ function land(
     );
   }
   if (target.dead) return;
-  // A field has no impact damage of its own: the fire IS the attack. Standing
-  // where it lands still costs you, because the burning-ground tick runs later
-  // in this same update and finds you on a lit tile — which is the right
-  // answer. What it means is that dodging the telegraph cleanly costs nothing
-  // at all, rather than nothing-plus-one-free-hit.
+  // A field has no impact damage of its own: the fire IS the attack.
   if (spell.shape === "field") return;
   if (p.tiles.some((t) => t.tx === target.tx && t.ty === target.ty)) {
     hurt(Math.round(rndi(spell.dmg[0], spell.dmg[1]) * mobDamageMult(caster)), spell.element, spell.name);
   }
 }
 
-/**
- * The tiles every committed cast is currently aimed at.
- *
- * NOT drawn by the game — see the note at the top of this file. It stays
- * exported because it is the only window onto the "a footprint is fixed the
- * moment it is cast" rule, which the tests check and which is easy to break
- * by accident. `heat` runs 0 to 1 across the windup.
- */
+/** The tiles every committed cast is currently aimed at. */
 export function telegraphTiles(w: World): { tx: number; ty: number; heat: number; color: string }[] {
   const out: { tx: number; ty: number; heat: number; color: string }[] = [];
   for (const p of pending) {
     if (p.world !== w) continue;
-    const heat = Math.min(1, p.t / Math.max(0.01, p.spell.windupS));
+    const heat = Math.min(1, p.t / Math.max(0.01, windupOf(p.spell)));
     const color = ELEMENT_COLOR[p.spell.element];
     for (const { tx, ty } of p.tiles) out.push({ tx, ty, heat, color });
   }

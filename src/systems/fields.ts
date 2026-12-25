@@ -1,26 +1,10 @@
-/**
- * Burning ground: tiles a creature's spell has set alight (Etap 3.1a).
- *
- * This used to live in gfx/spellFx.ts beside the blasts and bolts, and it was
- * the odd one out there. A blast is a picture — it plays and it is gone. A
- * field outlives its animation and HURTS whoever stands on it: monsterSpells
- * reads `burningTiles` to decide who burns. That makes it world state, and
- * world state has to exist where there is no screen, so it moved here. The
- * client draws it from this list (`allFields`), exactly as it did before.
- *
- * Re-lighting a tile that is already burning REFRESHES it rather than
- * stacking a second flame on the same square: two fields on one tile draw at
- * double brightness and read as a bug, and the damage tick would charge twice
- * for standing still once.
- */
+/** Burning ground: tiles a creature's spell has set alight. */
 import { TILE } from "../config.ts";
 import type { Element, Tier } from "./elements.ts";
 import type { World } from "../world/types.ts";
 
-/**
- * One burning tile. `life` is the WHOLE burn, not the animation's length: the
- * sheet loops underneath for as long as the field lasts.
- */
+/** One burning tile. `life` is the WHOLE burn, not the animation's length: the sheet loops
+ *  underneath for as long as the field lasts. */
 export interface Field {
   world: World;
   /** Tile indices, so the damage tick can compare them without arithmetic. */
@@ -58,11 +42,9 @@ export function addField(
   });
 }
 
-/**
- * The tiles burning in `world` right now, for whoever has to decide that
- * standing there hurts. Returned as a fresh array: the caller must not be able
- * to reach in and edit the list it is iterating.
- */
+/** The tiles burning in `world` right now, for whoever has to decide that standing there hurts.
+ *  Returned as a fresh array: the caller must not be able to reach in and edit the list it is
+ *  iterating. */
 export function burningTiles(world: World): { tx: number; ty: number; el: Element }[] {
   return fields
     .filter((f) => f.world === world)

@@ -1,7 +1,11 @@
 ---
 import Library from "../../../layouts/Library.astro";
+import { LIBRARY_OPEN } from "../../../site.ts";
+import Icon from "../../../components/Icon.astro";
 import { DATA, ELEMENT } from "../../../lib/game-data.ts";
 import { ITEM_GROUPS, SLOT_ORDER, itemUrl, itemSummary, num } from "../../../lib/library.ts";
+
+if (!LIBRARY_OPEN) return Astro.redirect("/library/");
 
 const elementLabel = (id: string): string => ELEMENT.get(id) ?? id;
 // Weakest first, the way a price list reads; armor head to boots first, then by worth.
@@ -35,9 +39,7 @@ const count = groups.reduce((n, g) => n + g.items.length, 0);
             <tr>
               <td>
                 <a class="entry-table__item" href={itemUrl(i.key)}>
-                  {i.icon
-                    ? <img class="px" src={`/play/${i.icon}`} width="32" height="32" alt="" loading="lazy" decoding="async" />
-                    : <span class="entry-table__blank" aria-hidden="true"></span>}
+                  <Icon icon={i.icon} />
                   {i.name}
                 </a>
               </td>

@@ -1,29 +1,20 @@
 /**
- * Elite creatures (Etap 73): the rare, stronger roll of an ordinary spawn.
- *
- * One respawn in four hundred comes back as an elite — twice the life, hits a
+ * Elites: the rare, stronger roll of an ordinary spawn. Twice the life, hits a
  * third harder, triple the experience, loot rolled twice, a golden ring at its
- * feet and "Elite" in front of its name. The five mission bosses never roll:
- * each is a story with one ending, and an elite Redcap would be a rewrite.
- *
- * The roll happens once, where a creature is made, and lives on the creature
- * itself; creatures are never saved, so nothing here needs a migration.
+ * feet. A boss never rolls: there is only one of it.
  */
-import type { Monster, MonsterKind } from "../world/types.ts";
+import { MONSTER_DEFS, type MonsterKind } from "../content/monsters.ts";
+import type { Monster } from "../world/types.ts";
 
 export const ELITE_CHANCE = 1 / 400;
 export const ELITE_HP_MULT = 2;
 export const ELITE_DMG_MULT = 1.3;
 export const ELITE_EXP_MULT = 3;
 export const ELITE_PREFIX = "Elite";
-export const ELITE_EXCLUDED: ReadonlySet<MonsterKind> = new Set<MonsterKind>([
-  "redcap", "draugr", "blackAnnis", "asterion", "gorak",
-]);
 
 /** Does this spawn come back as an elite? */
 export function rollElite(kind: MonsterKind, rand: () => number = Math.random): boolean {
-  if (ELITE_EXCLUDED.has(kind)) return false;
-  return rand() < ELITE_CHANCE;
+  return !MONSTER_DEFS[kind].boss && rand() < ELITE_CHANCE;
 }
 
 export function makeElite(m: Monster): void {

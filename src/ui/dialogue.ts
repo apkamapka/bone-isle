@@ -1,49 +1,21 @@
 /**
- * The dialogue box: one modal panel that speech and chronicle both run through.
+ * The dialogue box: everything a townsperson says at length, with their
+ * picture, the player's answers and the four languages to read it in.
  *
- * ---------------------------------------------------------------------------
- * WHY IT EXISTS
+ * The text is wrapped and cut into pages against the width the box has on THIS
+ * screen, in the language chosen, so nobody cuts pages by hand. A blank line in
+ * the text starts a new paragraph.
  *
- * Chronos used to talk through `flash`, which is a LINE — the log cuts it to
- * the width available and ellipsises the rest, so every sentence he had was
- * written to a hard ceiling of about fifty characters and measured against a
- * phone in portrait. That ceiling is the reason his first mission handover was
- * three clipped fragments instead of a paragraph, and it is not a ceiling any
- * folk history can be told under.
- *
- * So the long text moved here and the log keeps the record: one short line
- * saying a conversation happened, plus the mission's objective. The box owns
- * the prose; the log owns the history of the session.
- *
- * ---------------------------------------------------------------------------
- * PAGINATION IS DONE AT DRAW TIME, NEVER BY HAND
- *
- * The text arrives as paragraphs and is wrapped and cut into pages against the
- * width the box actually has on THIS screen, in the language currently
- * selected. Hand-cut pages would fit exactly one of those three variables.
- * Polish runs about 15% longer than English and Spanish about 25%, so a page
- * that sits neatly inside the frame in English overflows it in Spanish, and a
- * page cut for a desktop window is three pages on a phone.
- *
- * A blank line in the source is a FORCED page break — the one piece of layout
- * the writer keeps, because it is a pause in the speech rather than a fact
- * about the screen.
- *
- * ---------------------------------------------------------------------------
- * MODAL, AND ORDERED BY HAND
- *
- * While a box is up the world takes no input: no walking, no portal, no deck
- * button. That is enforced at the call sites in main.ts rather than by drawing
- * a backdrop hotspot, because the thumb deck is drawn AFTER the panels and its
- * hotspots would therefore be tested first. `dialogueTap` is called ahead of
- * the whole hotspot sweep, exactly the way the context menu is, and it eats
- * every press it is given.
+ * While it is up the world takes no input. main.ts calls `dialogueTap` ahead of
+ * everything else, and it eats every press it is given.
  */
 import { CHROME, popupFrame, buttonBox, sunkenBox, bevelPx } from "./chrome.ts";
 import { hudText, type HudCtx } from "./hud.ts";
-import { npcFrame } from "../gfx/mobSheet.ts";
-import { SPR } from "../gfx/sprites.ts";
-import { LANGS, t, type Lang } from "../text/speech.ts";
+import { portrait } from "../gfx/actors.ts";
+import { piece } from "../gfx/sheets.ts";
+import { dashed } from "../gfx/icons.ts";
+import { NPC_DEFS, type NpcKey } from "../content/npcs.ts";
+import { LANGS, t, type Lang } from "../text.ts";
 import { lang, setLang } from "../systems/panelPrefs.ts";
 
 /** One answer the player can pick. Shown only on the last page. */
@@ -54,15 +26,13 @@ export interface DialogueChoice {
 }
 
 export interface DialogueSpec {
-  /** Who is talking. A name, not a key — "Chronos" is Chronos in every language. */
-  speaker?: string;
-  /** Text key for a chronicle's heading, drawn in the title bar instead of a speaker. */
+  /** Who is talking: their name goes on the bar and their picture beside the text. */
+  who?: NpcKey;
+  /** Text key for a heading, when nobody is talking. */
   titleKey?: string;
   /** Text key for the body. */
   bodyKey: string;
   vars?: Readonly<Record<string, string | number>>;
-  /** Draw the sage's head beside the text. */
-  portrait?: boolean;
   choices?: DialogueChoice[];
   /** Ran when the box closes by any route. */
   onClose?: () => void;
@@ -82,42 +52,23 @@ let clock = 0;
 interface Hit { x: number; y: number; w: number; h: number; run: () => void }
 let hits: Hit[] = [];
 
-/**
- * Characters per second.
- *
- * Fast enough that a patient reader never waits for the machine and slow
- * enough that the reveal reads as speech rather than as a paint glitch. One
- * press fills the page instantly, so this number costs nobody anything.
- */
+/** Characters per second: Fast enough that a patient reader never waits for the machine and slow
+ *  enough that the reveal reads as speech rather than as a paint glitch. */
 const CPS = 90;
 
-/**
- * Most text rows a page may hold.
- *
- * Six, and the actual number is derived per frame from the height the box has:
- * a phone held sideways has a map band a couple of hundred pixels tall and
- * cannot give six rows without covering the whole of it. Six is the ceiling
- * because it is where the chronicle stops being a stack of taps — the redcap's
- * history is five pages at six rows and seven pages at four.
- */
+/** Most text rows a page may hold. */
 const ROWS_MAX = 6;
 /** Never fewer than this, however short the band: one line at a time is a ticker. */
 const ROWS_MIN = 2;
 
 export function openDialogue(spec: DialogueSpec): void {
-  // Closing the old one properly matters: its `onClose` may be the thing that
-  // moves the mission on, and a box replaced mid-sentence must not swallow it.
+  // Close the old one properly: something may be waiting for its `onClose`.
   if (box) closeDialogue();
   box = { ...spec, page: 0, reveal: 0, cache: null };
 }
 
 export function dialogueOpen(): boolean {
   return box !== null;
-}
-
-/** The body key of the box on screen, or null. Test and debug handle. */
-export function dialogueKey(): string | null {
-  return box?.bodyKey ?? null;
 }
 
 export function closeDialogue(): void {
@@ -148,15 +99,7 @@ function wrap(str: string, maxW: number, measure: (s: string) => number): string
   return out.length ? out : [""];
 }
 
-/**
- * Cut a body of text into pages of at most `rows` lines.
- *
- * Exported for the smoke suite, which runs it against a monospace ruler at the
- * narrowest width the game supports and asserts that no page overflows and no
- * page comes out empty. The headless canvas stub reports every string as ten
- * pixels wide, so the measure has to be injectable or the test measures
- * nothing.
- */
+/** Cut a body of text into pages of at most `rows` lines. */
 export function paginate(
   text: string, maxW: number, rows: number, measure: (s: string) => number,
 ): string[][] {
@@ -167,22 +110,7 @@ export function paginate(
     const trimmed = para.trim();
     if (!trimmed) continue;
     const lines = wrap(trimmed, maxW, measure);
-    /* A blank line is a BREATH, not a page turn.
-     *
-     * It used to be a page turn — every paragraph started a fresh page, and
-     * with the old chronicles, which were six long paragraphs, that read
-     * exactly right. The Etap 45 rewrite tells the same story in beats: one
-     * image to a line, a blank line between them, three words at a time. Under
-     * the old rule that is twenty-eight paragraphs and twenty-eight pages, so
-     * the rhythm the writing was built out of turned into a tap counter, and a
-     * chronicle nobody finishes is a chronicle nobody reads.
-     *
-     * So paragraphs fill a page and the page breaks when the rows run out. The
-     * beats keep their air, and the reader gets four or five of them at a time
-     * — which is what a beat is FOR, since it only lands against the ones
-     * above it. A paragraph too long for what is left starts the next page
-     * rather than being split across the fold, unless it is too long for a
-     * whole page on its own, in which case it is cut by rows as before. */
+    /* A blank line is a BREATH, not a page turn. */
     const gap = page.length ? 1 : 0;
     if (page.length && page.length + gap + lines.length > rows && lines.length <= rows) flush();
     if (page.length) page.push("");
@@ -218,13 +146,7 @@ function pageChars(pages: string[][], page: number): number {
   return pages[page].reduce((n, l) => n + l.length, 0);
 }
 
-/**
- * A press, a click, or the space bar.
- *
- * Fills the page if it is still being typed, turns it if there is another, and
- * otherwise closes — unless there are choices waiting, in which case one of
- * them has to be picked and a stray press does nothing.
- */
+/** A press, a click, or the space bar. */
 export function advanceDialogue(): void {
   const b = box;
   if (!b || !b.cache) return;
@@ -235,13 +157,7 @@ export function advanceDialogue(): void {
   closeDialogue();
 }
 
-/**
- * Every press while a box is open, consumed here.
- *
- * Returns true always — that IS the modality. Called before the hotspot sweep
- * in main.ts so nothing drawn later (the thumb deck, the action bar) can claim
- * the press first.
- */
+/** Every press while a box is open, consumed here. */
 export function dialogueTap(sx: number, sy: number): boolean {
   if (!box) return false;
   for (let i = hits.length - 1; i >= 0; i--) {
@@ -252,9 +168,15 @@ export function dialogueTap(sx: number, sy: number): boolean {
   return true;
 }
 
-/** The sage's head, or his baked stand-in when the sheet has not loaded. */
-function portraitFrame(): HTMLCanvasElement {
-  return npcFrame("timesage", "down", false, 0) ?? SPR.npcTimesage;
+/** The speaker's portrait, or the head of the figure they are on the map. */
+function drawFace(ctx: CanvasRenderingContext2D, who: NpcKey, x: number, y: number, size: number): void {
+  ctx.imageSmoothingEnabled = false;
+  const own = piece(`portrait-${dashed(who)}`);
+  const f = own ?? portrait(NPC_DEFS[who].look);
+  if (!f) return;
+  const half = own ? f.width : f.width / 2;
+  const ox = own ? 0 : f.width / 4;
+  ctx.drawImage(f, ox, ox, half, half, Math.round(x), Math.round(y), Math.round(size), Math.round(size));
 }
 
 export function drawDialogue(
@@ -287,9 +209,9 @@ export function drawDialogue(
   const fs = 9 * S;
   const lineH = 12.5 * S;
   const hint = 11 * S;
-  const portrait = b.portrait === true;
-  const pw = portrait ? 44 * S : 0;
-  const textX = x + pad + (portrait ? pw + 9 * S : 0);
+  const face = b.who !== undefined;
+  const pw = face ? 44 * S : 0;
+  const textX = x + pad + (face ? pw + 9 * S : 0);
   const textW = x + w - pad - textX;
 
   const choices = b.choices ?? [];
@@ -298,11 +220,7 @@ export function drawDialogue(
    * out from under the finger that was tapping to advance it. */
   const choiceH = choices.length ? choices.length * (17 * S) + 5 * S : 0;
 
-  /* Rows are derived from the room there is, not fixed.
-   *
-   * A phone held sideways has a map band a few hundred pixels tall; six rows
-   * of text plus a title bar plus three answers would cover the whole of it
-   * and put the box's own head off the top of the world. */
+  /* Rows are derived from the room there is, not fixed. */
   const bottom = band ? band.bottom : screenH;
   const top = band ? band.top : 0;
   const roomH = (bottom - top) - (bar + pad + choiceH + hint + 24 * S);
@@ -312,14 +230,9 @@ export function drawDialogue(
   const last = b.page >= pages.length - 1;
   const total = pageChars(pages, b.page);
   const done = b.reveal >= total;
-  /* The box is as tall as the TALLEST PAGE of this speech, not as tall as the
-   * row budget allows. Fixed at the budget, a two-line answer came out with
-   * four empty rows under it and the choices marooned at the bottom of a lot
-   * of nothing. Measuring the whole speech rather than the current page keeps
-   * it from resizing under the finger as the pages turn, which is the reason
-   * the height was fixed in the first place. */
+  /* The box is as tall as the tallest page of this speech. */
   const tallest = pages.reduce((n, pg) => Math.max(n, pg.length), 1);
-  const bodyH = Math.max(Math.min(rows, tallest) * lineH, portrait ? pw : 0);
+  const bodyH = Math.max(Math.min(rows, tallest) * lineH, face ? pw : 0);
   const h = bar + pad + bodyH + choiceH + hint + 8 * S;
   let y = bottom - h - 8 * S;
   if (y < top + 4 * S) y = Math.max(4 * S, top + 4 * S);
@@ -327,14 +240,10 @@ export function drawDialogue(
   popupFrame(ctx, x, y, w, h, S, "rgba(26,20,13,.97)");
 
   /* ---- title bar: who is speaking, and the three languages ---------------- */
-  const heading = b.titleKey ? t(b.titleKey, lg) : (b.speaker ?? "");
+  const heading = b.titleKey ? t(b.titleKey, lg) : b.who ? NPC_DEFS[b.who].name : "";
   hudText(hud, heading, x + pad, y + bar / 2 + 1 * S, 9 * S, CHROME.goldText, "left", true);
 
-  /* EN · PL · ES, as words rather than flags.
-   *
-   * A flag is a country and a language is not: Spanish is not Spain, and at
-   * this size a Union Jack is a smear of three colours. Two letters read at
-   * any size and mean exactly one thing. */
+  /* EN · PL · ES, as words rather than flags. */
   let lx = x + w - pad;
   for (let i = LANGS.length - 1; i >= 0; i--) {
     const code = LANGS[i];
@@ -364,21 +273,11 @@ export function drawDialogue(
 
   /* ---- portrait ---------------------------------------------------------- */
   const bodyY = y + bar + pad * 0.6;
-  if (portrait) {
-    const px0 = x + pad;
-    sunkenBox(ctx, px0, bodyY, pw, pw, "rgba(12,9,6,.95)", CHROME.slotDark, CHROME.slotLight, S);
-    const f = portraitFrame();
-    const sw = f.width;
-    const sh = Math.min(f.height, f.width);
-    if (sw > 0 && sh > 0) {
-      const in2 = 3 * S;
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(f, 0, 0, sw, sh, Math.round(px0 + in2), Math.round(bodyY + in2),
-        Math.round(pw - in2 * 2), Math.round(pw - in2 * 2));
-    }
+  if (b.who) {
+    sunkenBox(ctx, x + pad, bodyY, pw, pw, "rgba(12,9,6,.95)", CHROME.slotDark, CHROME.slotLight, S);
+    drawFace(ctx, b.who, x + pad + 3 * S, bodyY + 3 * S, pw - 6 * S);
   }
 
-  /* ---- the text, revealed a character at a time --------------------------- */
   let budget = done ? Infinity : Math.max(0, Math.floor(b.reveal));
   let ty = bodyY + 4 * S;
   for (const line of pages[b.page]) {

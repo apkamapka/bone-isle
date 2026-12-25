@@ -4,8 +4,9 @@ import {
   TILE, AEGIS_LOCK_S, AEGIS_RUNE_S, FURY_DEBT_S, FURY_LOCK_S, FURY_RUNE_S,
   HASTE_RUNE_S, MIRE_RUNE_S,
 } from "../config.ts";
-import { SPR, iconW, iconH } from "../gfx/sprites.ts";
+import { iconW, iconH, itemSprite } from "../gfx/icons.ts";
 import { clamp } from "../util.ts";
+import { Tile } from "../world/types.ts";
 import { activeTasks, progressOf } from "../systems/tasks.ts";
 import { placeHud, hudUserScale } from "../systems/hudLayout.ts";
 import { carryCap, carriedWeight } from "../entities/player.ts";
@@ -26,18 +27,10 @@ export interface HudCtx {
   touch?: boolean;
   /** True only on a REAL touch device (touchUI above is on everywhere). */
   touchInput?: boolean;
-  /**
-   * The fixed chrome — vitals, purse, minimap, location — is being drawn by
-   * something else this frame (the phone's top strip). Same suppression the
-   * sidebar performs, under a name that does not lie about which one it is.
-   */
+  /** The fixed chrome — vitals, purse, minimap, location — is being drawn by something else this
+   *  frame (the phone's top strip). */
   fixedChrome?: boolean;
-  /**
-   * First y (device px) that is world rather than chrome. Zero everywhere but
-   * a phone, where the top strip would otherwise swallow the zone banner and
-   * the flash line whole — both are drawn a few dozen pixels from the top,
-   * which used to be sky and is now an opaque plate.
-   */
+  /** First y (device px) that is world rather than chrome. */
   contentTop?: number;
   /** Width (device px) of the docked desktop sidebar; 0/undefined = none.
    *  When set, the floating vitals/gold/TP/minimap are skipped (the sidebar
@@ -67,15 +60,8 @@ function bar(h: HudCtx, x: number, y: number, w: number, ph: number, frac: numbe
   ctx.fillRect(x, y, Math.round(w * clamp(frac, 0, 1)), Math.ceil(ph / 3));
 }
 
-/**
- * The font `hudText` draws with — exported because MEASURING with a different
- * one is a bug that looks like a layout bug.
- *
- * The Look card sized itself with plain `monospace` and was then painted in
- * `'Courier New'`, which is wider. Every line came out a few pixels longer
- * than the box that had just been built to hold it, so the longest one ran out
- * through the frame. One string, one source, and the two can no longer differ.
- */
+/** The font `hudText` draws with — exported because MEASURING with a different one is a bug that
+ *  looks like a layout bug. */
 export function hudFont(size: number, bold = false): string {
   return `${bold ? "bold " : ""}${Math.round(size)}px 'Courier New',monospace`;
 }
@@ -89,16 +75,8 @@ export function hudText(
   color: string,
   align: CanvasTextAlign = "left",
   bold = false,
-  /**
-   * Hard width budget in device px. Text longer than this is stepped down a
-   * size at a time and then, if it still will not fit, cut with an ellipsis.
-   *
-   * Without a budget a long line simply runs out of the panel and off the
-   * screen: "Upgrade to III: 1000 wood + 1000 stone + ..." was doing exactly
-   * that, and so was the backpack's hint. A panel that leaks its own text is
-   * worse than one that abbreviates it, because the escaped part is drawn on
-   * top of the world and reads as a rendering fault.
-   */
+  /** Hard width budget in device px. Text longer than this is stepped down a size at a time and
+   *  then, if it still will not fit, cut with an ellipsis. */
   maxW?: number,
 ): void {
   const { ctx, scale: S } = h;
@@ -126,17 +104,18 @@ export function hudText(
   ctx.fillText(shown, x, y);
 }
 
-/** Small minimap of the current island in the top-right corner. */
+/** Each kind of ground on the map in the corner. */
+const GROUND_RGB: Readonly<Record<Tile, readonly [number, number, number]>> = {
+  [Tile.Water]: [0x1c, 0x60, 0x60],
+  [Tile.Grass]: [0x55, 0x7a, 0x34],
+  [Tile.Sand]: [0xc8, 0xb4, 0x7a],
+  [Tile.Wall]: [0x6b, 0x72, 0x75],
+  [Tile.Cave]: [0x4a, 0x45, 0x44],
+  [Tile.Dirt]: [0xa8, 0x86, 0x56],
+  [Tile.Deck]: [0xa4, 0x75, 0x46],
+};
 
-/**
- * Cached minimap terrain, one tiny canvas per world. The old code re-sampled
- * the whole tile grid with fillRect EVERY frame — on the 368x272 continent
- * that was ~25,000 fillRect calls per frame and the main cause of big-map lag.
- * Terrain is static per world, so it's now baked ONCE (via ImageData, so the
- * bake itself is instant) at one pixel per tile and each frame just blits it
- * scaled; only the dynamic dots (portals, player) and the fog overlay below
- * draw on top.
- */
+/** The minimap's ground, one tiny canvas per map. */
 const miniCache = new Map<string, HTMLCanvasElement>();
 function minimapTerrain(w: Game["current"]): HTMLCanvasElement {
   const hit = miniCache.get(w.key);
@@ -147,16 +126,13 @@ function minimapTerrain(w: Game["current"]): HTMLCanvasElement {
   const cx = c.getContext("2d")!;
   const img = cx.createImageData(w.w, w.h);
   const d = img.data;
-  // identical palette to the old per-frame sampler:
-  // water #1c6060, sand #c8b47a, wall #6b7275, everything else grass #557a34
   for (let ty = 0; ty < w.h; ty++) {
     for (let tx = 0; tx < w.w; tx++) {
-      const t = w.tile[ty][tx];
       const i = (ty * w.w + tx) * 4;
-      if (t === 0) { d[i] = 0x1c; d[i + 1] = 0x60; d[i + 2] = 0x60; }
-      else if (t === 2) { d[i] = 0xc8; d[i + 1] = 0xb4; d[i + 2] = 0x7a; }
-      else if (t === 3) { d[i] = 0x6b; d[i + 1] = 0x72; d[i + 2] = 0x75; }
-      else { d[i] = 0x55; d[i + 1] = 0x7a; d[i + 2] = 0x34; }
+      const [r, g, b] = GROUND_RGB[w.tile[ty][tx]];
+      d[i] = r;
+      d[i + 1] = g;
+      d[i + 2] = b;
       d[i + 3] = 255;
     }
   }
@@ -165,15 +141,7 @@ function minimapTerrain(w: Game["current"]): HTMLCanvasElement {
   return c;
 }
 
-/**
- * Fog of war, the same one-canvas-per-world cache as `minimapTerrain` above.
- * Starts solid black and gets a hole punched (`clearRect`, one tile at a
- * time) the moment that tile is first seen — never redrawn wholesale, so an
- * already-explored world costs nothing extra per frame. First creation reads
- * `w.explored` (which a loaded save may already have entries in) and clears
- * every tile it names, so resuming a save shows exactly what was uncovered
- * last time rather than starting the fog over.
- */
+/** Fog of war, the same one-canvas-per-world cache as `minimapTerrain` above. */
 const fogCache = new Map<string, HTMLCanvasElement>();
 function fogCanvas(w: Game["current"]): HTMLCanvasElement {
   const hit = fogCache.get(w.key);
@@ -193,20 +161,11 @@ function fogCanvas(w: Game["current"]): HTMLCanvasElement {
   return c;
 }
 
-/** Minimap reveal radius, in tiles — roughly a screen's worth in every
- *  direction, the same rough "walk near it, see it forever" feel as Tibia's
- *  own minimap. A circle, via squared distance, so a corridor doesn't light
- *  up the room sitting behind its far wall. */
+/** Minimap reveal radius, in tiles — roughly a screen's worth in every direction, the same rough
+ *  "walk near it, see it forever" feel as Tibia's own minimap. */
 export const EXPLORE_RADIUS = 8;
 
-/**
- * Mark every tile within `EXPLORE_RADIUS` of (tx,ty) as seen, for good.
- *
- * Meant to be called once a frame from the game loop with the player's own
- * tile. Almost always a no-op: the loop below only ever writes to `w.explored`
- * or the fog canvas for a tile that crosses from unseen to seen, so standing
- * still or re-walking familiar ground touches neither.
- */
+/** Mark every tile within `EXPLORE_RADIUS` of (tx,ty) as seen, for good. */
 export function revealMinimap(w: Game["current"], tx: number, ty: number): void {
   const r = EXPLORE_RADIUS;
   const r2 = r * r;
@@ -229,16 +188,7 @@ export function revealMinimap(w: Game["current"], tx: number, ty: number): void 
   }
 }
 
-/** Minimap blitted at an arbitrary (x,y) with a given pixel size. */
-/**
- * The minimap, filling the rect it is given.
- *
- * `mh` defaults to `size`, which is how every square caller already used it.
- * The sidebar passes both, because a square map in a 100-unit-tall block left
- * a third of the block empty — and the blit already stretches a non-square
- * world into whatever box it is handed, so honouring two dimensions changes
- * nothing about how faithful it is.
- */
+/** The minimap, filling the rect it is given. */
 export function drawMinimapAt(
   h: HudCtx, game: Game, p: Player, x: number, y: number, size: number, mh = size,
 ): void {
@@ -321,23 +271,7 @@ function clock(s: number): string {
   return s < 600 ? `${m}:${Math.floor(s % 60).toString().padStart(2, "0")}` : `${m}m`;
 }
 
-/**
- * The rune-effect strip: what is running right now, and what is not ready yet.
- *
- * WHY IT SITS UNDER THE HP BAR and not over the action slots, where a buff bar
- * normally lives. Two of these five entries are not buffs at all — Fury's burn
- * is 30% of the bar every five seconds and Aegis's lock is the reason a button
- * you are pressing does nothing — and both of those are questions about your
- * health, answered next to your health. The action slots already carry their
- * own cooldown sweep for the four-second group clock; this strip is for the
- * long clocks that sweep cannot show.
- *
- * PRIORITY, NOT ORDER OF USE. Three chips fit across the panel and there can be
- * five things to say, so they are sorted by what it costs to miss one: the burn
- * first because it is killing you, then the buffs by how soon they lapse, then
- * the locks — a lock is only ever the answer to "why did nothing happen", and
- * you find that out by pressing the button anyway.
- */
+/** The rune-effect strip: what is running right now, and what is not ready yet. */
 function drawEffectStrip(h: HudCtx, p: Player, x: number, y: number, w: number, S: number): void {
   const b = p.buffs;
   const live: Effect[] = [];
@@ -371,16 +305,7 @@ function drawEffectStrip(h: HudCtx, p: Player, x: number, y: number, w: number, 
   }
 }
 
-/**
- * Break `str` into lines that each fit `maxW`, at spaces where possible.
- *
- * Truncating with an ellipsis was the first answer and it was the wrong one:
- * "Upgrade to III: 1000 wood + 1000 stone + 200 iron + 50 essentialG…" hides
- * the very numbers the line exists to tell you. Wrapping keeps all of it.
- *
- * A word longer than the whole budget is cut mid-word rather than allowed to
- * overhang — otherwise one absurd item name would leak out of the frame again.
- */
+/** Break `str` into lines that each fit `maxW`, at spaces where possible. */
 export function wrapText(h: HudCtx, str: string, size: number, maxW: number, bold = false): string[] {
   const { ctx } = h;
   ctx.font = hudFont(size, bold);
@@ -417,19 +342,7 @@ export function hudLines(
   return ly;
 }
 
-/**
- * The gold + TP row in the desktop sidebar's STATUS block.
- *
- * `S` is the COLUMN's unit, passed in the way `drawVitals` takes its own. The
- * row was measured by the column and its text by the HUD, whose unit on a
- * desktop is two to three times larger, so the figures stood taller than the
- * frame around them (Etap 91). The coin had already been fitted to the row for
- * the same reason; now the whole row answers to one ruler.
- *
- * The figure is the gold CARRIED: the coins in the worn backpack and every
- * pack inside it, platinum at its worth, `p.gold`. Not the chests at home
- * (Radek's call, Oct 2026): what the HUD answers is what you have on you.
- */
+/** The gold + TP row in the desktop sidebar's STATUS block. */
 export function drawGoldTP(h: HudCtx, p: Player, x: number, y: number, w: number, rowH: number, S: number): void {
   const { ctx } = h;
   const hs: HudCtx = { ...h, scale: S };
@@ -437,7 +350,7 @@ export function drawGoldTP(h: HudCtx, p: Player, x: number, y: number, w: number
   /* Scale the coin to the ROW, not to a fixed multiple of the HUD unit. In
    * the sidebar the row is set by the column's own ruler, so a 1.5x coin
    * stood taller than the frame around it and clipped top and bottom. */
-  const cd = SPR.coin;
+  const cd = itemSprite("goldCoin");
   const csc = Math.min(1.5 * S, (rowH - 4 * S) / iconH(cd, 1));
   const cdw = iconW(cd, csc);
   const cdh = iconH(cd, csc);
@@ -451,12 +364,7 @@ export function drawGoldTP(h: HudCtx, p: Player, x: number, y: number, w: number
   hudText(hs, `${p.taskPoints}`, x + w - 6 * S, y + rowH / 2, 8 * S, "#f3eedd", "right", true);
 }
 
-/**
- * The location line under the wordmark, top left: where it is and what it says.
- *
- * One place for it, because in the floating layout the battle mark (Etap 91)
- * is drawn straight after it by main.ts, which has to know where it ended.
- */
+/** The location line under the wordmark, top left: where it is and what it says. */
 export function zoneLine(h: HudCtx, game: Game): { text: string; x: number; y: number; size: number } {
   const S = h.scale;
   const pad = 8 * S;
@@ -488,10 +396,10 @@ export function drawHud(h: HudCtx, game: Game, p: Player): void {
   // top-right: gold (box auto-sizes so big amounts always fit the frame);
   // in sidebar mode the sidebar draws its own compact gold + TP row
   if (!sidebar) {
-    const cd = SPR.coin;
+    const cd = itemSprite("goldCoin");
     const cdw = iconW(cd, 2 * S);
     const cdh = iconH(cd, 2 * S);
-    const goldStr = `${p.gold}`; // carried, as the sidebar's row (Etap 91)
+    const goldStr = `${p.gold}`; // carried, as in the sidebar's row
     ctx.font = `bold ${9 * S}px monospace`;
     const goldW = ctx.measureText(goldStr).width;
     ctx.font = `${8 * S}px monospace`;
@@ -527,10 +435,7 @@ export function drawHud(h: HudCtx, game: Game, p: Player): void {
   hudText(h, z.text, z.x, z.y, z.size, "rgba(207,232,210,.7)");
   }
 
-  /* Board tracker: one line per errand in hand, up to three.
-   *
-   * The title rather than the creature, because a camp errand counts five
-   * kinds and "orc" would be a lie on four of them. */
+  /* Board tracker: one line per errand in hand, up to three. */
   if (!h.fixedChrome) {
     let ty = pad + 29 * S;
     for (const task of activeTasks()) {
@@ -561,6 +466,6 @@ export function drawHud(h: HudCtx, game: Game, p: Player): void {
     ctx.fillStyle = "rgba(20,10,10,.45)";
     ctx.fillRect(0, 0, screenW, screenH);
     hudText(h, "You died", cx, screenH / 2 - 8 * S, 22 * S, "#ff6a5e", "center", true);
-    hudText(h, `respawning at Home Isle in ${Math.ceil(p.deadT)}...`, cx, screenH / 2 + 12 * S, 10 * S, "#f3eedd", "center");
+    hudText(h, `waking up in town in ${Math.ceil(p.deadT)}...`, cx, screenH / 2 + 12 * S, 10 * S, "#f3eedd", "center");
   }
 }

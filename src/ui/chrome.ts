@@ -1,17 +1,4 @@
-/**
- * Window chrome: the raised and sunken bevels every panel is built from.
- *
- * The old chrome drew ONE 1-px stroke around everything — the window frame and
- * the inventory cells shared a border, so nothing told you which rectangles
- * were surfaces and which were holes you could drop an item into. Here a frame
- * is RAISED (light top-left, dark bottom-right) and a slot is SUNKEN (the same
- * two colours swapped), which is the whole trick behind Tibia's UI reading
- * instantly at 32 px. No art, no 9-slice, no assets to license: four fillRects
- * per box.
- *
- * Everything rounds to whole device pixels. A bevel drawn at x.5 is a grey
- * smear, and at these sizes one smeared pixel is most of the effect.
- */
+/** Window chrome: the raised and sunken bevels every panel is built from. */
 
 /** Bevel thickness in device px: one "UI pixel", never thinner than one real one. */
 export function bevelPx(S: number): number {
@@ -136,11 +123,9 @@ export function frameInset(S: number): number {
   return 2 * bevelPx(S);
 }
 
-/**
- * A window's outer frame: hard edge ring, raised bevel, corner rivets.
- * Everything is drawn INSIDE `x,y,w,h`, so the footprint a caller reserved is
- * exactly the footprint used and no layout offsets shift.
- */
+/** A window's outer frame: hard edge ring, raised bevel, corner rivets. Everything is drawn INSIDE
+ *  `x,y,w,h`, so the footprint a caller reserved is exactly the footprint used and no layout
+ *  offsets shift. */
 export function panelFrame(
   ctx: CanvasRenderingContext2D,
   x: number, y: number, w: number, h: number, S: number,
@@ -182,10 +167,8 @@ export function slotCell(
   if (opts.accent) keyline(ctx, x, y, w, h, opts.accent, S);
 }
 
-/**
- * A clickable plate. Raised when idle, and genuinely SUNKEN when it is on or
- * held — the same box, bevels flipped, which is how a physical button reads.
- */
+/** A clickable plate. Raised when idle, and genuinely SUNKEN when it is on or held — the same box,
+ *  bevels flipped, which is how a physical button reads. */
 export function buttonBox(
   ctx: CanvasRenderingContext2D,
   x: number, y: number, w: number, h: number, S: number,

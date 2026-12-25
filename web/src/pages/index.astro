@@ -7,7 +7,7 @@ import { HOME_NEWS, byNewest, newsDate, newsIso } from "../lib/news.ts";
 // Left to right, as they stand on the strip in /art/creatures.png.
 const CREATURES = ["Goblin", "Skeleton", "Orc", "Minotaur", "Viking", "Black Knight", "Corsair"];
 
-// The newest posts from src/content/news (etap 1.11), under the creatures.
+// The newest posts from src/content/news, under the creatures.
 const news = byNewest(await getCollection("news")).slice(0, HOME_NEWS);
 ---
 <Base
