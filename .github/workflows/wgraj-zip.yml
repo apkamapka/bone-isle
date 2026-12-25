@@ -1,0 +1,101 @@
+# Rozpakowuje zip wrzucony do głównego folderu repo.
+#
+# W zipie pliki są ułożone tak jak w repo. Może w nim być też USUN.txt: lista
+# plików do skasowania, po jednym w linii. Automat kasuje pliki z listy, kopiuje
+# resztę na miejsce, usuwa zip i zapisuje całość jednym commitem.
+#
+# Gdy coś się nie uda, w repo nic się nie zmienia, a GitHub przysyła maila.
+name: Wgraj zip
+
+on:
+  push:
+    branches: [main]
+    paths: ["*.zip"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wgraj-zip
+
+jobs:
+  rozpakuj:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      REPO: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
+    steps:
+      - name: Rozpakuj, skasuj zbędne, zapisz
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob dotglob
+          raport="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+
+          git clone --quiet --branch main --depth 20 "$REPO" repo
+          cd repo
+          zipy=(*.zip)
+          if [ ${#zipy[@]} -eq 0 ]; then
+            echo "Nie ma już zipa do rozpakowania." >> "$raport"
+            exit 0
+          fi
+
+          # Commit jest podpisany tak jak ten, który przyniósł zip.
+          git config user.name "$(git log -1 --format=%an)"
+          git config user.email "$(git log -1 --format=%ae)"
+
+          for zip in "${zipy[@]}"; do
+            tmp="$(mktemp -d)"
+            unzip -q "$zip" -d "$tmp"
+            rm -rf "$tmp/__MACOSX"
+
+            # Gdy wszystko siedzi w jednym dodatkowym folderze, liczy się jego środek.
+            dane="$tmp"
+            srodek=("$tmp"/*)
+            if [ ${#srodek[@]} -eq 1 ] && [ -d "${srodek[0]}" ] && [ ! -e "$(basename "${srodek[0]}")" ]; then
+              for rzecz in "${srodek[0]}"/*; do
+                nazwa="$(basename "$rzecz")"
+                if [ -e "$nazwa" ] || [ "$nazwa" = USUN.txt ]; then dane="${srodek[0]}"; fi
+              done
+            fi
+
+            skasowane=0
+            if [ -f "$dane/USUN.txt" ]; then
+              while IFS= read -r linia || [ -n "$linia" ]; do
+                plik="${linia%$'\r'}"
+                case "$plik" in
+                  "" | "#"*) continue ;;
+                  /* | ../* | */../* | */.. | .. | . | ./* | .git | .git/* | .github/workflows*)
+                    echo "Pominięte w USUN.txt: $plik" >> "$raport"
+                    continue ;;
+                esac
+                if [ -e "$plik" ]; then
+                  rm -rf -- "$plik"
+                  skasowane=$((skasowane + 1))
+                fi
+              done < "$dane/USUN.txt"
+              rm "$dane/USUN.txt"
+            fi
+
+            # Zadań Actions ten automat zmieniać nie może, GitHub by to odrzucił.
+            if [ -d "$dane/.github/workflows" ]; then
+              echo "Pliki z .github/workflows wrzuć ręcznie: $(ls "$dane/.github/workflows" | tr '\n' ' ')" >> "$raport"
+              rm -rf "$dane/.github/workflows"
+            fi
+            rm -rf "$dane/.git"
+
+            wgrane=$(find "$dane" -type f | wc -l)
+            cp -R "$dane"/. .
+            rm -f -- "$zip"
+            echo "$zip: wgrane $wgrane, skasowane $skasowane." >> "$raport"
+          done
+
+          git add -A
+          git commit --quiet -m "Rozpakowane: ${zipy[*]}"
+
+          # Gdyby w międzyczasie doszedł inny commit.
+          for proba in 1 2 3; do
+            git push --quiet origin main && exit 0
+            git pull --quiet --rebase origin main
+          done
+          exit 1
