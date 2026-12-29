@@ -135,6 +135,19 @@ export function spellBlastDrawables(world: World): SpellDrawable[] {
   return out;
 }
 
+/** What the spells of this map light up in the dark. */
+export function spellGlows(world: World): { x: number; y: number; r: number; tint: string }[] {
+  const out: { x: number; y: number; r: number; tint: string }[] = [];
+  const add = (x: number, y: number, r: number, el: Element): void => { out.push({ x, y, r, tint: ELEMENT_COLOR[el] }); };
+  for (const f of allFields()) if (f.world === world) add(f.x, f.y, 2 * TILE, f.el);
+  for (const b of blasts) if (b.world === world && b.t >= 0) add(b.x, b.y, 2 * TILE, b.el);
+  for (const s of bolts) {
+    const p = Math.min(1, s.t / s.dur);
+    if (s.world === world) add(s.fromX + (s.toX - s.fromX) * p, s.fromY + (s.toY - s.fromY) * p, 2 * TILE, s.el);
+  }
+  return out;
+}
+
 function drawField(ctx: CanvasRenderingContext2D, f: Field, camX: number, camY: number): void {
   const left = f.life - f.t;
   const fade = Math.min(1, Math.max(0, left / (f.life * FIELD_FADE)));

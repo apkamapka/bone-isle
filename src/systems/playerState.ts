@@ -9,6 +9,8 @@
  * live in localStorage (panelPrefs, hudLayout).
  */
 import { DEFAULT_DYES, DEFAULT_OUTFIT } from "../content/outfits.ts";
+import { SOCKETS_FIRST } from "../content/companions.ts";
+import { HOME_PIECE } from "../content/sea.ts";
 import type { Skill, SkillKey } from "./skills.ts";
 import type { Stance } from "./stance.ts";
 import type { TaskSave } from "./tasks.ts";
@@ -19,6 +21,10 @@ import type { PvpState } from "./pvp.ts";
 import type { CdGroup, CdFamily } from "./cooldowns.ts";
 import type { SlotAction } from "./actions.ts";
 import type { DerivedBonus } from "../entities/player.ts";
+import type { SeaState } from "./sea.ts";
+import type { CompanionState } from "./companion.ts";
+import type { Friend } from "./friends.ts";
+import type { Party } from "./party.ts";
 
 /** Re-exported so actions.ts can pin its own constants against these. */
 export { SLOTS_MIN as STATE_SLOTS_MIN, SLOTS_MAX as STATE_SLOTS_MAX };
@@ -49,6 +55,16 @@ export interface PlayerState {
   research: Set<string>;
   /** Elemental lanes this character has paid to open. */
   attuned: Set<Element>;
+  /** The map to Xebeka, the islands discovered and the ship (systems/sea.ts). */
+  sea: SeaState;
+  /** The companion and its diamonds (systems/companion.ts). */
+  companion: CompanionState;
+  friends: Friend[];
+  /** Whom they hunt with, the companions of those who are near and help them too,
+   *  and the ship they are a guest on. Never saved: a server sets all three. */
+  party: Party | null;
+  allies: CompanionState[];
+  aboard: SeaState | null;
   /** Timestamps (seconds) of the hits the shield has engaged recently — the rolling window behind
    *  Tibia's "a shield blocks two creatures" rule. */
   shieldBlockTimes: number[];
@@ -75,12 +91,30 @@ function defaultSkills(): Record<SkillKey, Skill> {
     sword: { name: "Sword Fighting", lv: 10, pts: 0, color: "#e1483b", active: true, offset: 10, factor: 1.1, base: 50 },
     shield: { name: "Shielding", lv: 10, pts: 0, color: "#5aa1e8", active: true, offset: 10, factor: 1.1, base: 100 },
     dist: { name: "Distance Fighting", lv: 10, pts: 0, color: "#6fc06a", active: true, offset: 10, factor: 1.1, base: 50 },
+    // One point for every second at sea: the first voyage is the first level.
+    sail: { name: "Sailing", lv: 10, pts: 0, color: "#4fb6c8", active: true, offset: 10, factor: 1.1, base: 60 },
   };
 }
 
 /** The wardrobe a brand-new character starts in. */
 function defaultOutfit(): OutfitSave {
   return { ...DEFAULT_DYES, current: DEFAULT_OUTFIT, owned: [DEFAULT_OUTFIT] };
+}
+
+/** The town's piece of the map, a patched ship in the harbour, and the whole sea ahead. */
+export function newSea(): SeaState {
+  return {
+    pieces: [HOME_PIECE], scraps: {}, landed: [HOME_PIECE], moored: HOME_PIECE, voyage: null,
+    ship: { sails: 1, hold: 1, hull: 1 }, access: "friends",
+  };
+}
+
+/** No companion yet: it is the reward of the first island. */
+export function newCompanion(): CompanionState {
+  return {
+    kind: null, offered: false, color: 0, order: "attack", hp: 0, backAt: 0,
+    sockets: SOCKETS_FIRST, diamonds: [], set: [],
+  };
 }
 
 /** A clean sheet: no skull, no frags. */
@@ -112,6 +146,12 @@ export function newPlayerState(): PlayerState {
     pvp: defaultPvp(),
     research: new Set<string>(),
     attuned: new Set<Element>(),
+    sea: newSea(),
+    companion: newCompanion(),
+    friends: [],
+    party: null,
+    allies: [],
+    aboard: null,
     shieldBlockTimes: [],
     lastBloodHitAt: -Infinity,
     lastBattleAt: -Infinity,

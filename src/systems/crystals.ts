@@ -20,11 +20,13 @@ import {
 } from "../config.ts";
 import { aegisReady, furyReady, startAegis, startFury, startHaste } from "./buffs.ts";
 import { cooldownLeft, blockedBy, startCooldown, tickCooldowns } from "./cooldowns.ts";
+import { bleed } from "./spoils.ts";
 import { killMonster } from "./combat.ts";
+import { companionHelp } from "./companion.ts";
 import { lineOfSight, groundBlocked } from "../world/collision.ts";
 import { dirToward, hitDelay, type Dir } from "./anims.ts";
 import { landIn } from "./blows.ts";
-import { act, sound, floatAt, floatSelf, flare, blast, bolt, PLAYER_ID } from "./fxEvents.ts";
+import { act, sound, floatAt, floatSelf, flare, blast, bolt } from "./fxEvents.ts";
 import type { Player } from "../entities/player.ts";
 import type { Monster, Vec, World } from "../world/types.ts";
 import type { ItemKind } from "../items.ts";
@@ -199,8 +201,8 @@ function damageWithElement(
   world: World, p: Player, m: Monster, spec: CrystalSpec,
 ): void {
   const resist = monsterResist(MONSTER_DEFS[m.kind]);
-  const dmg = crystalDamage(spec.base, spec.tier, p.level, resist, spec.element);
-  m.hp -= dmg;
+  const dmg = Math.round(crystalDamage(spec.base, spec.tier, p.level, resist, spec.element) * companionHelp().hit);
+  bleed(m, p.id, dmg);
   m.hurtT = 0.2;
   m.aggroT = MONSTER_AGGRO_HIT_S;
   const resisted = (resist?.[spec.element] ?? 1) < 1;
@@ -376,7 +378,7 @@ function castAttack(
     markBloodHit();
     markBattle();
   }
-  act(world, PLAYER_ID, "cast");
+  act(world, p.id, "cast");
   landIn(world, hitDelay("cast"), () => {
     if (p.dead) return;
     if (target) strikeOne(world, p, spec, target);

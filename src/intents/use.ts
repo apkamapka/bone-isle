@@ -15,6 +15,7 @@ import { sound, tone, floatAt, floatSelf } from "../systems/fxEvents.ts";
 import { tell, nearNpc } from "./actor.ts";
 import { refSlots, refUsable, closeIfEmpty } from "./containers.ts";
 import { dropToGround } from "./ground.ts";
+import { useScrap } from "./sea.ts";
 
 /** What became of a request to use something. */
 export type UseOutcome = "handled" | "move" | "crystal";
@@ -42,6 +43,7 @@ export function useItem(g: Game, kind: ItemKind, from?: ContainerRef): UseOutcom
   if (inPlace && from && !refUsable(g, from)) { tell(g, "too far away", "#d96a5a"); return "handled"; }
 
   if (def.crystal) return "crystal";
+  if (def.scrap) { useScrap(g, kind); return "handled"; }
   if (def.blessing) {
     /* A blessing. One at a time: a second scroll on a
      * blessed character is refused, and kept, which is also how a player

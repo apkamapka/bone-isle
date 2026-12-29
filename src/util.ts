@@ -10,3 +10,11 @@ export const clamp = (v: number, a: number, b: number): number =>
 
 export const dist = (ax: number, ay: number, bx: number, by: number): number =>
   Math.hypot(ax - bx, ay - by);
+
+/** 72 seconds as 1:12. */
+export function clockText(s: number): string {
+  const v = Math.max(0, Math.ceil(s));
+  const h = Math.floor(v / 3600);
+  const m = Math.floor(v / 60) % 60;
+  return `${h ? `${h}:${String(m).padStart(2, "0")}` : m}:${String(v % 60).padStart(2, "0")}`;
+}

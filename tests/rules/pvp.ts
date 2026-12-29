@@ -23,34 +23,35 @@ section("the two skulls", () => {
     pvp.togglePvpArmed() === true && pvp.pvpArmed() === true,
     "the toggle flips and reports the new setting, like chase does",
   );
-  ok(pvp.mayHit(30, 30) === true, "armed, two grown characters may fight");
+  const arena = { pvp: true };
+  ok(pvp.mayHit(30, 30, arena) === true, "armed, two grown characters may fight");
   pvp.setPvpArmed(false);
-  ok(pvp.mayHit(30, 30) === false, "disarmed, the blow does not land at all");
+  ok(pvp.mayHit(30, 30, arena) === false, "disarmed, the blow does not land at all");
   pvp.setPvpArmed(true);
   ok(pvp.PVP_MIN_LEVEL === 10, "PvP opens at level 10 — the number settled early");
-  ok(pvp.mayHit(9, 30) === false, "a level 9 is not a threat…");
-  ok(pvp.mayHit(30, 9) === false, "…and is not a target either");
-  ok(pvp.mayHit(30, 30, true) === false, "…and nobody may fight inside a protection zone");
-  ok(pvp.mayHit(30, 30, false) === true, "…while one step outside it they may");
-  ok(pvp.mayHit(30, 30) === pvp.mayHit(30, 30, false), "…and leaving the argument off means the same as saying no");
+  ok(pvp.mayHit(9, 30, arena) === false, "a level 9 is not a threat…");
+  ok(pvp.mayHit(30, 9, arena) === false, "…and is not a target either");
+  ok(pvp.mayHit(30, 30, { pvp: true, haven: true }) === false, "…and nobody may fight inside a protection zone");
+  ok(pvp.mayHit(30, 30, { pvp: true, party: true }) === false, "…or within a party");
   {
-    const { port, isle } = buildWorlds();
-    const mob = isle.mobPosts[0];
-    ok(pvp.mayHit(30, 30, isSafeTile(port, 20, 12)) === false, "no duel in the market square");
-    ok(pvp.mayHit(30, 30, isSafeTile(isle, mob.tx, mob.ty)) === true, "…and no sanctuary where the monsters live");
+    const { port, isle, hidden } = buildWorlds();
+    ok(hidden.pvp && !port.pvp && !isle.pvp, "players may fight only on an island marked for it");
+    ok(pvp.mayHit(30, 30, isle) === false, "…and on any other the blow does not land");
+    const mob = hidden.mobPosts[0];
+    ok(pvp.mayHit(30, 30, { pvp: hidden.pvp, haven: isSafeTile(hidden, mob.tx, mob.ty) }), "…with no sanctuary where the monsters live");
   }
   ps.resetPlayerState();
   pvp.setPvpArmed(true);
-  ok(pvp.resolvePlayerHit(30, 30) === true, "an unprovoked blow lands…");
+  ok(pvp.resolvePlayerHit(30, 30, arena) === true, "an unprovoked blow lands…");
   ok(pvp.skull() === "white", "…and the attacker takes the white skull for starting it");
   ok(Math.abs(pvp.skullLeft() - pvp.WHITE_SKULL_S) < 1e-9, "…for fifteen minutes");
   ps.resetPlayerState();
   pvp.setPvpArmed(true);
-  ok(pvp.resolvePlayerHit(30, 30, true) === true, "answering a blow lands too…");
+  ok(pvp.resolvePlayerHit(30, 30, arena, true) === true, "answering a blow lands too…");
   ok(pvp.skull() === "none", "…and earns NOTHING: the white skull names who started it, not who is fighting");
   ps.resetPlayerState();
   pvp.setPvpArmed(false);
-  ok(pvp.resolvePlayerHit(30, 30) === false, "a refused blow…");
+  ok(pvp.resolvePlayerHit(30, 30, arena) === false, "a refused blow…");
   ok(pvp.skull() === "none", "…leaves no mark, because nothing happened");
   ps.resetPlayerState();
   pvp.markAggressor();

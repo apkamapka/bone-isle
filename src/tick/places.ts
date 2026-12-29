@@ -1,13 +1,18 @@
 /**
- * The places a step can trigger: an element's altar, and the ways between maps.
- * Both answer to where the player is STANDING. Nobody clicks a portal.
+ * The places a step can trigger: an element's altar, a new island, and the ways
+ * between maps. All answer to where the player is STANDING. Nobody clicks a
+ * portal.
  */
 import { travelTo, type Game } from "../game.ts";
+import { HOME, TOWN } from "../content/maps.ts";
+import { SEA } from "../content/sea.ts";
 import type { Player } from "../entities/player.ts";
 import type { Altar, World } from "../world/types.ts";
 import { portalCovers } from "../world/collision.ts";
 import { chebTiles } from "../world/grid.ts";
 import { isAttuned, markAttuned } from "../systems/tower.ts";
+import { hasPiece, leadsTo, pieceOf, sea, shipToPort, shore } from "../systems/sea.ts";
+import { grantExp } from "../systems/combat.ts";
 import { ELEMENT_LABEL, ELEMENT_COLOR } from "../systems/elements.ts";
 import { lang } from "../systems/panelPrefs.ts";
 import { t } from "../text.ts";
@@ -42,16 +47,35 @@ export function checkAltars(g: Game, world: World): void {
   saveNow(g);
 }
 
+/** Setting foot on an island for the first time. Only one that is on your own map
+ *  counts: a passenger sees it, but does not discover it. */
+export function checkLanding(g: Game, world: World): void {
+  const k = pieceOf(world.key);
+  if (!k || g.player.dead || sea().landed.includes(k) || !hasPiece(k)) return;
+  sea().landed.push(k);
+  const { name, exp } = SEA[k];
+  g.zoneFlash = { text: `You have discovered ${name}!`, t: 4 };
+  logLine(`You have discovered ${name}.`, "#ffe9a8");
+  sound("reward");
+  if (exp) grantExp(world, g.player, exp);
+  saveNow(g);
+}
+
 /** A portal underfoot carries the player, or says why it does not. */
 export function checkPortals(g: Game, c: TickControls): void {
   const P = g.player;
   if (c.reading() || P.tpCd > 0) return;
   const pt = g.current.portals.find((q) => portalCovers(q, P.x, P.y));
   if (!pt) return;
-  if (pt.closed) {
-    tell(g, pt.closed, "#b9a6d8");
+  const from = g.current.key;
+  const to = leadsTo(pt, from);
+  if (!to) {
+    tell(g, pt.closed ?? "the ship is under way", "#b9a6d8");
     P.tpCd = 1.6;
     return;
   }
-  travelTo(g, pt.dest);
+  const ferry = pt.dest === HOME && to === TOWN;
+  if (pt.dest === HOME && from === TOWN && shore() !== TOWN) shipToPort();
+  travelTo(g, to);
+  if (ferry) tell(g, "your ship is not here: a ferry takes you to town", "#8ab6ff");
 }

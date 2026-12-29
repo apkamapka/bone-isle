@@ -18,7 +18,9 @@ import type { Npc, World } from "../world/types.ts";
 export { NPC_DEFS, NPC_KEYS };
 
 /** What opens when you walk up to someone. */
-export type NpcRole = "shop" | "talk" | "tasks" | "wardrobe" | "exchange";
+export type NpcRole = "shop" | "talk" | "tasks" | "wardrobe" | "exchange"
+  /** The smith, the crystal seller and the shipwright: their workshop's window. */
+  | "forge" | "tower" | "ship";
 
 export type NpcDef = {
   name: string;
@@ -32,7 +34,7 @@ export type NpcDef = {
   | { role: "shop"; greeting: string; sells: readonly ItemKind[]; buys: readonly ItemKind[] }
   /** A conversation, by its first entry in content/talks.ts. */
   | { role: "talk"; talk: TalkKey }
-  | { role: "tasks" | "wardrobe" | "exchange" }
+  | { role: "tasks" | "wardrobe" | "exchange" | "forge" | "tower" | "ship" }
 );
 
 export function hasRole(n: Npc, role: NpcRole): boolean {

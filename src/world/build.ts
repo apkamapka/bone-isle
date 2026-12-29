@@ -1,9 +1,10 @@
 /** Turns a map's definition (content/maps.ts) into a live world. */
 import { TILE } from "../config.ts";
-import { MAPS, type Beat, type MapDef, type Thing, type WorldKey } from "../content/maps.ts";
+import { HOME, MAPS, type Beat, type MapDef, type Thing, type WorldKey } from "../content/maps.ts";
 import { NPC_DEFS } from "../content/npcs.ts";
 import { npcRest } from "../entities/npcs.ts";
 import { nextEntityId } from "./entities.ts";
+import { groupBarriers, isWay } from "./barriers.ts";
 import { CHEST_SLOTS, applyStructureSolidity } from "../systems/building.ts";
 import { emptyStash } from "../items.ts";
 import { Tile } from "./types.ts";
@@ -19,6 +20,7 @@ const TERRAIN: Readonly<Record<string, { tile: Tile; solid?: true }>> = {
   "_": { tile: Tile.Deck },
   "#": { tile: Tile.Wall, solid: true },
   "x": { tile: Tile.Grass, solid: true },
+  "v": { tile: Tile.Chasm, solid: true },
 };
 
 const BESIDE: ReadonlyArray<readonly [number, number]> = [
@@ -79,6 +81,7 @@ export function buildWorld(key: WorldKey, def: MapDef = MAPS[key]): World {
     key,
     name: def.name,
     safe: def.safe === true,
+    pvp: def.pvp === true,
     underground: def.underground === true,
     w,
     h,
@@ -88,10 +91,14 @@ export function buildWorld(key: WorldKey, def: MapDef = MAPS[key]): World {
     rocks: [],
     burns: [],
     altars: [],
+    barriers: [],
+    shut: new Set(),
     monsters: [],
     corpses: [],
+    dues: [],
     ground: [],
     npcs: [],
+    pets: [],
     respawns: [],
     shots: [],
     structures: [],
@@ -100,7 +107,12 @@ export function buildWorld(key: WorldKey, def: MapDef = MAPS[key]): World {
     explored: new Uint8Array(w * h),
     mobPosts: [],
   };
-  for (const t of [...things, ...(def.things ?? [])]) put(world, t, t.x, t.y);
+  const ids = new Map<number, string>();
+  for (const t of [...things, ...(def.things ?? [])]) {
+    put(world, t, t.x, t.y);
+    if (t.is === "barrier" && t.id) ids.set(t.y * w + t.x, t.id);
+  }
+  groupBarriers(world, ids);
   applyStructureSolidity(world);
   return world;
 }
@@ -146,6 +158,16 @@ function put(w: World, t: Thing, x: number, y: number): void {
       });
       return;
     }
+    case "pier":
+      w.portals.push({
+        x: centre(x), y: centre(y), dest: HOME, label: "aboard your ship", look: t.look ?? "pier", span: 1, ship: t.ship,
+      });
+      return;
+    case "barrier":
+      w.barriers.push({ id: nextEntityId(), kind: t.kind, tx: x, ty: y, group: 0, openS: 0, turnedS: Infinity, look: t.look });
+      w.solid[y][x] = !isWay(t.kind);
+      if (t.kind === "ford") w.tile[y][x] = Tile.Water;
+      return;
     case "burn":
       w.burns.push({ tx: x, ty: y, el: t.el, phase: ((x * 7 + y * 13) % 10) / 10, look: t.look });
       return;
@@ -154,7 +176,7 @@ function put(w: World, t: Thing, x: number, y: number): void {
       w.solid[y][x] = true;
       return;
     case "treasure":
-      w.structures.push({ id: nextEntityId(), key: "treasure", tx: x, ty: y, anim: 0, prize: t.prize, look: t.look });
+      w.structures.push({ id: nextEntityId(), key: "treasure", tx: x, ty: y, anim: 0, prize: t.prize, locked: t.locked, look: t.look });
       w.solid[y][x] = true;
       return;
     case "structure": {

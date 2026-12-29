@@ -8,6 +8,7 @@ import { clearBlows } from "./systems/blows.ts";
 import { sound } from "./systems/fxEvents.ts";
 import { clearMonsterSpells } from "./systems/monsterSpells.ts";
 import { resetPlayerState } from "./systems/playerState.ts";
+import { shipAboard, shipToPort, shore } from "./systems/sea.ts";
 import { buildWorld } from "./world/build.ts";
 import { portalSpawn, worldSpawn } from "./world/collision.ts";
 import { placeWalker } from "./world/grid.ts";
@@ -24,16 +25,17 @@ export interface Game {
   opened: string[];
 }
 
-/** The player's own map, where their chests and workshops stand. */
+/** The player's own map: their ship, where their chests stand. */
 export function homeWorld(g: Game): World {
   return g.worlds[HOME];
 }
 
+/** Is the player on it? A friend's deck is not home: what stands there is theirs. */
 export function onHome(g: Game): boolean {
-  return g.current.key === HOME;
+  return g.current === homeWorld(g);
 }
 
-/** Every storage chest at home: workshops and shops reach into all of them. */
+/** Every storage chest aboard: workshops and shops reach into all of them. */
 export function homeChests(g: Game): Bag[] {
   const out: Bag[] = [];
   for (const s of homeWorld(g).structures) {
@@ -62,7 +64,7 @@ export function populateAll(worlds: Record<WorldKey, World>): void {
 
 /** The banner on arrival. */
 export function zoneText(w: World): string {
-  return `${w.name}  (${w.safe ? "safe" : "dangerous"})`;
+  return `${w.name}  (${w.safe ? "safe" : w.pvp ? "dangerous, players may fight" : "dangerous"})`;
 }
 
 /** A brand new character, on a brand new sea. */
@@ -94,13 +96,16 @@ function arrive(g: Game, world: World, at: Vec): void {
   P.gather = null;
 }
 
-/** Cross to another map. You step out beside the portal that leads back, the
+/** Cross to another map. You step out beside the way that leads back, the
  *  nearest one if there are several. */
 export function travelTo(g: Game, dest: WorldKey): void {
   const target = g.worlds[dest];
+  const from = g.current.key;
   const P = g.player;
   const away = (pt: Vec): number => Math.hypot(pt.x - P.x, pt.y - P.y);
-  const back = target.portals.filter((pt) => pt.dest === g.current.key).sort((a, b) => away(a) - away(b))[0];
+  const back = target.portals
+    .filter((pt) => (pt.dest === "shore" ? shore(shipAboard()) : pt.dest) === from)
+    .sort((a, b) => away(a) - away(b))[0];
   arrive(g, target, back ? portalSpawn(target, back) : worldSpawn(target));
   P.tpCd = 1.6;
   g.tpFlash = 1;
@@ -108,9 +113,20 @@ export function travelTo(g: Game, dest: WorldKey): void {
   sound("portal");
 }
 
-/** The dead wake up in town, whole, in the place set for it. */
+/** Calm the deck: whatever climbed aboard is gone, and nothing drifts by. */
+export function clearDeck(g: Game): void {
+  const deck = homeWorld(g);
+  deck.passage = undefined;
+  deck.monsters.length = 0;
+  deck.safe = MAPS[HOME].safe === true;
+}
+
+/** The dead wake up in town, whole, in the place set for it. The ship comes
+ *  back by itself, so there is something to fetch the backpack with. */
 export function respawnInTown(g: Game): void {
   const town = g.worlds[TOWN];
+  shipToPort();
+  clearDeck(g);
   arrive(g, town, town.wake ?? worldSpawn(town));
   const P = g.player;
   P.hp = P.maxhp;

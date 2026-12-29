@@ -4,7 +4,7 @@
 import type { SfxId } from "../systems/fxEvents.ts";
 export type { SfxId };
 
-export type AmbientId = "sea" | "cave" | "town";
+export type AmbientId = "sea" | "cave" | "town" | "rain";
 
 /** Seconds per sound. */
 const LEN: Readonly<Record<SfxId, number>> = {
@@ -12,9 +12,10 @@ const LEN: Readonly<Record<SfxId, number>> = {
   levelup: 1.0, skillup: 0.5, chop: 0.2, mine: 0.22, heal: 0.7, buff: 0.5, mire: 0.6, fury: 0.65,
   cast: 0.5, rune: 0.8, portal: 1.0, eat: 0.3, coins: 0.55, reward: 0.9, splash: 0.55,
   build: 0.55, forge: 0.7, chime: 0.8, mobheal: 0.5,
+  thunder: 2.6, paper: 0.6, burn: 1.0, freeze: 0.8, crumble: 0.9, gust: 1.1, gate: 1.0,
 };
 
-export const AMBIENT_LOOP_S: Readonly<Record<AmbientId, number>> = { sea: 12, cave: 14, town: 16 };
+export const AMBIENT_LOOP_S: Readonly<Record<AmbientId, number>> = { sea: 12, cave: 14, town: 16, rain: 9 };
 
 function rng(seed: number): () => number {
   let a = seed >>> 0;
@@ -287,6 +288,42 @@ export function renderSfx(id: SfxId, sr: number): Float32Array {
       tone(o, sr, { dur: 0.45, f0: 440, f1: 660, atk: 0.06, tau: 0.2, amp: 0.5 });
       tone(o, sr, { dur: 0.4, f0: 880, f1: 1320, atk: 0.08, tau: 0.16, amp: 0.15 });
       break;
+    case "thunder":
+      noise(o, sr, { dur: 0.35, tau: 0.09, lp0: 2600, lp1: 500, amp: 0.7, seed: 42 });
+      noise(o, sr, { at: 0.12, dur: 2.4, atk: 0.08, tau: 0.8, lp0: 320, lp1: 90, amp: 1, seed: 43 });
+      noise(o, sr, { at: 0.7, dur: 1.6, atk: 0.2, tau: 0.5, lp0: 220, lp1: 70, amp: 0.7, seed: 44 });
+      break;
+    case "paper":
+      [0, 0.13, 0.27, 0.4].forEach((at, k) => {
+        noise(o, sr, { at, dur: 0.16, atk: 0.02, tau: 0.05, lp0: 7000, hp: 1800, amp: 0.5 + 0.12 * k, seed: 45 + k });
+      });
+      break;
+    case "burn": {
+      noise(o, sr, { dur: 0.95, atk: 0.15, tau: 0.4, lp0: 700, lp1: 2400, amp: 0.6, seed: 50 });
+      const r = rng(51);
+      for (let k = 0; k < 9; k++) noise(o, sr, { at: 0.05 + r() * 0.8, dur: 0.03, tau: 0.008, hp: 2200, amp: 0.7, seed: 52 + k });
+      break;
+    }
+    case "freeze":
+      bell(o, sr, 0, 2100, 0.4, [[1, 1, 0.12], [1.51, 0.6, 0.1], [2.3, 0.4, 0.07]]);
+      noise(o, sr, { dur: 0.7, atk: 0.1, tau: 0.25, lp0: 6000, hp: 2500, amp: 0.35, seed: 62 });
+      for (const [k, at] of [0.12, 0.2, 0.33, 0.41].entries()) noise(o, sr, { at, dur: 0.05, tau: 0.012, hp: 3000, amp: 0.6, seed: 63 + k });
+      break;
+    case "crumble": {
+      tone(o, sr, { dur: 0.3, f0: 95, f1: 45, tau: 0.1, amp: 1 });
+      const r = rng(70);
+      for (let k = 0; k < 8; k++) noise(o, sr, { at: 0.02 + r() * 0.6, dur: 0.14, tau: 0.04, lp0: 900 + r() * 900, lp1: 300, amp: 0.55, seed: 71 + k });
+      break;
+    }
+    case "gust":
+      noise(o, sr, { dur: 1.05, atk: 0.35, tau: 0.45, lp0: 500, lp1: 1900, hp: 180, amp: 1, seed: 80 });
+      tone(o, sr, { dur: 0.9, f0: 340, f1: 620, atk: 0.3, tau: 0.35, amp: 0.12, vib: 0.05, vibHz: 5 });
+      break;
+    case "gate":
+      noise(o, sr, { dur: 0.75, atk: 0.05, tau: 0.5, lp0: 420, lp1: 260, amp: 0.9, seed: 81 });
+      for (let k = 0; k < 6; k++) noise(o, sr, { at: k * 0.12, dur: 0.05, tau: 0.015, lp0: 1300, hp: 300, amp: 0.5, seed: 82 + k });
+      tone(o, sr, { at: 0.76, dur: 0.2, f0: 80, f1: 50, tau: 0.07, amp: 1 });
+      break;
   }
   return finish(o, sr, 0.9);
 }
@@ -369,6 +406,25 @@ function townBed(o: Float32Array, sr: number, L: number): void {
   }
 }
 
+/** Rain on leaves and water: a steady hiss that breathes, and drops up close. */
+function rainBed(o: Float32Array, sr: number, L: number): void {
+  const r = rng(91);
+  const al = 1 - Math.exp((-2 * Math.PI * 5200) / sr);
+  const ah = Math.exp((-2 * Math.PI * 900) / sr);
+  let lp = 0, hp = 0, prev = 0;
+  for (let i = 0; i < o.length; i++) {
+    const w = r() * 2 - 1;
+    lp += al * (w - lp);
+    hp = ah * (hp + lp - prev);
+    prev = lp;
+    o[i] = hp * (0.34 + 0.06 * Math.sin((4 * Math.PI * i) / sr / L));
+  }
+  for (let k = 0; k < L * 14; k++) {
+    const f = 1500 + r() * 2600;
+    tone(o, sr, { at: r() * L, dur: 0.03, f0: f, f1: f * 0.7, tau: 0.007, amp: 0.1 + r() * 0.16, atk: 0.001 });
+  }
+}
+
 export function renderAmbient(id: AmbientId, sr: number): Float32Array {
   const L = AMBIENT_LOOP_S[id];
   const n = Math.round(L * sr);
@@ -376,6 +432,7 @@ export function renderAmbient(id: AmbientId, sr: number): Float32Array {
   const raw = new Float32Array(n + xf);
   if (id === "sea") seaBed(raw, sr, L);
   else if (id === "cave") caveBed(raw, sr, L);
+  else if (id === "rain") rainBed(raw, sr, L);
   else townBed(raw, sr, L);
   const out = new Float32Array(n);
   out.set(raw.subarray(0, n));

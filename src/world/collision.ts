@@ -36,16 +36,16 @@ export function blockedAt(w: World, px: number, py: number): boolean {
 export function groundBlocked(w: World, tx: number, ty: number): boolean {
   if (tx < 0 || ty < 0 || tx >= w.w || ty >= w.h) return true;
   const t = w.tile[ty][tx];
-  return t === Tile.Water || t === Tile.Wall;
+  return t === Tile.Water || t === Tile.Wall || t === Tile.Chasm;
 }
 
-/** True if the pixel sits on a sight-blocking tile (Wall) or off-map. Trees,
- *  rocks and water don't block sight, only proper walls do. */
+/** True if the pixel sits on a sight-blocking tile (a wall, a shut gate) or
+ *  off-map. Trees, rocks and water don't block sight. */
 function sightBlockedAt(w: World, px: number, py: number): boolean {
   const x = Math.floor(px / TILE);
   const y = Math.floor(py / TILE);
   if (x < 0 || y < 0 || x >= w.w || y >= w.h) return true;
-  return w.tile[y][x] === Tile.Wall;
+  return w.tile[y][x] === Tile.Wall || (w.shut.size > 0 && w.shut.has(y * w.w + x));
 }
 
 /** Straight-line visibility between two points, sampled every ~12px (half a tile — was 6 when a

@@ -7,12 +7,20 @@ import * as items from "../../src/items.ts";
 import * as D from "../../src/ui/dock.ts";
 import * as dockMod from "../../src/ui/dock.ts";
 import { hudText, wrapText, hudLines } from "../../src/ui/hud.ts";
-import * as PN from "../../src/ui/panels.ts";
-import { RESIZE_BAR, SCROLLBAR_W } from "../../src/ui/panels.ts";
+import * as WN from "../../src/ui/window.ts";
+import { RESIZE_BAR, SCROLLBAR_W } from "../../src/ui/window.ts";
 import * as I from "../../src/ui/icons.ts";
 import { SHOPS } from "../../src/entities/npcs.ts";
 import { mobileLayout, sheetSlots, sheetBand } from "../../src/ui/mobile.ts";
 import { skills } from "../../src/systems/skills.ts";
+import { DIAMOND_KEYS } from "../../src/content/companions.ts";
+import { PIECE_KEYS } from "../../src/content/sea.ts";
+import { setSail } from "../../src/intents/sea.ts";
+import {
+  chooseCompanion, companionFell, companionUp, gainDiamond, offerCompanion,
+} from "../../src/systems/companion.ts";
+import { gainPiece, sea } from "../../src/systems/sea.ts";
+import type { Hotspot } from "../../src/ui/window.ts";
 
 section("every window draws at every size", () => {
   const g = createGame();
@@ -31,6 +39,9 @@ section("every window draws at every size", () => {
       "wardrobe",
       "test",
       "exchange",
+      "map",
+      "ship",
+      "companion",
     ]) {
       const ui = uiState({ windows: [{ kind, offset: { x: 0, y: 0 } }] });
       let threw = "";
@@ -289,14 +300,14 @@ section("the build panel grows to hold its rows", () => {
 
 section("a container window can be dragged shorter", () => {
   PR.setPanelRows("bag", 0);
-  ok(PN.visibleRows("bag", 4) === 4, "by default a window shows every row it has");
+  ok(WN.visibleRows("bag", 4) === 4, "by default a window shows every row it has");
   PR.setPanelRows("bag", 2);
-  ok(PN.visibleRows("bag", 4) === 2, "…and the chosen count when one has been set");
-  ok(PN.visibleRows("bag", 1) === 1, "…clamped to what the container actually holds");
+  ok(WN.visibleRows("bag", 4) === 2, "…and the chosen count when one has been set");
+  ok(WN.visibleRows("bag", 1) === 1, "…clamped to what the container actually holds");
   PR.setPanelRows("bag", 99);
-  ok(PN.visibleRows("bag", 4) === 4, "…so an oversized preference cannot invent rows");
+  ok(WN.visibleRows("bag", 4) === 4, "…so an oversized preference cannot invent rows");
   PR.setPanelRows("bag", -3);
-  ok(PN.visibleRows("bag", 4) === 4, "…and a nonsense one falls back to showing everything");
+  ok(WN.visibleRows("bag", 4) === 4, "…and a nonsense one falls back to showing everything");
   PR.setPanelRows("bag", 0);
 });
 
@@ -728,4 +739,33 @@ section("a long shop list scrolls instead of shrinking to a ribbon", () => {
   const hs = frame().hs;
   const stray = hs.filter((x) => x.y + x.h <= sheets[0].y || x.y >= sheets[0].y + sheets[0].h);
   ok(stray.length === 0, "no hitbox survives outside the viewport it was clipped to");
+});
+
+section("the map, the ship and the companion, whatever state they are in", () => {
+  const g = createGame();
+  const draw = (kind: string, part: Record<string, unknown> = {}, sheet = false): Hotspot[] => {
+    const hotspots: Hotspot[] = [];
+    const ui = uiState({ windows: [{ kind, offset: { x: 0, y: 0 } }], ...part });
+    const hud = { ctx: ctx2d(), scale: 2, screenW: sheet ? 1600 : 1200, screenH: sheet ? 700 : 900, touchInput: sheet, fixedChrome: sheet };
+    drawWindows({ hud, ui, game: g, hotspots, ...(sheet ? { sheets: [{ x: 100, y: 80, w: 1300, h: 600 }] } : {}) });
+    return hotspots;
+  };
+  const alone = draw("map").length;
+  PIECE_KEYS.forEach(gainPiece);
+  ok(draw("map").length === alone + PIECE_KEYS.length - 1, "every piece of the map can be picked, and nothing tells how many there are to find");
+  for (const k of PIECE_KEYS) draw("map", { chartPick: k });
+  draw("map", { chartPick: "isle" }, true);
+  setSail(g, "isle");
+  draw("map");
+  draw("ship");
+  ok(sea().voyage !== null, "under way");
+  offerCompanion();
+  ok(draw("companion").length > 9, "nine to choose from");
+  chooseCompanion("cat", 2, 1);
+  DIAMOND_KEYS.forEach(gainDiamond);
+  ok(draw("companion").length > DIAMOND_KEYS.length, "every diamond can be set");
+  draw("companion", {}, true);
+  companionFell();
+  draw("companion");
+  ok(!companionUp(), "also after it fell");
 });

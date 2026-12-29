@@ -15,7 +15,7 @@ const TABLE = {
   sailor: {
     name: "Old Sailor", title: "Sailor", look: "sailor",
     role: "talk", talk: "sailor",
-    voice: ["Fog's thick tonight.", "She drew every one of them, you know."],
+    voice: ["Fog's thick tonight.", "Big as an island, she is."],
   },
   armourer: {
     name: "Armourer", title: "Armourer", look: "armourer",

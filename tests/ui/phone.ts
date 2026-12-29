@@ -1,7 +1,7 @@
 import { ctx2d, drawWindows, ok, section, uiState } from "../kit.ts";
 import * as MB from "../../src/ui/mobile.ts";
 import { mobileLayout, sheetSlots, sheetBand } from "../../src/ui/mobile.ts";
-import * as PN from "../../src/ui/panels.ts";
+import * as WN from "../../src/ui/window.ts";
 import { createGame } from "../../src/game.ts";
 import { resetPanelPrefs } from "../../src/systems/panelPrefs.ts";
 import * as items from "../../src/items.ts";
@@ -180,27 +180,27 @@ section("the strip goes to the FIRST pack, whatever the z-order says", () => {
   const mk = (kind, seq, extra = {}) => ({ kind, seq, ...extra });
   const bag = mk("bag", 0),
     sub = mk("container", 1);
-  ok(PN.stripCandidate([bag, sub]) === bag, "the backpack from the tab takes the strip, not the pack opened inside it");
-  ok(PN.stripCandidate([sub, bag]) === bag, "…and it keeps it after the other pack is raised over it");
-  ok(PN.stripCandidate([mk("loot", 0), bag]) === bag, "a corpse never takes the strip, even when it was opened first");
+  ok(WN.stripCandidate([bag, sub]) === bag, "the backpack from the tab takes the strip, not the pack opened inside it");
+  ok(WN.stripCandidate([sub, bag]) === bag, "…and it keeps it after the other pack is raised over it");
+  ok(WN.stripCandidate([mk("loot", 0), bag]) === bag, "a corpse never takes the strip, even when it was opened first");
   ok(
-    PN.stripCandidate([mk("stash", 0), bag]) === bag,
+    WN.stripCandidate([mk("stash", 0), bag]) === bag,
     "a storage chest never takes the strip either, even opened first…",
   );
   ok(
-    PN.stripCandidate([mk("stash", 0)]) === undefined,
+    WN.stripCandidate([mk("stash", 0)]) === undefined,
     "…and alone it takes NO strip, so it opens as the full-width sheet it needs",
   );
   ok(
-    PN.stripCandidate([mk("floor", 0)]) === undefined,
+    WN.stripCandidate([mk("floor", 0)]) === undefined,
     "…same for a bag left lying on the ground: somewhere you go, not something you carry",
   );
-  ok(PN.stripCandidate([mk("shop", 0), mk("skills", 1)]) === undefined, "…nor does anything that is not a pack");
+  ok(WN.stripCandidate([mk("shop", 0), mk("skills", 1)]) === undefined, "…nor does anything that is not a pack");
   ok(
-    PN.stripCandidate([mk("bag", 0, { stripOut: true }), sub]) === sub,
+    WN.stripCandidate([mk("bag", 0, { stripOut: true }), sub]) === sub,
     "…and a pack torn out of the strip hands it to the next one",
   );
-  ok(PN.stripCandidate([]) === undefined, "no windows, no strip");
+  ok(WN.stripCandidate([]) === undefined, "no windows, no strip");
 });
 
 section("the strip sits hard against the glass", () => {
@@ -390,7 +390,7 @@ section("the phone deck carries the combat controls", () => {
     ok(d.swap.w > 0, `${name}: the swap still gets real width after the two new buttons`);
   }
   ok(port.edit.y > port.topH, "portrait: EDIT moved off the strip into the drop-down");
-  ok(port.edit.y > port.tabs[0].y, "…onto the grid's second row, below the five panel tabs");
+  ok(port.edit.y > port.tabs[0].y, "…onto the grid's second row, below the panel tabs");
   ok(port.chat.y === port.edit.y && port.chat.x < port.edit.x, "…with CHAT beside it, first on that row");
   ok(land.edit.y > land.tabs[0].y, "landscape: likewise");
 });
@@ -400,16 +400,16 @@ section("the drop-down is a grid", () => {
     ["portrait", mob.mobileLayout(1080, 2400, 3, 0, 0)],
     ["landscape", mob.mobileLayout(2400, 1080, 3, 0, 0)],
   ]) {
-    const cells = [...d.tabs, d.chat, d.edit];
-    ok(cells.length === 7, `${name}: seven cells live in the drop-down`);
+    const cells = [...d.tabs, d.chat, d.edit, d.look, d.opts];
+    ok(cells.length === 12, `${name}: twelve cells live in the drop-down`);
     const rows = new Set(cells.map((c) => c.y));
     ok(rows.size === 2, `${name}: laid out on two rows, not one long one`);
     const cols = new Set(d.tabs.map((c) => c.x));
-    ok(cols.size === 5, `${name}: five to a row`);
+    ok(cols.size === 6, `${name}: six to a row, and none left empty`);
     const min = mob.TOUCH_MIN_CSS * 3;
     ok(
       cells.every((c) => c.w >= min * 0.9 && c.h >= min),
-      `${name}: every cell is still thumb-sized — which a seven-wide row would not be`,
+      `${name}: every cell is still thumb-sized`,
     );
     let clear = true;
     for (let i = 0; i < cells.length; i++) {
@@ -578,10 +578,5 @@ section("the strip that changes the hotbar", () => {
         `${tag}: …with the minus and plus each finger-wide (${Math.round(third / dpr)} CSS px)`,
       );
     }
-    const d6 = MB.mobileLayout(Math.round(w * dpr), Math.round(h * dpr), dpr, 0, 0, 6);
-    ok(
-      [...d6.tabs, d6.chat, d6.edit, d6.look].length === 8,
-      `${w}x${h}@${dpr}: the drop-down keeps its last two cells free for later`,
-    );
   }
 });

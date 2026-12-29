@@ -1,4 +1,4 @@
-/** Building system: structure catalog, tiers, affordability, free-form placement. */
+/** Buildings: what stands on the ship and in the town, what it costs, and putting it down. */
 import { TILE } from "../config.ts";
 import { sound, floatSelf } from "./fxEvents.ts";
 import { dist } from "../util.ts";
@@ -18,9 +18,10 @@ export type Tier = 1 | 2 | 3;
 
 export interface TierDef {
   /** Full cost of reaching this tier — NOT the difference from the one below.
-   *  Upgrading is meant to be a second building project, not a discount. */
-  cost: Cost;
-  /** What this tier adds, shown in the build panel. */
+   *  Upgrading is meant to be a second building project, not a discount.
+   *  Absent on a workshop: nobody builds those. */
+  cost?: Cost;
+  /** What this tier adds. */
   desc: string;
 }
 
@@ -40,24 +41,27 @@ export interface StructDef {
   tiers: readonly TierDef[];
 }
 
-export type StructKey = "forge" | "tower" | "dummy" | "range" | "chest";
+/** A workshop of the town. Everybody shares it, and how good it is depends on
+ *  who asks: on how many islands they have discovered (systems/sea.ts). */
+export type Workshop = "forge" | "tower";
+export type StructKey = Workshop | "dummy" | "range" | "chest";
 
-/** The catalog of what can be built. */
+/** Everything that can stand somewhere. */
 export const STRUCTS: Record<StructKey, StructDef> = {
   forge: {
     name: "Forge", solid: true,
     tiers: [
-      { cost: { wood: 50, stone: 20 }, desc: "Smelt looted gear into iron · craft arrows" },
-      { cost: { stone: 100, wood: 50, iron: 8 }, desc: "The same gear now yields steel" },
-      { cost: { wood: 100, iron: 64, stone: 100, steel: 5 }, desc: "Cut Essential Gems from trophies" },
+      { desc: "Smelts looted gear into iron and makes arrows" },
+      { desc: "The same gear now yields steel" },
+      { desc: "Cuts Essential Gems from trophies" },
     ],
   },
   tower: {
     name: "Alchemy Tower", solid: true,
     tiers: [
-      { cost: { wood: 50, stone: 30 }, desc: "Research tier I crystals" },
-      { cost: { wood: 100, stone: 100, iron: 40, steel: 12 }, desc: "Unlocks tier II crystals" },
-      { cost: { wood: 1000, stone: 1000, iron: 200, essentialGem: 50, steel: 125 }, desc: "Unlocks tier III crystals" },
+      { desc: "Sells tier I crystals" },
+      { desc: "Sells tier II crystals" },
+      { desc: "Sells tier III crystals" },
     ],
   },
   dummy: {
@@ -84,7 +88,8 @@ export const STRUCTS: Record<StructKey, StructDef> = {
   },
 };
 
-export const STRUCT_KEYS: StructKey[] = ["forge", "tower", "dummy", "range", "chest"];
+/** The build menu: what a player may put on their ship. */
+export const STRUCT_KEYS: readonly StructKey[] = ["dummy", "range", "chest"];
 
 /** Slots a Storage Chest holds at each tier. */
 export const CHEST_SLOTS: readonly number[] = [10, 50, 100];
@@ -106,11 +111,10 @@ export function maxTier(key: string): number {
 /** Cost of the NEXT tier above `tier`, or null when already at the top. */
 export function upgradeCost(key: string, tier: number): Cost | null {
   const def = STRUCTS[key as StructKey];
-  if (!def || tier >= def.tiers.length) return null;
-  return def.tiers[tier].cost;
+  return def?.tiers[tier]?.cost ?? null;
 }
 
-/** How many of `key` already stand at home. */
+/** How many of `key` already stand on the ship. */
 export function countOwned(home: World, key: string): number {
   let n = 0;
   for (const s of home.structures) if (s.key === key) n++;
@@ -128,13 +132,6 @@ export function buildCost(key: string, owned = 0): Cost {
   const out: Cost = {};
   for (const [k, v] of Object.entries(base) as [keyof Cost, number][]) out[k] = v * mult;
   return out;
-}
-
-/** Highest tier of `key` standing at home, or 0 if there is none. */
-export function bestTier(home: World, key: string): number {
-  let best = 0;
-  for (const s of home.structures) if (s.key === key) best = Math.max(best, tierOf(s));
-  return best;
 }
 
 /** Costs draw from the backpack plus EVERY Storage Chest. */

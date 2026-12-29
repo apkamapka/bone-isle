@@ -1,5 +1,15 @@
 import { ok, section } from "../kit.ts";
 import * as chat from "../../src/systems/chat.ts";
+import { SOCKETS_MAX } from "../../src/content/companions.ts";
+import { PIECE_KEYS } from "../../src/content/sea.ts";
+import { createGame } from "../../src/game.ts";
+import { setSail } from "../../src/intents/sea.ts";
+import { companion } from "../../src/systems/companion.ts";
+import { ELEMENTS } from "../../src/systems/elements.ts";
+import { sea } from "../../src/systems/sea.ts";
+import { skyOver } from "../../src/systems/sky.ts";
+import { isAttuned } from "../../src/systems/tower.ts";
+import { testCommand } from "../../src/testCommands.ts";
 
 section("chat", () => {
   chat.resetChat();
@@ -68,4 +78,26 @@ section("chat", () => {
   ok(chat.overlayLines().length === 0, "…and old lines leave the world");
   ok(chat.chatLines().length === 20, "…without leaving the log");
   chat.resetChat();
+});
+
+section("the test commands", () => {
+  const g = createGame();
+  ok(testCommand(g, "hello there") === null && testCommand(g, "constructor") === null && testCommand(g, "/nothing") === null,
+    "whatever is no command is something to say");
+  testCommand(g, "/map");
+  ok(sea().pieces.length === PIECE_KEYS.length, "/map gives every piece");
+  setSail(g, "isle");
+  testCommand(g, "/land");
+  ok(sea().voyage!.left <= 1, "/land ends a voyage");
+  testCommand(g, "/hour 0");
+  testCommand(g, "/weather storm");
+  ok(skyOver("port").light === 0 && skyOver("port").weather === "storm", "/hour and /weather set the sky");
+  testCommand(g, "/hour 12");
+  testCommand(g, "/weather clear");
+  ok(skyOver("port").light === 1 && skyOver("port").weather === null, "either way");
+  testCommand(g, "/hour");
+  testCommand(g, "/weather");
+  testCommand(g, "/awake");
+  testCommand(g, "/pet");
+  ok(ELEMENTS.every(isAttuned) && companion().offered && companion().sockets === SOCKETS_MAX, "/awake and /pet do what they say");
 });

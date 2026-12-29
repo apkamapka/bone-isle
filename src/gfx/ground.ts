@@ -9,6 +9,9 @@
  *
  * The screen is filled from blocks of 16x16 tiles painted once and kept. Only
  * animated tiles, like water, are drawn anew every frame.
+ *
+ * A drawing can have a second sheet, the same things in the same places drawn
+ * for the dark: public/maps/<name>-night.png. It fades in at dusk.
  */
 import { TILE } from "../config.ts";
 import { MAPS } from "../content/maps.ts";
@@ -25,9 +28,14 @@ export interface MapSprite {
   h: number;
   frames?: number;
   fps?: number;
+  /** At night, when it moves differently then: a house with its lamps lit. */
+  night?: { frames: number; fps: number };
   /** The point of the frame that stands on the ground. */
   ax: number;
   ay: number;
+  /** Where its light comes from in the dark: x and y from the ground point, and
+   *  how far it reaches. */
+  lamps?: readonly (readonly [x: number, y: number, r: number])[];
 }
 
 /** One of those, with its ground point on the map, in px. */
@@ -35,6 +43,10 @@ export type Placed = readonly [sprite: string, x: number, y: number];
 
 export interface MapPicture {
   sheet: HTMLCanvasElement;
+  /** The sheet for the dark: "none", or not here yet. */
+  night: HTMLCanvasElement | "none" | "wanted" | "loading";
+  /** The sheet itself was drawn for the dark: the night adds little to it. */
+  dark: boolean;
   /** Tiles in a row of the sheet. */
   cols: number;
   /** Bottom first. 0 is nothing, n is tile n - 1 of the sheet. */
@@ -60,11 +72,16 @@ interface PictureFile {
   flat?: Placed[];
   standing?: Placed[];
   beyond?: number;
+  /** There is a <name>-night.png. */
+  night?: true;
+  dark?: true;
 }
 
 function unpack(file: PictureFile, sheet: HTMLCanvasElement): MapPicture {
   return {
     sheet,
+    night: file.night ? "wanted" : "none",
+    dark: file.dark === true,
     cols: file.cols,
     layers: file.layers.map((b64) => {
       const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -91,7 +108,7 @@ export function pictureOf(w: World): MapPicture | null {
     if (pictures.size < KEEP) break;
     pictures.delete(old);
   }
-  blocks.clear();
+  for (const b of blocks) b.clear();
   const name = MAPS[w.key].picture;
   if (!name) {
     const p = standInTiles(w);
@@ -108,21 +125,37 @@ export function pictureOf(w: World): MapPicture | null {
   return null;
 }
 
+function loadSheet(name: string): Promise<HTMLCanvasElement> {
+  return new Promise((ok, bad) => {
+    const i = new Image();
+    i.onload = () => ok(painted(i.naturalWidth, i.naturalHeight, (x) => x.drawImage(i, 0, 0)));
+    i.onerror = () => bad(new Error("no picture"));
+    i.src = `./maps/${name}.png`;
+  });
+}
+
 async function load(name: string, w: World): Promise<MapPicture> {
-  const [file, img] = await Promise.all([
+  const [file, sheet] = await Promise.all([
     fetch(`./maps/${name}.json`).then((r) => {
       if (!r.ok) throw new Error(`${r.status}`);
       return r.json() as Promise<PictureFile>;
     }),
-    new Promise<HTMLImageElement>((ok, bad) => {
-      const i = new Image();
-      i.onload = () => ok(i);
-      i.onerror = () => bad(new Error("no picture"));
-      i.src = `./maps/${name}.png`;
-    }),
+    loadSheet(name),
   ]);
   if (file.w !== w.w || file.h !== w.h) throw new Error(`${file.w}x${file.h}, the map is ${w.w}x${w.h}`);
-  return unpack(file, painted(img.naturalWidth, img.naturalHeight, (x) => x.drawImage(img, 0, 0)));
+  return unpack(file, sheet);
+}
+
+/** The sheet for the dark, asked for when it first gets dark. */
+function nightSheet(w: World, p: MapPicture): HTMLCanvasElement | null {
+  if (p.night === "wanted") {
+    p.night = "loading";
+    loadSheet(`${MAPS[w.key].picture}-night`).then((c) => { p.night = c; }, (err: unknown) => {
+      p.night = "none";
+      console.warn(`map ${w.key} has no night sheet after all`, err);
+    });
+  }
+  return typeof p.night === "string" ? null : p.night;
 }
 
 /* ---------------------------------------------------------------- *
@@ -136,9 +169,11 @@ const BLOCKS_KEPT = 36;
 
 /** What to draw for a block, in order: painted ground, or tiles that move. */
 type Step = HTMLCanvasElement | readonly { x: number; y: number; tile: number }[];
-const blocks = new Map<string, Step[]>();
+/** By day, and from the sheet for the dark. */
+const blocks: readonly [Map<string, Step[]>, Map<string, Step[]>] = [new Map(), new Map()];
 
-/** Tiles with no see-through pixel: whatever is under one is never seen. */
+/** Tiles with no see-through pixel: whatever is under one is never seen. Both
+ *  sheets have the same shapes, so the day's answers for both. */
 const opaque = new WeakMap<MapPicture, Uint8Array>();
 
 function hides(p: MapPicture, tile: number): boolean {
@@ -158,7 +193,7 @@ function opaqueTiles(p: MapPicture): Uint8Array {
   return out;
 }
 
-function buildBlock(w: World, p: MapPicture, bx: number, by: number): Step[] {
+function buildBlock(w: World, p: MapPicture, sheet: HTMLCanvasElement, bx: number, by: number): Step[] {
   const steps: Step[] = [];
   let canvas: HTMLCanvasElement | null = null;
   let ctx: CanvasRenderingContext2D | null = null;
@@ -189,7 +224,7 @@ function buildBlock(w: World, p: MapPicture, bx: number, by: number): Step[] {
           ctx = canvas.getContext("2d")!;
           steps.push(canvas);
         }
-        ctx.drawImage(p.sheet, (tile % p.cols) * TILE, Math.floor(tile / p.cols) * TILE, TILE, TILE,
+        ctx.drawImage(sheet, (tile % p.cols) * TILE, Math.floor(tile / p.cols) * TILE, TILE, TILE,
           (x - x0) * TILE, (y - y0) * TILE, TILE, TILE);
       }
     }
@@ -203,20 +238,21 @@ function buildBlock(w: World, p: MapPicture, bx: number, by: number): Step[] {
   return steps;
 }
 
-function blockAt(w: World, p: MapPicture, bx: number, by: number): Step[] {
+function blockAt(w: World, p: MapPicture, sheet: HTMLCanvasElement, bx: number, by: number): Step[] {
+  const kept = blocks[sheet === p.sheet ? 0 : 1];
   const key = `${w.key}:${bx},${by}`;
-  let b = blocks.get(key);
+  let b = kept.get(key);
   if (b) {
     // Most recently used goes last; the first one is the first to go.
-    blocks.delete(key);
+    kept.delete(key);
   } else {
-    b = buildBlock(w, p, bx, by);
-    for (const old of blocks.keys()) {
-      if (blocks.size < BLOCKS_KEPT) break;
-      blocks.delete(old);
+    b = buildBlock(w, p, sheet, bx, by);
+    for (const old of kept.keys()) {
+      if (kept.size < BLOCKS_KEPT) break;
+      kept.delete(old);
     }
   }
-  blocks.set(key, b);
+  kept.set(key, b);
   return b;
 }
 
@@ -224,14 +260,40 @@ function blockAt(w: World, p: MapPicture, bx: number, by: number): Step[] {
 const SEA = "#0f3f52";
 const DARK = "#000";
 
-/** Draw the ground under a view whose top left corner is (camX, camY). */
+/** How far the night has fallen in the frame being drawn, 0 to 1. */
+let dusk = 0;
+
+/** The sheets to draw from, one over the other, and how strongly each shows. */
+function coats(p: MapPicture): readonly (readonly [sheet: HTMLCanvasElement, alpha: number])[] {
+  if (dusk <= 0 || typeof p.night === "string") return [[p.sheet, 1]];
+  return dusk >= 1 ? [[p.night, 1]] : [[p.sheet, 1], [p.night, dusk]];
+}
+
+/** Draw the ground under a view whose top left corner is (camX, camY). `night`
+ *  is how dark it is, and holds for the things drawn after it too. */
 export function drawGround(
-  ctx: CanvasRenderingContext2D, w: World, camX: number, camY: number, vw: number, vh: number, now: number,
+  ctx: CanvasRenderingContext2D, w: World, camX: number, camY: number, vw: number, vh: number, now: number, night = 0,
 ): void {
   ctx.fillStyle = w.underground ? DARK : SEA;
   ctx.fillRect(0, 0, vw, vh);
+  dusk = night;
   const p = pictureOf(w);
   if (!p) return;
+  if (dusk > 0) nightSheet(w, p);
+  for (const [sheet, alpha] of coats(p)) {
+    ctx.globalAlpha = alpha;
+    drawTiles(ctx, w, p, sheet, camX, camY, vw, vh, now);
+  }
+  ctx.globalAlpha = 1;
+  for (const [name, x, y] of p.flat) {
+    drawMapSprite(ctx, p, name, x - Math.round(camX), y - Math.round(camY), now);
+  }
+}
+
+function drawTiles(
+  ctx: CanvasRenderingContext2D, w: World, p: MapPicture, sheet: HTMLCanvasElement,
+  camX: number, camY: number, vw: number, vh: number, now: number,
+): void {
   const cx = Math.round(camX);
   const cy = Math.round(camY);
   const frame = (tile: number): number => {
@@ -239,7 +301,7 @@ export function drawGround(
     return a ? a.tiles[Math.floor(now * a.fps) % a.tiles.length] : tile;
   };
   const tileTo = (tile: number, dx: number, dy: number): void => {
-    ctx.drawImage(p.sheet, (tile % p.cols) * TILE, Math.floor(tile / p.cols) * TILE, TILE, TILE, dx, dy, TILE, TILE);
+    ctx.drawImage(sheet, (tile % p.cols) * TILE, Math.floor(tile / p.cols) * TILE, TILE, TILE, dx, dy, TILE, TILE);
   };
   if (p.beyond !== undefined) {
     const t = frame(p.beyond);
@@ -259,7 +321,7 @@ export function drawGround(
     for (let bx = bx0; bx <= bx1; bx++) {
       const ox = bx * BLOCK - cx;
       const oy = by * BLOCK - cy;
-      for (const step of blockAt(w, p, bx, by)) {
+      for (const step of blockAt(w, p, sheet, bx, by)) {
         if (!Array.isArray(step)) { ctx.drawImage(step as HTMLCanvasElement, ox, oy); continue; }
         for (const c of step as Exclude<Step, HTMLCanvasElement>) {
           const dx = ox + c.x;
@@ -269,7 +331,6 @@ export function drawGround(
       }
     }
   }
-  for (const [name, x, y] of p.flat) drawMapSprite(ctx, p, name, x - cx, y - cy, now);
 }
 
 /** Draw a named thing from the map's sheet with its ground point at (sx, sy).
@@ -279,7 +340,13 @@ export function drawMapSprite(
 ): boolean {
   const s = p.sprites[name];
   if (!s) return false;
-  const f = s.frames && s.frames > 1 ? Math.floor(now * (s.fps ?? 8)) % s.frames : 0;
-  ctx.drawImage(p.sheet, s.x + f * s.w, s.y, s.w, s.h, Math.round(sx - s.ax), Math.round(sy - s.ay), s.w, s.h);
+  const was = ctx.globalAlpha;
+  for (const [sheet, alpha] of coats(p)) {
+    const { frames = 1, fps = 8 } = (sheet === p.night && s.night) || s;
+    const f = frames > 1 ? Math.floor(now * fps) % frames : 0;
+    ctx.globalAlpha = was * alpha;
+    ctx.drawImage(sheet, s.x + f * s.w, s.y, s.w, s.h, Math.round(sx - s.ax), Math.round(sy - s.ay), s.w, s.h);
+  }
+  ctx.globalAlpha = was;
   return true;
 }

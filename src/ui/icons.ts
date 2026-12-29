@@ -11,7 +11,7 @@ import { piece } from "../gfx/sheets.ts";
 export const ICON_SRC = 16;
 
 export type ControlIcon =
-  | "build" | "skills" | "equip" | "bag" | "quest" | "atk" | "options"
+  | "build" | "skills" | "equip" | "bag" | "quest" | "map" | "ship" | "companion" | "atk" | "options"
   /* Whether you follow what you are fighting. */
   | "chase" | "stand"
   /* The PvP marks: on the button, and beside the head of whoever wears one. */
@@ -103,6 +103,27 @@ const GLYPHS: Record<ControlIcon, readonly Cell[]> = {
     [3, 3, 6, 6, 1],
     [4, 4, 4, 1, 0], [4, 6, 4, 1, 0],
     [1, 9, 10, 2, 1], [1, 9, 10, 1, 2],
+  ],
+  /* A sheet folded twice, with a way marked on it. */
+  map: [
+    [0, 2, 4, 8, 1], [4, 3, 4, 8, 2], [8, 2, 4, 8, 1],
+    [0, 2, 4, 1, 2], [8, 2, 4, 1, 2],
+    [1, 7, 1, 1, 0], [3, 6, 1, 1, 0], [5, 6, 1, 1, 0], [7, 5, 1, 1, 0],
+    [9, 4, 1, 1, 0], [10, 5, 1, 1, 0], [9, 6, 1, 1, 0], [10, 3, 1, 1, 0],
+  ],
+  /* A hull, a mast and one full sail. */
+  ship: [
+    [5, 0, 1, 8, 1],
+    [6, 1, 2, 6, 2], [8, 2, 1, 5, 2], [9, 3, 1, 3, 2],
+    [3, 2, 1, 5, 1], [2, 4, 1, 3, 1],
+    [0, 8, 12, 1, 1], [1, 9, 10, 1, 1], [2, 10, 8, 1, 1], [0, 8, 12, 1, 2],
+    [2, 11, 2, 1, 0], [6, 11, 2, 1, 0],
+  ],
+  /* A paw. */
+  companion: [
+    [1, 3, 2, 3, 1], [4, 1, 2, 3, 1], [7, 1, 2, 3, 1], [10, 3, 1, 3, 1], [9, 4, 1, 2, 1],
+    [1, 3, 2, 1, 2], [4, 1, 2, 1, 2], [7, 1, 2, 1, 2],
+    [4, 6, 4, 1, 2], [3, 7, 6, 3, 1], [2, 9, 3, 2, 1], [7, 9, 3, 2, 1],
   ],
   /* Crossed swords. Two diagonals of stepped cells rather than a rotation:
    * fillRect cannot rotate, and a stair-stepped diagonal is what pixel art

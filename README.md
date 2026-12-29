@@ -2,7 +2,7 @@
 
 Gra (`xebeka.com/play/`) i strona (`xebeka.com`) w jednym repo. Vercel buduje obie przy każdym commicie na `main`.
 
-W grze jest teraz sam silnik: cztery małe mapy próbne, pięć potworów, sześciu mieszkańców i obrazki rysowane kodem. Właściwa zawartość przychodzi w paczkach.
+W grze jest teraz sam silnik, ale da się nim przejść całą drogę: port, statek, rejs, trzy wyspy i jaskinia. Wszystko to mapy próbne i obrazki rysowane kodem. Właściwa zawartość przychodzi w paczkach.
 
 ## Komendy
 
@@ -17,7 +17,7 @@ npm run build:site               to samo, co buduje Vercel
 
 | Folder | Co w nim jest |
 |---|---|
-| `src/content/` | Zawartość gry, same dane: przedmioty, potwory, mieszkańcy, mapy, zadania, stroje, rozmowy, teksty w 4 językach |
+| `src/content/` | Zawartość gry, same dane: przedmioty, potwory, mieszkańcy, mapy, morze i statek, przeszkody, kompani, zadania, stroje, rozmowy, teksty w 4 językach |
 | `src/systems/`, `src/intents/`, `src/tick/`, `src/entities/`, `src/world/` | Zasady gry. Niczego nie rysują, więc ruszą też na serwerze |
 | `src/gfx/`, `src/ui/`, `src/main.ts`, `src/input.ts`, `src/sound/` | Rysowanie, okna, sterowanie, dźwięk |
 | `src/gfx/standIns/` | Tymczasowe obrazki rysowane kodem. Znikają same, gdy w grze jest prawdziwy obrazek |
@@ -59,16 +59,89 @@ Powstaje arkusz w `public/sheets/` i jego spis w `src/content/sheets/`. Potem je
 | `fx-aura-guard` | runy użytkowe: guard, fury, mend, speed, slow, recall |
 | `fx-hit`, `fx-elite` | trafienie, aura elity |
 | `shot-arrow` | strzała w locie; `shot-web` to pocisk potwora, który ma w swoim wpisie `shot: "web"`. Rząd na kierunek |
-| `ui-build` | przyciski: build, skills, equip, bag, quest, atk, options, chase, stand, skull-white, skull-red, battle |
 | `portrait-sailor` | portret w rozmowie |
+| `sky-rain`, `sky-snow`, `sky-leaves`, `sky-fog` | pogoda: pętla 256x256, która łączy się sama ze sobą |
 
 Żywioły w nazwach: `fire` ogień, `ice` woda, `storm` błyskawica, `earth` ziemia, `shadow` wiatr. Czego nie ma na arkuszach, to rysuje kod.
 
-**Mapy.** Litery w `src/content/maps.ts` mówią, gdzie da się chodzić i co gdzie stoi. Wygląd maluje z kafelków osobny skrypt, przez `tools/mapdraw.py`, do `public/maps/`. Mapa działa od razu, a obrazek może dojść później.
+Okna (paczka 4). Ramka, przycisk i pasek to 9 kawałków po 16x16, razem 48x48, więc pasują do każdej wielkości:
+
+| Nazwa | Co to jest |
+|---|---|
+| `ui-window`, `ui-popup`, `ui-title` | ramka okna, małego okienka, pasek tytułu |
+| `ui-tab`, `-on`, `-locked` | zakładka: zwykła, aktywna, zablokowana |
+| `ui-button`, `-over`, `-down`, `-off` | przycisk: zwykły, najechany, wciśnięty, wyłączony |
+| `ui-slot`, `-over`, `-on`, `-locked` | slot 36x36: pusty, najechany, zaznaczony, zablokowany |
+| `ui-scroll`, `ui-thumb` | przewijanie: tor i uchwyt |
+| `ui-bar`, `ui-bar-life`, `-exp`, `-load`, `-skill` | pusty pasek i to, co go wypełnia |
+| `ui-close`, `ui-fold`, `ui-unfold`, `ui-bigger`, `ui-smaller` | małe przyciski 16x16 |
+| `ui-socket`, `ui-socket-locked` | gniazdo diamentu |
+| `ui-build` | ikony przycisków: build, skills, equip, bag, quest, map, ship, companion, atk, options, chase, stand, skull-white, skull-red, battle |
+
+Morze, przeszkody i kompani (paczki 6, 7, 9 i 10):
+
+| Nazwa | Co to jest |
+|---|---|
+| `ship-1` do `ship-3` | statek przy brzegu według poziomu kadłuba, 6 klatek kołysania, dziobem w prawo |
+| `ferry`, `gangway` | prom, trap |
+| `drift-crate`, `drift-barrel`, `xebeka-shadow` | to, co widać z pokładu w rejsie |
+| `ship-sails-1`, `ship-hold-1`, `ship-hull-1` | ikony ulepszeń, po 3 poziomy |
+| `map-parchment` | cały pergamin, części mapy są z niego wycinane |
+| `isle-forest` | wyspa na mapie: town, forest, dark, tropics, volcano, snow, graves, ruins, xebeka |
+| `mark-ship`, `map-rose` | statek na mapie, róża wiatrów |
+| `barrier-thorns` | przeszkoda: thorns, ford, boulder, gate, pillar. Z `-turn` jak ustępuje, z `-off` co zostaje. 16 klatek to 16 kształtów według sąsiadów: 1 góra, 2 prawo, 4 dół, 8 lewo |
+| `barrier-gust` | wir nad przepaścią, pętla |
+| `diamond-red` | diament: red, blue, green, yellow, violet, white, black |
+
+Kompani to zwykłe postacie: `dog1` do `dog3`, `cat1` do `cat3`, `bird1` do `bird3` w `looks.ts`.
+
+**Mapy.** Litery w `src/content/maps.ts` mówią, gdzie da się chodzić i co gdzie stoi. Wygląd maluje z kafelków osobny skrypt, przez `tools/mapdraw.py`, do `public/maps/`. Mapa działa od razu, a obrazek może dojść później. Na noc gra ściemnia mapę sama, a skrypt mówi, gdzie są lampy i co ma osobny obrazek na noc.
+
+| W `maps.ts` | Co robi |
+|---|---|
+| `safe`, `havens` | cała mapa bezpieczna albo tylko podane prostokąty |
+| `underground` | jaskinia: zawsze ciemno, bez pogody |
+| `sky` | `time: "night"` to wieczna noc, `weather: { rain: 0.2 }` to deszcz przez 20% czasu (rain, storm, fog, snow, leaves). Bez tego doba trwa godzinę i jest pogodnie |
+| `pvp` | gracze mogą się tu bić |
+| `own` | loch: osobna kopia dla każdej ekipy |
+| `pier` | koniec pomostu, przy którym staje statek |
+| `barrier` | przeszkoda na jeden żywioł (`barriers.ts`). Mechanizm otwiera bramy z tym samym `id`, wiatr niesie do wiru z tym samym `id` |
+| `treasure` | skrzynia, raz na postać: przedmioty, część mapy (`chart`), kompan, diament, gniazdo. `locked` to klucz, którego wymaga |
+
+**Wyspa.** Mapa w `maps.ts` i jedna linia w `src/content/sea.ts`: gdzie leży na mapie morskiej, jaki ma obrazek, poziomy i exp za odkrycie. Wyspa ukryta ma tam też `scraps`: przedmiot, który jest jej fragmentem, i ile ich trzeba. Gra nigdzie nie pokazuje, ile jest wysp.
 
 **Potwór, przedmiot, mieszkaniec, zadanie, strój.** Jeden wpis w odpowiednim pliku w `src/content/`.
 
 **Na koniec `npm test`.** Wyłapie między innymi miejsce, do którego nie da się dojść, mapę bez powrotu, arkusz o złej wielkości, przedmiot nie do zdobycia, potwora za mocnego na swój poziom i brakujące tłumaczenie.
+
+## Komendy do testów
+
+Wpisuje się je w czacie gry. Znikną przed otwarciem gry (`src/testCommands.ts` i okno TEST).
+
+| Komenda | Co robi |
+|---|---|
+| `/test` | okno ze wszystkimi przedmiotami |
+| `/tp` | z powrotem na statek |
+| `/map` | wszystkie części mapy morskiej |
+| `/land` | koniec rejsu |
+| `/awake` | budzi wszystkie żywioły |
+| `/pet` | kompan do wyboru albo z powrotem, ze wszystkimi diamentami |
+| `/hour 22` | godzina stoi; samo `/hour` puszcza czas |
+| `/weather storm` | pogoda: rain, storm, fog, snow, leaves, clear; samo `/weather` wraca do zwykłej |
+
+## Zasady czekające na serwer
+
+Gra jest na razie dla jednego gracza. Zasady dla wielu są gotowe i sprawdza je `tests/rules/together.ts`, w którym dwóch graczy dzieli te same mapy.
+
+| Plik w `src/systems/` | Co w nim jest |
+|---|---|
+| `party.ts` | ekipa do 4 osób i `copyOf`: wyspa jest jedna dla wszystkich, loch osobny dla ekipy, pokład zawsze właściciela |
+| `spoils.ts` | exp według zadanych obrażeń, łup przez 10 sekund tylko dla tego, kto zadał najwięcej, i jego ekipy |
+| `friends.ts` | lista znajomych, zapisana w postaci |
+| `sea.ts` | `mayBoard`: kto wejdzie na czyj statek. Pasażer widzi wyspę, ale jej nie odkrywa |
+| `pvp.ts` | walka graczy tylko na mapach z `pvp` i nigdy w ekipie |
+
+Serwer trzyma dla każdego gracza osobne `Game` i `PlayerState` i ustawia: `player.id`, `party`, `allies` (kompani ekipy w pobliżu) i `aboard` (cudzy statek, na którym gracz stoi).
 
 ## Wrzucanie zmian na GitHub
 
@@ -80,7 +153,7 @@ Plików z `.github/workflows/` automat nie może zmieniać, takie trzeba wrzuci�
 
 ## O czym pamiętać
 
-- Kluczy przedmiotów, strojów, zadań i map nie zmienia się po starcie gry, bo są w zapisach graczy. Zmienia się `name`.
+- Kluczy przedmiotów, strojów, zadań, map, wysp, kompanów i diamentów nie zmienia się po starcie gry, bo są w zapisach graczy. Zmienia się `name`.
 - Biblioteka na stronie jest zamknięta do pierwszej prawdziwej zawartości: `LIBRARY_OPEN` w `web/src/site.ts`. Dane bierze sama z gry przy budowaniu.
 - `CREDITS.md` to strona `/credits/` z autorami grafik, które są jeszcze na stronie głównej.
 - Klucz Supabase w kodzie jest publiczny z założenia. Tajny klucz nigdy nie trafia do repo.

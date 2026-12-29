@@ -6,17 +6,18 @@ import type { WorldKey } from "../content/maps.ts";
 import { Tile, type GroundItem, type World } from "../world/types.ts";
 import { TILE, THROW_RANGE_PX } from "../config.ts";
 import { lineOfSight, blockedAt, portalCovers, portalSpawn, worldSpawn } from "../world/collision.ts";
+import { leadsTo, shipAboard, shore } from "../systems/sea.ts";
 import { placeOnGround, moveToPile } from "../world/ground.ts";
 import { freeCap, refreshDerived } from "../entities/player.ts";
 import { sound, tone, floatAt } from "../systems/fxEvents.ts";
 import { tell, withinReach } from "./actor.ts";
 
-/** Is this pixel over open water? */
+/** Is this pixel over open water? A frozen ford is not. */
 function waterAt(w: World, px: number, py: number): boolean {
   const x = Math.floor(px / TILE);
   const y = Math.floor(py / TILE);
   if (x < 0 || y < 0 || x >= w.w || y >= w.h) return false;
-  return w.tile[y][x] === Tile.Water;
+  return w.tile[y][x] === Tile.Water && w.solid[y][x];
 }
 
 /** Where a throw aimed at (tx,ty) actually lands. */
@@ -54,7 +55,7 @@ export function sink(g: Game, kind: ItemKind, n: number, x: number, y: number): 
 export function sendThroughPortal(g: Game, kind: ItemKind, n: number, pt: { dest: WorldKey }, contents?: Bag): void {
   const from = g.current;
   const dest = g.worlds[pt.dest];
-  const back = dest.portals.find((p2) => p2.dest === from.key);
+  const back = dest.portals.find((p2) => (p2.dest === "shore" ? shore(shipAboard()) : p2.dest) === from.key);
   const at = back ? portalSpawn(dest, back) : worldSpawn(dest);
   /* One rule for landing on a square, and `placeOnGround` is it: the haul
    * arrives on top of whatever is already lying by the far portal, and a pack
@@ -64,13 +65,12 @@ export function sendThroughPortal(g: Game, kind: ItemKind, n: number, pt: { dest
   sound("portal");
 }
 
-/** The portal (if any) whose swirl covers world point (x,y). */
+/** The way (if any) that covers world point (x,y), and where it leads. A pier
+ *  without the ship at it leads nowhere: the ferry takes people only. */
 export function portalAt(g: Game, x: number, y: number): { dest: WorldKey } | null {
-  for (const pt of g.current.portals) {
-    if (pt.closed) continue;
-    if (portalCovers(pt, x, y, 24)) return pt;
-  }
-  return null;
+  const pt = g.current.portals.find((q) => portalCovers(q, x, y, 24));
+  const dest = pt && leadsTo(pt, g.current.key);
+  return dest && (dest === pt.dest || pt.dest === "shore") ? { dest } : null;
 }
 
 /** Drop an item stack onto the ground — at the player's feet, or thrown to a
@@ -99,6 +99,14 @@ export function dropToGround(g: Game, kind: ItemKind, n: number, tx?: number, ty
   placeOnGround(world, kind, n, gx, gy);
   tell(g, `dropped ${n} ${ITEMS[kind].name}`, "#cfa86a");
   tone(200, 0.06, "sine", 0.04, -60);
+}
+
+/** Into the backpack, and whatever does not fit or is too heavy at their feet. */
+export function handOver(g: Game, kind: ItemKind, n: number): void {
+  const P = g.player;
+  const fits = freeCap(P) >= itemWeight(kind, n) || ITEMS[kind].bound;
+  const left = fits ? addItem(P.bag, kind, n) : n;
+  if (left > 0) dropToGround(g, kind, left);
 }
 
 /** Move an already-dropped ground stack to another spot (drag-throw). Same

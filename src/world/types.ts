@@ -4,7 +4,10 @@ import type { Element } from "../systems/elements.ts";
 import type { Dir } from "../systems/anims.ts";
 import type { MonsterKind } from "../content/monsters.ts";
 import type { NpcKey } from "../content/npcs.ts";
-import type { Prize, WorldKey } from "../content/maps.ts";
+import type { BarrierKind } from "../content/barriers.ts";
+import type { CompanionKind } from "../content/companions.ts";
+import type { ItemKind } from "../content/items.ts";
+import type { Prize, WayTo, WorldKey } from "../content/maps.ts";
 
 export type { Dir, MonsterKind, NpcKey, WorldKey };
 
@@ -22,6 +25,8 @@ export const Tile = {
   Dirt: 5,
   /** Planks: a ship's deck, a pier, a bridge. */
   Deck: 6,
+  /** Nothing at all, a long way down. */
+  Chasm: 7,
 } as const;
 export type Tile = (typeof Tile)[keyof typeof Tile];
 
@@ -40,7 +45,7 @@ export type MapLook = string;
 export interface Portal {
   x: number;
   y: number;
-  dest: WorldKey;
+  dest: WayTo;
   label: string;
   /** Also "pad", "ladderDown", "ladderUp" and "caveMouth", drawn by code. */
   look: MapLook;
@@ -48,6 +53,8 @@ export interface Portal {
   span: number;
   /** Shut, and the sentence that says why. */
   closed?: string;
+  /** The end of a pier: the square the ship's near end floats on, from here. */
+  ship?: readonly [number, number];
 }
 
 /** A tree that can be chopped. Occupies one tile. */
@@ -92,7 +99,21 @@ export interface Altar {
   look?: MapLook;
 }
 
-
+/** What stands in the way until one element clears it (content/barriers.ts). */
+export interface Barrier {
+  id: number;
+  kind: BarrierKind;
+  tx: number;
+  ty: number;
+  /** Squares with the same number belong together: neighbours of a kind, a
+   *  pillar and its gates, the two ends of a wind. */
+  group: number;
+  /** Seconds left of being out of the way; 0 while it stands. */
+  openS: number;
+  /** Seconds since it last gave way or came back. */
+  turnedS: number;
+  look?: MapLook;
+}
 
 /** Something standing on the map: a chest, a forge, a training dummy. */
 export interface Structure {
@@ -107,8 +128,9 @@ export interface Structure {
   /** Storage chests: what is inside this one. */
   inv?: Bag;
   look?: MapLook;
-  /** One-time treasure: what it pays, once per character. */
+  /** One-time treasure: what it pays, once per character, and the key it takes. */
   prize?: readonly Prize[];
+  locked?: ItemKind;
 }
 
 /** An item stack lying on the ground. */
@@ -135,6 +157,8 @@ export interface Monster {
   ty: number;
   hp: number;
   maxhp: number;
+  /** Life each player has taken off it, by player id (systems/spoils.ts). */
+  hurtBy?: Record<number, number>;
   speed: number;
   /** Seconds left of a slowdown. */
   slowS?: number;
@@ -185,6 +209,17 @@ export interface Corpse {
   /** Seconds until it is gone, and how long it lies in all. */
   t: number;
   life: number;
+  /** Who won it, and for how many seconds only they and their party may open it
+   *  (systems/spoils.ts). */
+  owner?: number;
+  ownS?: number;
+}
+
+/** What a player is owed for a creature they helped to kill. */
+export interface Due {
+  who: number;
+  exp: number;
+  kind: MonsterKind;
 }
 
 /** A townsperson. They hold one tile and pace a small beat around their post. */
@@ -207,6 +242,52 @@ export interface Npc {
   /** Seconds left of "someone is talking to me": stand still, face them. */
   talk: number;
   voiceT?: number;
+}
+
+/** A companion on the map. It takes up no room: it stands wherever there is
+ *  ground, also on somebody's square. What it can do is its owner's business
+ *  (systems/companion.ts). */
+export interface Pet {
+  id: number;
+  /** Whose it is, by player id. */
+  owner: number;
+  kind: CompanionKind;
+  color: number;
+  x: number;
+  y: number;
+  tx: number;
+  ty: number;
+  dir: Dir;
+  /** Its owner's footsteps it has yet to walk; the last is where they stand. */
+  trail: { tx: number; ty: number }[];
+  hurtT: number;
+  /** Seconds until its own wounds start to close. */
+  restIn: number;
+  /** The creature it is drawing to itself (the violet diamond). */
+  drawn?: number;
+  /** Seconds since it fell; it lies there for a while and is gone. */
+  fallenS?: number;
+}
+
+/** Something drifting past a ship under way, waiting for a boathook. */
+export interface Drift {
+  id: number;
+  look: string;
+  x: number;
+  y: number;
+  items: ItemStack[];
+}
+
+/** What goes on around a ship under way. Everybody aboard sees the same. */
+export interface Passage {
+  drift: Drift[];
+  /** Seconds until the next thing drifts by. */
+  driftIn: number;
+  /** Seconds before landfall at which something climbs aboard; null for a quiet voyage. */
+  raidAt: number | null;
+  /** The same for Xebeka's shadow, and how near it comes, 0 to 1. */
+  shadowAt: number | null;
+  shadowNear: number;
 }
 
 /** A flying arrow or spit. Only a picture: the hit is settled by the rules. */
@@ -236,6 +317,8 @@ export interface World {
   name: string;
   /** Nothing hostile happens anywhere on it. */
   safe: boolean;
+  /** Players may fight each other on it. */
+  pvp: boolean;
   /** A room cut into the rock: dark beyond its edge instead of open sea. */
   underground: boolean;
   w: number;
@@ -246,10 +329,16 @@ export interface World {
   rocks: RockNode[];
   burns: BurnTile[];
   altars: Altar[];
+  barriers: Barrier[];
+  /** Squares of shut gates: they stop the eye as well as the feet. */
+  shut: Set<number>;
   monsters: Monster[];
   corpses: Corpse[];
+  /** Everybody's share of the latest kills, until each of them has taken it. */
+  dues: Due[];
   ground: GroundItem[];
   npcs: Npc[];
+  pets: Pet[];
   respawns: Respawn[];
   shots: Shot[];
   structures: Structure[];
@@ -263,6 +352,8 @@ export interface World {
   safeMask?: Uint8Array;
   /** Fog of war on the minimap: 1 once a tile has been seen. */
   explored: Uint8Array;
+  /** Only on a ship, and only while it is under way. */
+  passage?: Passage;
   /** Where the map's author posted each creature. They return to their own post. */
   mobPosts: { kind: MonsterKind; tx: number; ty: number }[];
 }

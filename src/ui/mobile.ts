@@ -5,7 +5,10 @@
 export const TOUCH_MIN_CSS = 44;
 
 /** The tabs across the top strip, in order. */
-export const DECK_TABS = ["build", "skills", "equip", "bag", "quest"] as const;
+export const DECK_TABS = ["build", "skills", "equip", "bag", "quest", "map", "ship", "companion"] as const;
+
+/** Buttons in a row of the drop-down: the tabs, then chat, edit, look and options. */
+const DROP_COLS = 6;
 
 /** Action slots on the deck — the same six the desktop hotbar carries. */
 export const DECK_SLOTS = 6;
@@ -39,7 +42,7 @@ export interface MobileLayout {
   vitals: Rect;
   /** Gold and task points, right-aligned on the info row. */
   purse: Rect;
-  /** The button that reveals the tabs. Collapsed by default: five tabs on permanent display cost a
+  /** The button that reveals the tabs. Collapsed by default: all of them on permanent display cost a
    *  whole touch row of the strip, and you open a panel about once a minute. */
   menu: Rect;
   /** HUD-edit toggle, in the drop-down with the other things used once a session. */
@@ -162,8 +165,7 @@ export function mobileLayout(
   y += tabH + m;
   const topH = y;
 
-  /* The drop-down: a 2x5 GRID, not a longer row. */
-  const DROP_COLS = 5;
+  /* The drop-down: two rows of six, not one long one. */
   const tabW = Math.floor((innerW - (DROP_COLS - 1) * gap) / DROP_COLS);
   const tabY = topH + gap;
   const cell = (i: number): Rect => ({
@@ -297,10 +299,9 @@ function landscapeLayout(
   const mapLeft = m + cols * slotW + (cols - 1) * gap + m;
   const mapRight = rightX - m;
 
-  /* The drop-down still hangs horizontally under the status row: five tabs
+  /* The drop-down still hangs horizontally under the status row: the tabs
    * stacked in the right column would be taller than the column is. */
   const tabsW = Math.max(1, mapRight - mapLeft);
-  const DROP_COLS = 5; // the same 2x5 grid as portrait — see the note there
   const tabW = Math.floor((tabsW - (DROP_COLS - 1) * gap) / DROP_COLS);
   const tabY = topH + gap;
   const cell = (i: number): Rect => ({

@@ -28,13 +28,13 @@ export const GOLD_ROW_H = 14;
  *  its own copy of the number and the two drifted the first time the vitals
  *  panel grew a row. */
 export const STATUS_H = GOLD_ROW_H + GAP + Math.round(VITALS_H * VITALS_FIT);
-/* The row of panel buttons: square, and derived rather than picked: five buttons across the column's
- * hundred units leaves about seventeen each, and a 17x34 button is a stretched
- * slot with a small picture floating in the middle of it. */
-export const BTN_ROW_H = Math.floor((DOCK_INNER - 4 * GAP) / 5);
+/** The panel buttons: two rows of four, low enough for two full containers to fit under them. */
+export const BTN_COLS = 4;
+export const BTN_ROWS = 2;
+export const BTN_ROW_H = 20;
 export const SWAP_H = 20;
-/** Three rows: panel buttons, then swap and chase, then mark, chat and edit. */
-export const CONTROLS_H = BTN_ROW_H + GAP + SWAP_H + GAP + SWAP_H;
+/** Panel buttons, then swap and chase, then mark, chat and edit. */
+export const CONTROLS_H = BTN_ROWS * (BTN_ROW_H + GAP) + SWAP_H + GAP + SWAP_H;
 
 /** Narrower than this (CSS px) and the column costs more map than it saves, so there is no sidebar
  *  at all and every window floats as it did before. Phones therefore keep today's behaviour

@@ -8,6 +8,7 @@ const ctxStub = () =>
     {
       get(_t, prop) {
         if (prop === "measureText") return () => ({ width: 10 });
+        if (prop === "createRadialGradient" || prop === "createLinearGradient") return () => ({ addColorStop: () => undefined });
         if (prop === "createImageData") return (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h });
         if (prop === "getImageData") return (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h });
         return () => undefined;

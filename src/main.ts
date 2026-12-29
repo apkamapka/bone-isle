@@ -13,7 +13,10 @@ import { loadSheets } from "./gfx/sheets.ts";
 import { hitBox } from "./gfx/actors.ts";
 import { drawWorld, type Marks } from "./gfx/worldView.ts";
 import { MONSTER_DEFS } from "./content/monsters.ts";
-import { TALKS } from "./content/talks.ts";
+import { TALKS, type TalkKey } from "./content/talks.ts";
+import { BARRIERS } from "./content/barriers.ts";
+import { COMPANIONS, type CompanionKind, type DiamondKey, type Order } from "./content/companions.ts";
+import type { PieceKey, ShipPart } from "./content/sea.ts";
 import type { LookKey } from "./content/looks.ts";
 import { HOME } from "./content/maps.ts";
 import { logoutBlocked, LOGOUT_REFUSED } from "./systems/battle.ts";
@@ -42,6 +45,10 @@ import { loadPanelPrefs, panelZoom, setPanelRows } from "./systems/panelPrefs.ts
 import { cycleStance, STANCE_LABEL, STANCE_COLOR } from "./systems/stance.ts";
 import { chasing, toggleChase } from "./systems/playerState.ts";
 import { pvpArmed, togglePvpArmed, skull } from "./systems/pvp.ts";
+import { sinceLightning, skyOver } from "./systems/sky.ts";
+import { companion } from "./systems/companion.ts";
+import { hasPiece, leadsTo, placeOf, type Access } from "./systems/sea.ts";
+import { markGlued } from "./ui/seaWindows.ts";
 import { corpseById, groundById, structureById } from "./world/entities.ts";
 import { NPC_DEFS, hasRole } from "./entities/npcs.ts";
 import { ITEMS, bagCount, isContainer, compactBag } from "./items.ts";
@@ -55,33 +62,37 @@ import { chatInput, initChatInput } from "./ui/chatInput.ts";
 import { groundEntries, playerEntries, type ContextMenu, type MenuEntry } from "./ui/contextMenu.ts";
 import { updateSpellFx } from "./gfx/spellFx.ts";
 import { tickAuraFx } from "./gfx/auraFx.ts";
-import { installFxClient } from "./fxClient.ts";
-import { unlockAudio, beep, setAmbient, ambientFor } from "./audio.ts";
+import { installFxClient, setWindowOpener } from "./fxClient.ts";
+import { unlockAudio, beep, setAmbient, ambientFor, hearSky } from "./audio.ts";
 import { initInput, moveAxis, spellKeyLabel } from "./input.ts";
 import { initTouch, drawJoystick, isTouchDevice } from "./ui/touch.ts";
 import { createGame, travelTo, homeChests, homeWorld, onHome, type Game } from "./game.ts";
 import { saveGame, loadGame } from "./save.ts";
 import { push as pushSave, sendOnLeave, checkIn, startAutosave } from "./net/cloudSave.ts";
 import { drawHud, drawVitals, drawGoldTP, drawMinimapAt, hudText, hudFont, zoneLine, revealMinimap, type HudCtx } from "./ui/hud.ts";
-import { buttonBox, slotCell, popupFrame, raisedBox, sunkenBox, CHROME } from "./ui/chrome.ts";
+import { buttonBox, slotCell, popupFrame, titleBar, scrollThumb, barBox, sunkenBox, CHROME, type BarKind } from "./ui/chrome.ts";
 import { deckEnabled, mobileLayout, noDeck, overDeck, zoneEnd, TOUCH_MIN_CSS, mapFocusFrac, mapFocusFracX, sheetSlots, sheetBand, stripRect, stripHandle, stripClaim, DECK_TABS, MAX_SHEETS, type MobileLayout } from "./ui/mobile.ts";
 import { drawControlIcon, ICON_SRC, type ControlIcon } from "./ui/icons.ts";
 import {
   dockEnabled, dockLayout, dockScale, overDock, toggleBlock, NO_DOCK,
   dockOverflow, dockScroll, setDockScroll, scrollDock,
-  VITALS_FIT, GOLD_ROW_H, BTN_ROW_H, SWAP_H, BLOCK_BAR,
+  VITALS_FIT, GOLD_ROW_H, BTN_COLS, BTN_ROWS, BTN_ROW_H, SWAP_H, BLOCK_BAR,
   type DockLayout, type DockBlock,
 } from "./ui/dock.ts";
-import { drawPanels, setLogoutHandler, isDocked, visibleRows, stripCandidate, STRIP_KINDS, DOCKABLE_PANELS, type UiState, type Hotspot, type ItemSlot, type PanelActions, type PanelKind, type PanelWindow } from "./ui/panels.ts";
+import { drawPanels, setLogoutHandler } from "./ui/panels.ts";
+import {
+  isDocked, visibleRows, stripCandidate, STRIP_KINDS, DOCKABLE_PANELS,
+  type UiState, type Hotspot, type ItemSlot, type PanelActions, type PanelKind, type PanelWindow,
+} from "./ui/window.ts";
 import {
   openDialogue, closeDialogue, dialogueOpen, dialogueTap, advanceDialogue, tickDialogue, drawDialogue,
 } from "./ui/dialogue.ts";
 import type { Vec, World, Corpse, GroundItem, Npc, NpcKey, Structure } from "./world/types.ts";
 import type { EqSlot, ItemKind, Recipe } from "./items.ts";
 import { slotsOf, baseOf, rootOf, sameRef, isInside } from "./systems/containers.ts";
-import { tell, withinReach, structInReach, nearStructure, nearNpc } from "./intents/actor.ts";
+import { tell, withinReach, structInReach, atWorkshop, nearNpc } from "./intents/actor.ts";
 import {
-  refCtxOf, refSlots, refUsable, moveItems, takeAllFrom, closeIfEmpty, takeOne,
+  refCtxOf, refSlots, refUsable, askToOpen, moveItems, takeAllFrom, closeIfEmpty, takeOne,
   dropFromContainer, liftFloorStack, wearPackFrom, wearPackFromFloor, movePackTo, dropWornPack, unequipInto,
 } from "./intents/containers.ts";
 import { throwGroundItem, pickupGround, dropFromEq } from "./intents/ground.ts";
@@ -92,11 +103,16 @@ import { buyOffer, research, buyCrystal } from "./intents/tower.ts";
 import { castCrystal, recall } from "./intents/cast.ts";
 import { takeTask, dropTask, turnInTask, buyFromShelf, changeOutfit, dyeOutfit, resetDyes } from "./intents/npcs.ts";
 import { openTreasure } from "./intents/treasure.ts";
+import { haul, letAboard, refit, setSail, takeOffered } from "./intents/sea.ts";
+import { orderIt, pickCompanion, recolor, setGem } from "./intents/companion.ts";
+import { useBarrier } from "./intents/barriers.ts";
 import { setTarget, targetNearest } from "./intents/target.ts";
 import { onSaveNow } from "./systems/persist.ts";
 import { tickGame } from "./tick/tick.ts";
+import { testCommand } from "./testCommands.ts";
 import type { TickControls } from "./tick/controls.ts";
-import { targetCorpse, targetGround, targetNpc, targetStruct, attackMode } from "./tick/targets.ts";
+import { targetBarrier, targetCorpse, targetGround, targetNpc, targetStruct, attackMode } from "./tick/targets.ts";
+import { barrierAt } from "./world/barriers.ts";
 import type { ContainerRef, RefWorld } from "./systems/containers.ts";
 import type { StructKey } from "./systems/building.ts";
 
@@ -255,7 +271,15 @@ const ui: UiState = { windows: [], placing: null, selSlot: null, loot: null, npc
   forgeTab: "craft",
   testPage: 0,
   towerTab: "fire",
+  chartPick: null,
+  petPick: { kind: "dog", color: 0 },
   upgrading: null, dragging: false, lookMode: false, inspect: null, split: null };
+
+/* Something new is waiting in a window: a piece of the map, a companion. */
+setWindowOpener((which) => {
+  if (which === "map") markGlued();
+  openWindow(which);
+});
 
 const mouse = { sx: 0, sy: 0 };
 let hotspots: Hotspot[] = [];
@@ -576,6 +600,13 @@ const act: PanelActions = {
    * window" — which, once it has walked into a sub-pack, is showing something else entirely. */
   openBag: () => { openContainer({ c: "bag" }); },
   cycleAmmo: () => { cycleAmmo(game); },
+  setSail: (to: PieceKey) => { if (setSail(game, to)) closeWindow("map"); },
+  refit: (part: ShipPart) => { refit(game, part); },
+  letAboard: (who: Access) => { letAboard(who); },
+  pickCompanion: (kind: CompanionKind, color: number) => { pickCompanion(game, kind, color); },
+  recolorCompanion: (color: number) => { recolor(game, color); },
+  orderCompanion: (o: Order) => { orderIt(o); },
+  setGem: (k: DiamondKey) => { setGem(game, k); },
   setOutfitColor: (zone: OutfitZone, idx: number) => { dyeOutfit(game, zone, idx); },
   resetOutfitColors: () => { resetDyes(game); },
   close: (kind: PanelKind) => { closeWindow(kind); },
@@ -978,8 +1009,11 @@ function lookAtTile(at: Vec): void {
   }
   const fi = world.burns.find((b) => b.tx === tx && b.ty === ty);
   if (fi) { logServer(fi.el === "fire" ? "You see a fire. Standing in it hurts." : `You see ${ELEMENT_LABEL[fi.el].toLowerCase()} on the ground. Standing in it hurts.`); return; }
+  const ob = barrierAt(world, tx, ty);
+  if (ob) { logServer(ob.openS > 0 ? "An element cleared the way here. Not for long." : BARRIERS[ob.kind].hint); return; }
+  if (nearestHit(world.pets, at)) { logServer(`You see your ${COMPANIONS[companion().kind!].name.toLowerCase()}.`); return; }
   const way = world.portals.find((p) => Math.abs(p.x - at.x) <= (p.span * TILE) / 2 && Math.abs(p.y - at.y) <= (p.span * TILE) / 2);
-  if (way) { logServer(way.closed ? "You see a way that is still closed." : `You see the way to ${way.label}.`); return; }
+  if (way) { logServer(leadsTo(way, world.key) ? `You see the way ${way.label}.` : "You see a way that is still closed."); return; }
 
   logServer(`You see the ground. (${tx}, ${ty})`);
 }
@@ -1258,7 +1292,9 @@ function sendChat(text: string): void {
     closeChat();
     return;
   }
-  say(activeChannel(), text, SELF, PLAYER_ID);
+  const done = testCommand(game, text);
+  if (done) flash(done, "#e08a7a");
+  else say(activeChannel(), text, SELF, PLAYER_ID);
   closeChat();
 }
 
@@ -1663,22 +1699,33 @@ addEventListener("pointerup", (e) => {
 });
 addEventListener("pointercancel", () => { dockDrag = null; hudDrag = null; if (itemDrag && !itemDrag.touch) itemDrag = null; suppressClick = false; endDrag(); });
 
-/** Someone in town says this, and the player answers (content/talks.ts). */
-function talk(who: NpcKey, key: string): void {
+/** Someone in town says this, and the player answers (content/talks.ts). What
+ *  they have been given already is not offered again. */
+function talk(who: NpcKey, key: TalkKey): void {
   const line = TALKS[key];
-  if (!line) return;
   openDialogue({
     who, bodyKey: line.says,
-    choices: line.answers.map((a) => ({ key: a.text, run: () => { if (a.to) talk(who, a.to); } })),
+    choices: line.answers.flatMap((a, i) => (a.gives && hasPiece(a.gives) ? [] : [{
+      key: a.text,
+      run: () => {
+        if (a.gives) takeOffered(game, key, i);
+        if (a.to) talk(who, a.to as TalkKey);
+      },
+    }])),
   });
+}
+
+/** Open a body, once it is the player's to open. */
+function openBody(c: Corpse): void {
+  if (!askToOpen(game, c)) return;
+  ui.loot = c;
+  openWindow("loot");
 }
 
 /** Open a corpse without letting go of what you are fighting. */
 function lootKeepingAttack(c: Corpse): void {
-  if (withinReach(game, c.x, c.y)) {
-    ui.loot = c;
-    openWindow("loot");
-  } else {
+  if (withinReach(game, c.x, c.y)) openBody(c);
+  else {
     pendingLoot = c;
     P.dest = { x: c.x, y: c.y };
   }
@@ -1689,6 +1736,20 @@ function lootKeepingAttack(c: Corpse): void {
 function onBody(w: Vec, e: Vec, look: LookKey): boolean {
   const b = hitBox(look);
   return Math.abs(w.x - e.x) < b.half && w.y > e.y - b.up && w.y < e.y + b.down;
+}
+
+/** Something afloat under this point, or an obstacle that can be worked on. */
+function useAt(world: World, w: Vec, reach: number): boolean {
+  const d = world.passage?.drift.find((q) => Math.abs(q.x - w.x) < reach && Math.abs(q.y - w.y) < reach);
+  if (d) {
+    haul(game, d.id);
+    return true;
+  }
+  const b = barrierAt(world, toTile(w.x), toTile(w.y));
+  if (!b || (b.openS > 0 && b.kind !== "pillar")) return false;
+  setTarget(game, { kind: "barrier", id: b.id });
+  moveMarker = null;
+  return true;
 }
 
 function worldClick(w: Vec): void {
@@ -1758,6 +1819,7 @@ function worldClick(w: Vec): void {
       return;
     }
   }
+  if (useAt(world, w, isTouchDevice() ? 40 : 22)) return;
   // trees
   for (const tr of world.trees) {
     if (tr.stump) continue;
@@ -1887,8 +1949,8 @@ function tickProximityPanels(dt: number): void {
   if (proximityT > 0) return;
   proximityT = 0.25;
   const checks: ReadonlyArray<readonly [PanelKind, () => boolean]> = [
-    ["forge", () => nearStructure(game, "forge")],
-    ["tower", () => nearStructure(game, "tower")],
+    ["forge", () => atWorkshop(game, "forge")],
+    ["tower", () => atWorkshop(game, "tower")],
     ["stash", () => {
       const st = ui.stash;
       if (!st || !onHome(game) || !homeWorld(game).structures.includes(st)) return false;
@@ -1929,8 +1991,7 @@ function update(dt: number): void {
   if (pendingLoot) {
     if (!world.corpses.includes(pendingLoot)) pendingLoot = null;
     else if (withinReach(game, pendingLoot.x, pendingLoot.y)) {
-      ui.loot = pendingLoot;
-      openWindow("loot");
+      openBody(pendingLoot);
       pendingLoot = null;
       P.dest = null;
     }
@@ -1960,6 +2021,8 @@ function update(dt: number): void {
   if (cw() === world) revealMinimap(world, P.tx, P.ty);
   tickNpcTalk(world);
   setAmbient(ambientFor(world.key));
+  const place = placeOf(world.key);
+  hearSky(skyOver(place), sinceLightning(place));
   tickProximityPanels(dt);
   if (moveMarker) { moveMarker.t -= dt; if (moveMarker.t <= 0) moveMarker = null; }
 
@@ -1979,7 +2042,7 @@ function attackNearest(): void {
 function useArrived(t: Target): void {
   if (t.kind === "corpse") {
     const c = targetCorpse(game, t);
-    if (c) { ui.loot = c; openWindow("loot"); }
+    if (c) openBody(c);
   } else if (t.kind === "ground") {
     /* A container on the floor opens; anything else is picked up. */
     const gi = targetGround(game, t);
@@ -1996,7 +2059,8 @@ function useArrived(t: Target): void {
       case "tasks": openWindow("tasks"); break;
       case "wardrobe": openWindow("wardrobe"); break;
       case "exchange": openWindow("exchange"); break;
-      case "talk": if (def.talk) talk(n.key, def.talk); break;
+      case "talk": talk(n.key, def.talk); break;
+      case "forge": case "tower": case "ship": openWindow(def.role); break;
     }
   } else if (t.kind === "structure") {
     const st = targetStruct(game, t);
@@ -2005,6 +2069,9 @@ function useArrived(t: Target): void {
     else if (st.key === "tower") openWindow("tower");
     else if (st.key === "chest") { ui.stash = st; openWindow("stash"); }
     else if (st.key === "treasure") openTreasure(game, st);
+  } else if (t.kind === "barrier") {
+    const b = targetBarrier(game, t);
+    if (b) useBarrier(game, b);
   }
 }
 
@@ -2245,8 +2312,7 @@ function drawSidebar(h: HudCtx, d: DockLayout): void {
 
   const header = (b: DockBlock, label: string): void => {
     const r = d.blocks[b];
-    raisedBox(ctx, d.innerX, r.y, d.innerW, bar,
-      CHROME.barFace, CHROME.barLight, CHROME.barDark, S);
+    titleBar(ctx, d.innerX, r.y, d.innerW, bar, S);
     hudText(h, label, d.innerX + 5 * S, r.y + bar / 2, 7 * S, CHROME.goldText, "left", true);
     hudText(h, r.collapsed ? "\u25B8" : "\u25BE", d.innerX + d.innerW - 5 * S, r.y + bar / 2,
       7 * S, CHROME.gold, "right", true);
@@ -2307,29 +2373,26 @@ function drawDockControls(d: DockLayout, top: number): void {
   const S = d.s;
   const gap = Math.round(4 * S);
 
-  /* Row 1: the five panel buttons, as PICTURES. */
-  const pbtns: [ControlIcon, PanelKind][] = [
-    ["build", "build"], ["skills", "skills"], ["equip", "equip"], ["bag", "bag"], ["quest", "quest"],
-  ];
-  const bw = (d.innerW - gap * (pbtns.length - 1)) / pbtns.length;
+  /* First the panel buttons, as PICTURES. */
+  const bw = (d.innerW - gap * (BTN_COLS - 1)) / BTN_COLS;
   const bh = Math.round(BTN_ROW_H * S);
-  pbtns.forEach(([glyph, panel], i) => {
-    const bx = d.innerX + i * (bw + gap);
+  DECK_TABS.forEach((panel, i) => {
+    const bx = d.innerX + (i % BTN_COLS) * (bw + gap);
+    const by = top + Math.floor(i / BTN_COLS) * (bh + gap);
     const on = panelOn(panel);
-    if (panel === "bag") bagButtons.push({ x: bx, y: top, w: bw, h: bh });
-    buttonBox(sctx, bx, top, bw, bh, S, {
+    if (panel === "bag") bagButtons.push({ x: bx, y: by, w: bw, h: bh });
+    buttonBox(sctx, bx, by, bw, bh, S, {
       on, face: on ? "rgba(202,162,58,.92)" : undefined, accent: on ? CHROME.goldText : undefined,
     });
     /* Snapped to a whole multiple of the 16px source grid — see `drawSquareIcon`. */
-    drawSquareIcon(sctx, glyph, bx, top, bw, bh, on, undefined, 0.86);
-    hotspots.push({ x: bx, y: top, w: bw, h: bh, fn: () => togglePanel(panel) });
-    touchButtons.push({ x: bx, y: top, w: bw, h: bh });
+    drawSquareIcon(sctx, panel, bx, by, bw, bh, on, undefined, 0.86);
+    hotspots.push({ x: bx, y: by, w: bw, h: bh, fn: () => togglePanel(panel) });
+    touchButtons.push({ x: bx, y: by, w: bw, h: bh });
   });
 
-
-  /* Row 2: the three combat controls, side by side — quick weapon swap, chase/stand, and whether
+  /* Then the three combat controls, side by side — quick weapon swap, chase/stand, and whether
    * other PLAYERS are fair game. */
-  const wy = top + bh + gap;
+  const wy = top + BTN_ROWS * (bh + gap);
   const wh = Math.round(SWAP_H * S);
   /* Square, and sized off the row's own height so the pair cannot drift out
    * of proportion if SWAP_H ever moves. */
@@ -2367,7 +2430,7 @@ function drawDockControls(d: DockLayout, top: number): void {
   hotspots.push({ x: px, y: wy, w: sq, h: wh, fn: () => togglePvpSwitch() });
   touchButtons.push({ x: px, y: wy, w: sq, h: wh });
 
-  /* Row 3: mark, chat, edit — the three the phone deck grew and the column
+  /* Last: mark, chat, edit — the three the phone deck grew and the column
    * did not. Thirds rather than halves because none of them needs a word
    * longer than four letters, and a fourth row would cost another container. */
   const ry = wy + wh + gap;
@@ -2480,14 +2543,16 @@ function stepHotkeyRows(delta: -1 | 1): void {
 let actionSlotRects: { i: number; x: number; y: number; w: number; h: number }[] = [];
 
 /** A thin bar for the phone's status strip: sunk frame, fill, gloss. */
-function deckBar(x: number, y: number, w: number, h: number, frac: number, fg: string, bg: string): void {
+function deckBar(kind: BarKind, x: number, y: number, w: number, h: number, frac: number, fg: string, bg: string): void {
   const ctx = sctx;
-  sunkenBox(ctx, x, y, w, h, bg, "#05100e", "#40605a", scale);
-  const fill = Math.round((w - 2) * clamp(frac, 0, 1));
-  ctx.fillStyle = fg;
-  ctx.fillRect(Math.round(x + 1), Math.round(y + 1), fill, Math.round(h - 2));
-  ctx.fillStyle = "rgba(255,255,255,.18)";
-  ctx.fillRect(Math.round(x + 1), Math.round(y + 1), fill, Math.ceil((h - 2) / 3));
+  barBox(ctx, kind, x, y, w, h, frac, () => {
+    sunkenBox(ctx, x, y, w, h, bg, "#05100e", "#40605a", scale);
+    const fill = Math.round((w - 2) * clamp(frac, 0, 1));
+    ctx.fillStyle = fg;
+    ctx.fillRect(Math.round(x + 1), Math.round(y + 1), fill, Math.round(h - 2));
+    ctx.fillStyle = "rgba(255,255,255,.18)";
+    ctx.fillRect(Math.round(x + 1), Math.round(y + 1), fill, Math.ceil((h - 2) / 3));
+  });
 }
 
 /** The portrait-phone deck. See ui/mobile.ts for why it is shaped like this. */
@@ -2554,12 +2619,12 @@ function drawDeck(): void {
   const used = Math.round(carriedWeight(P));
   /** One labelled bar. Both orientations want the same thing in a different box. */
   const vbar = (
-    bx: number, by: number, bwid: number, bhi: number,
+    kind: BarKind, bx: number, by: number, bwid: number, bhi: number,
     frac: number, label: string, fg: string, bg: string, col: string, bold: boolean,
   ): number => {
     const labW = Math.round(u * 1.5);
     const inner = Math.max(1, bwid - labW);
-    deckBar(bx, by, inner, bhi, frac, fg, bg);
+    deckBar(kind, bx, by, inner, bhi, frac, fg, bg);
     hudText(h, label, bx + bwid, by + bhi / 2, u * 0.24, col, "right", bold, labW - u * 0.1);
     return by + bhi / 2;
   };
@@ -2571,16 +2636,16 @@ function drawDeck(): void {
     const half = Math.floor((d.vitals.w - d.gap * 2) / 2);
     const bh = Math.round(d.vitals.h * 0.62);
     const by = d.vitals.y + Math.round((d.vitals.h - bh) / 2);
-    hpMid = vbar(d.vitals.x, by, half, bh, P.hp / P.maxhp,
+    hpMid = vbar("life", d.vitals.x, by, half, bh, P.hp / P.maxhp,
       `${Math.ceil(P.hp)}/${P.maxhp}`, "#e1483b", "#5d1a14", "#ffd9d4", true);
-    vbar(d.vitals.x + half + d.gap * 2, by, d.vitals.w - half - d.gap * 2, bh, used / cap,
+    vbar("load", d.vitals.x + half + d.gap * 2, by, d.vitals.w - half - d.gap * 2, bh, used / cap,
       `${used}/${cap}`, used >= cap ? "#e06a4a" : "#caa15a", "#3a3222",
       used >= cap ? "#ffb59a" : "#e8dcc0", false);
   } else {
     const barH = Math.round((d.vitals.h - Math.max(2, Math.round(u * 0.05))) / 2);
-    hpMid = vbar(d.vitals.x, d.vitals.y, d.vitals.w, barH, P.hp / P.maxhp,
+    hpMid = vbar("life", d.vitals.x, d.vitals.y, d.vitals.w, barH, P.hp / P.maxhp,
       `${Math.ceil(P.hp)}/${P.maxhp}`, "#e1483b", "#5d1a14", "#ffd9d4", true);
-    vbar(d.vitals.x, d.vitals.y + d.vitals.h - barH, d.vitals.w, barH, used / cap,
+    vbar("load", d.vitals.x, d.vitals.y + d.vitals.h - barH, d.vitals.w, barH, used / cap,
       `${used}/${cap}`, used >= cap ? "#e06a4a" : "#caa15a", "#3a3222",
       used >= cap ? "#ffb59a" : "#e8dcc0", false);
   }
@@ -2669,9 +2734,9 @@ function drawDeck(): void {
       });
       /* Nudged up by a hair: these are the only glyphs with a word underneath
        * them, so centring on the box would centre the PAIR too low. */
-      drawSquareIcon(ctx, DECK_TABS[i] as ControlIcon, r.x, r.y, r.w, r.h, on,
+      drawSquareIcon(ctx, DECK_TABS[i], r.x, r.y, r.w, r.h, on,
         undefined, 0.7, -u * 0.09);
-      hudText(h, DECK_TABS[i], r.x + r.w / 2, r.y + r.h - u * 0.13, u * 0.17,
+      hudText(h, DECK_TABS[i] === "companion" ? "friend" : DECK_TABS[i], r.x + r.w / 2, r.y + r.h - u * 0.13, u * 0.17,
         on ? "#201a10" : "rgba(233,226,200,.75)", "center", false, r.w - u * 0.08);
       hotspots.push({ x: r.x, y: r.y, w: r.w, h: r.h, fn: () => { togglePanel(kind); deckMenu = false; } });
       touchButtons.push({ ...r });
@@ -2993,26 +3058,29 @@ function drawTouchControls(): void {
   // --- panel-button column (group "panels"), collapsible behind a ≡ button ---
   const pbtns: [string, string, PanelKind][] = [
     ["Build", "B", "build"], ["Skills", "K", "skills"], ["Equip", "E", "equip"], ["Bag", "I", "bag"], ["Quest", "Q", "quest"],
-    ["Options", "O", "options"],
+    ["Map", "M", "map"], ["Ship", "H", "ship"], ["Friend", "P", "companion"], ["Options", "O", "options"],
   ];
   const menuOpen = !docked && (hudMenuOpen() || editing);
   const togH = bs * 0.5;
-  const colH = togH + (menuOpen ? gap + pbtns.length * bs + (pbtns.length - 1) * gap : 0);
+  /* Two columns: one of nine buttons is taller than a phone. */
+  const perCol = Math.ceil(pbtns.length / 2);
+  const colH = togH + (menuOpen ? gap + perCol * bs + (perCol - 1) * gap : 0);
+  const colW = menuOpen ? 2 * bs + gap : bs;
   if (!docked) {
-    const panelPos = placeHud("panels", bs, colH, sw, sh);
+    const panelPos = placeHud("panels", colW, colH, sw, sh);
     const anyOpen = pbtns.some(([, , k]) => hasWindow(k));
     hudBtn(panelPos.x, panelPos.y, bs, togH, menuOpen ? "≡ ×" : "≡", !menuOpen && anyOpen, () => {
       if (!editing) toggleHudMenu();
     });
     if (menuOpen) {
-      let by = panelPos.y + togH + gap;
-      for (const [label, glyph, panel] of pbtns) {
-        if (panel === "bag") bagButtons.push({ x: panelPos.x, y: by, w: bs, h: bs });
-        tButton(panelPos.x, by, bs, label, glyph, panelOn(panel), () => togglePanel(panel));
-        by += bs + gap;
-      }
+      pbtns.forEach(([label, glyph, panel], i) => {
+        const bx = panelPos.x + Math.floor(i / perCol) * (bs + gap);
+        const by = panelPos.y + togH + gap + (i % perCol) * (bs + gap);
+        if (panel === "bag") bagButtons.push({ x: bx, y: by, w: bs, h: bs });
+        tButton(bx, by, bs, label, glyph, panelOn(panel), () => togglePanel(panel));
+      });
     }
-    if (editing) drawGroupGrip("panels", panelPos.x, panelPos.y, bs, colH);
+    if (editing) drawGroupGrip("panels", panelPos.x, panelPos.y, colW, colH);
   }
 
   // --- action slots: independently-placeable squares (group "slot0..N") ---
@@ -3228,7 +3296,7 @@ function drawAssignPicker(): void {
     const track = trackH - 2 * sbw;
     const th = Math.max(6 * S, (track * shown) / rows.length);
     const ty = ry + sbw + ((track - th) * assignScroll) / Math.max(1, rows.length - shown);
-    raisedBox(ctx, sx + S, ty, sbw - 2 * S, th, "rgba(202,162,58,.55)", CHROME.gold, "#3a2c0e", S);
+    scrollThumb(ctx, sx + S, ty, sbw - 2 * S, th, S);
   }
   for (const r of rows.slice(assignScroll, assignScroll + shown)) {
     const rx = x + 6 * S;

@@ -1,7 +1,7 @@
 /** The pictures: which frame, which place on a sheet, and that nothing is ever
  *  without something to draw. */
 import { ctx2d, ok, section } from "./kit.ts";
-import { fighter, mob, room } from "./arena.ts";
+import { fighter, mob, room, withDice } from "./arena.ts";
 import { ITEMS, type ItemKind } from "../src/content/items.ts";
 import { LOOKS, type LookKey } from "../src/content/looks.ts";
 import { MAPS, type WorldKey } from "../src/content/maps.ts";
@@ -15,9 +15,15 @@ import { framesOf, sheetLayout } from "../src/gfx/sheetLayout.ts";
 import { standInTiles } from "../src/gfx/standIns/tiles.ts";
 import { drawWorld } from "../src/gfx/worldView.ts";
 import { ANIMS, DIRS, WALK_CYCLE_PX, dirToward, hitDelay } from "../src/systems/anims.ts";
-import { STRUCTS, STRUCT_KEYS } from "../src/systems/building.ts";
+import { STRUCTS, type StructKey } from "../src/systems/building.ts";
 import { EQ_SLOT_KEYS } from "../src/items.ts";
 import { hurtPlayer } from "../src/systems/combat.ts";
+import { chooseCompanion, gainDiamond, offerCompanion } from "../src/systems/companion.ts";
+import { gainPiece, sea } from "../src/systems/sea.ts";
+import { setSail } from "../src/intents/sea.ts";
+import { VOYAGE } from "../src/content/sea.ts";
+import { tickGame } from "../src/tick/tick.ts";
+import { openBarrier } from "../src/world/barriers.ts";
 import { placeOnGround } from "../src/world/ground.ts";
 
 const LOOK_KEYS = Object.keys(LOOKS) as LookKey[];
@@ -87,7 +93,7 @@ section("everyone and everything has a picture", async () => {
     ok(s.width > 0 && iconW(s, 1) <= 16 && iconH(s, 1) <= 16, `${k} has an icon`);
   }
   ok(EQ_SLOT_KEYS.every((s) => slotSprite(s).width > 0), "so does every empty slot");
-  for (const k of STRUCT_KEYS) {
+  for (const k of Object.keys(STRUCTS) as StructKey[]) {
     STRUCTS[k].tiers.forEach((_, i) => ok(buildingSprite(k, i + 1).width > 0, `${k} ${i + 1} has a picture`));
   }
   ok(dashed("fireEmberShard") === "fire-ember-shard" && dashed("testSword1") === "test-sword-1", "names on a sheet are written with dashes");
@@ -129,4 +135,32 @@ section("a whole map draws", async () => {
   ok(P.dead, "also with everything on it at once");
   drawGround(ctx, room(3, 3), -500, -500, 1000, 1000, 0);
   ok(fighter(1, 1).hp > 0, "and a map smaller than the screen");
+});
+
+section("the ship under way, the companions and the obstacles draw", async () => {
+  const g = createGame();
+  const ctx = ctx2d();
+  const see = (now: number): void => drawWorld({ ctx, cam: { x: 0, y: 0 }, w: 1700, h: 1700, now }, g, { placing: null, aiming: null, walk: null });
+  gainPiece("isle");
+  offerCompanion();
+  chooseCompanion("bird", 1, 1);
+  gainDiamond("white");
+  withDice(0, () => {
+    setSail(g, "isle");
+    tickGame(g, 0.1, { axis: () => ({ dx: 0, dy: 0 }), reading: () => false, arrive: () => {} });
+  });
+  const p = g.current.passage!;
+  p.drift = VOYAGE.flotsam.map((f, i) => ({ id: i + 1, look: f.look, x: 200 + i * 60, y: 170, items: [] }));
+  p.shadowAt = sea().voyage!.left + 1;
+  for (let t = 0; t < 4; t++) see(t);
+  ok(g.current.pets.length === 1 && p.shadowNear > 0, "at sea, with flotsam, a companion and a shadow in the fog");
+
+  sea().voyage = null;
+  sea().moored = "isle";
+  travelTo(g, "isle");
+  see(5);
+  for (const b of g.current.barriers) openBarrier(g.current, b);
+  g.current.pets.push({ ...g.current.pets[0], id: 99, kind: "dog", fallenS: 1 });
+  for (let t = 6; t < 9; t += 0.5) see(t);
+  ok(g.current.barriers.some((b) => b.openS > 0), "on an island, with every obstacle shut and then open, and one companion fallen");
 });

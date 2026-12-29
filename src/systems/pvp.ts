@@ -1,7 +1,8 @@
 /** PvP: the two skulls, and the switch that says whether you mean to fight other people at all.
- *  Nobody can be fought before there is a server, but skulls are part of every save already. White:
- *  you hit somebody who had not hit you. Red: you have killed. Both hang beside the head. The
- *  switch is PlayerState's safeMode read the other way round. */
+ *  Only on maps marked for it (`pvp` in content/maps.ts), and never within a party. Nobody can be
+ *  fought before there is a server, but skulls are part of every save already. White: you hit
+ *  somebody who had not hit you. Red: you have killed. Both hang beside the head. The switch is
+ *  PlayerState's safeMode read the other way round. */
 import { active, safeMode, setSafeMode } from "./playerState.ts";
 
 export type Skull = "none" | "white" | "red";
@@ -59,14 +60,20 @@ export function togglePvpArmed(): boolean {
   return now;
 }
 
+/** Where two players meet, and what they are to each other. */
+export interface Meeting {
+  /** The map is one where players may fight (World.pvp). */
+  pvp: boolean;
+  /** One of the two stands on a protected square. */
+  haven?: boolean;
+  /** They hunt together (systems/party.ts). */
+  party?: boolean;
+}
+
 /** May this character land a blow on that one, right now? */
-export function mayHit(
-  attackerLevel: number, victimLevel: number, inSafeZone = false,
-): boolean {
-  if (!pvpArmed()) return false;
-  if (inSafeZone) return false;
-  if (attackerLevel < PVP_MIN_LEVEL || victimLevel < PVP_MIN_LEVEL) return false;
-  return true;
+export function mayHit(attackerLevel: number, victimLevel: number, m: Meeting): boolean {
+  if (!pvpArmed() || !m.pvp || m.haven || m.party) return false;
+  return attackerLevel >= PVP_MIN_LEVEL && victimLevel >= PVP_MIN_LEVEL;
 }
 
 /** Take the white skull for starting a fight. */
@@ -86,10 +93,8 @@ export function markKiller(): void {
 }
 
 /** Resolve a blow against another player. */
-export function resolvePlayerHit(
-  attackerLevel: number, victimLevel: number, provoked = false, inSafeZone = false,
-): boolean {
-  if (!mayHit(attackerLevel, victimLevel, inSafeZone)) return false;
+export function resolvePlayerHit(attackerLevel: number, victimLevel: number, m: Meeting, provoked = false): boolean {
+  if (!mayHit(attackerLevel, victimLevel, m)) return false;
   if (!provoked) markAggressor();
   return true;
 }

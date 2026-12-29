@@ -41,8 +41,9 @@ const TABLE = {
   hpPotion: { name: "Health Potion", stack: 999, value: 6, weight: 5, heal: 45 },
   blessingScroll: { name: "Blessing Scroll", stack: 99, value: 0, weight: 1, blessing: true },
 
-  /* ---------------- quest things ---------------- */
+  /* ---------------- quest things and scraps of the sea map ---------------- */
   oldKey: { name: "Old Key", stack: 1, value: 0, weight: 1, bound: true },
+  hiddenScrap: { name: "Scrap of a Sea Map", stack: 99, value: 0, weight: 0.1, scrap: true },
 
   /* ---------------- coins and containers ---------------- */
   goldCoin: { name: "Gold Coin", stack: 100, value: 1, weight: 0.1, coin: 1 },

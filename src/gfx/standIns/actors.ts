@@ -9,7 +9,7 @@ import { framesOf, sheetLayout } from "../sheetLayout.ts";
 import { painted } from "../pixels.ts";
 
 export interface StandIn {
-  body: "human" | "beast" | "spider";
+  body: "human" | "beast" | "spider" | "bird";
   /** Clothes or fur, and their darker part. */
   main?: string;
   trim?: string;
@@ -260,7 +260,40 @@ function spider(x: Ctx, k: Look, anim: AnimName, f: number, dir: Dir): void {
   if (dir === "up") { face(); abdomen(); } else { abdomen(); face(); }
 }
 
-const DRAW = { human, beast, spider } as const;
+/** It never lands: the same height above its shadow in every frame. */
+function bird(x: Ctx, k: Look, _anim: AnimName, f: number, dir: Dir): void {
+  const [main, trim] = k.shirt;
+  if (dir === "left") {
+    x.translate(64, 0);
+    x.scale(-1, 1);
+  }
+  shadow(x, 8);
+  const flap = Math.sin(((f + 0.5) / 6) * Math.PI * 2);
+  const y = 34 + Math.round(flap * 2);
+  const tip = y - Math.round(flap * 9);
+  if (dir === "left" || dir === "right") {
+    line(x, 25, y + 4, 16, y + 8, 3, darker(main));
+    line(x, 31, y + 1, 26, tip - 2, 5, darker(main));
+    box(x, 24, y, 15, 9, main);
+    box(x, 36, y - 5, 9, 9, main);
+    box(x, 45, y - 1, 4, 3, trim);
+    box(x, 41, y - 3, 2, 2, "#1c1a22");
+    line(x, 32, y + 2, 28, tip, 5, trim);
+    return;
+  }
+  for (const m of [-1, 1]) line(x, 32 + m * 6 - 2, y + 2, 32 + m * 17 - 2, tip, 5, m < 0 ? main : darker(main));
+  box(x, 26, y - 1, 12, 12, main);
+  box(x, 27, y - 8, 10, 9, main);
+  if (dir === "up") {
+    box(x, 29, y + 9, 6, 6, darker(main));
+    return;
+  }
+  box(x, 30, y - 3, 4, 4, trim);
+  box(x, 28, y - 6, 2, 2, "#1c1a22");
+  box(x, 34, y - 6, 2, 2, "#1c1a22");
+}
+
+const DRAW = { human, beast, spider, bird } as const;
 
 /** The whole sheet for a look that has no file yet. */
 export function drawStandIn(def: LookDef): HTMLCanvasElement {

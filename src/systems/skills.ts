@@ -13,7 +13,7 @@ import { stanceAtk, stanceDef } from "./stance.ts";
 import { active as activeState } from "./playerState.ts";
 import type { Equipment } from "../items.ts";
 
-export type SkillKey = "sword" | "shield" | "dist";
+export type SkillKey = "sword" | "shield" | "dist" | "sail";
 
 export interface Skill {
   name: string;
@@ -29,11 +29,12 @@ export interface Skill {
   base: number;
 }
 
-/** The active character's three trainable skills, on Tibia 8.6's own constants. */
+/** The active character's trainable skills: Tibia 8.6's three on its own constants, and Sailing. */
 export const skills: Record<SkillKey, Skill> = Object.freeze({
   get sword() { return activeState().skills.sword; },
   get shield() { return activeState().skills.shield; },
   get dist() { return activeState().skills.dist; },
+  get sail() { return activeState().skills.sail; },
 }) as Record<SkillKey, Skill>;
 
 // There is no "speed" skill: walking speed grows with the character's level.

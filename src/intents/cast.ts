@@ -6,7 +6,8 @@ import { bagCount, removeItem } from "../items.ts";
 import { useCrystal, CRYSTAL_SPECS } from "../systems/crystals.ts";
 import { flare } from "../systems/fxEvents.ts";
 import { tell, refuseFromProtection } from "./actor.ts";
-import { towerTier } from "./tower.ts";
+import { townTier } from "../systems/sea.ts";
+import { islandsFirst } from "./tower.ts";
 
 /** Cast `kind`: at the player's target, at the player, or — for a Burst — at the spot `at` the
  *  player clicked. */
@@ -41,10 +42,10 @@ export function recall(g: Game): void {
   tell(g, "back on your ship", "#c9a6ff");
 }
 
-/** Refuse a crystal the player's tower cannot answer for. */
+/** Refuse a crystal stronger than the tower would sell this player. */
 export function refuseUntowered(g: Game, kind: ItemKind): boolean {
   const spec = CRYSTAL_SPECS[kind];
-  if (!spec || spec.tier <= towerTier(g) - 1) return false;
-  tell(g, `needs an Alchemy Tower ${"I".repeat(spec.tier + 1)}`, "#d96a5a");
+  if (!spec || spec.tier < townTier()) return false;
+  tell(g, islandsFirst(spec.tier + 1), "#d96a5a");
   return true;
 }

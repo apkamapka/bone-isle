@@ -5,7 +5,7 @@
 import { rnd, rndi, dist } from "../util.ts";
 import {
   SPAWN_AVOID_PLAYER_PX, MONSTER_AGGRO_RANGE, MONSTER_AGGRO_HOLD_RANGE, MONSTER_SLEEP_TILES,
-  POST_LEASH_PX, SHOT_SPEED, TILE, MIRE_RUNE_MULT,
+  POST_LEASH_PX, SHOT_SPEED, TILE, MIRE_RUNE_MULT, MONSTER_AGGRO_HIT_S,
 } from "../config.ts";
 import { inHaven, lineOfSight, onPortal } from "../world/collision.ts";
 import { Crowd } from "../world/crowd.ts";
@@ -173,6 +173,13 @@ function spawnOn(w: World, kind: MonsterKind, tx: number, ty: number, avoid?: { 
   };
   if (rollElite(kind)) makeElite(m);
   w.monsters.push(m);
+  return m;
+}
+
+/** Put a creature here for once: it has no post, so it never comes back. */
+export function spawnOnce(w: World, kind: MonsterKind, tx: number, ty: number): Monster | null {
+  const m = spawnOn(w, kind, tx, ty);
+  if (m) m.aggroT = MONSTER_AGGRO_HIT_S;
   return m;
 }
 

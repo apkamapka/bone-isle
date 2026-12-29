@@ -47,6 +47,7 @@ export function uiState(part: Record<string, unknown>): never {
   return {
     windows: [], placing: null, selSlot: null, loot: null, npc: null, stash: null, floor: null,
     shopTab: "buy", taskTab: "tasks", forgeTab: "craft", testPage: 0, towerTab: "fire",
+    chartPick: null, petPick: { kind: "dog", color: 0 },
     upgrading: null, dragging: false, lookMode: false, inspect: null, split: null, ...part,
   } as never;
 }

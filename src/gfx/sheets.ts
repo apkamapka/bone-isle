@@ -5,16 +5,17 @@
  * for good when no pack has brought it, and then whoever asked draws a
  * stand-in. So a pack is in the game as soon as its sheet is listed.
  */
-import { SHEETS, type Piece } from "../content/sheets.ts";
+import { SHEETS, type Piece, type SheetDef } from "../content/sheets.ts";
 import { painted, sized, ICON_UNITS } from "./pixels.ts";
 
 const index = new Map<string, { file: string; at: Piece }>();
-for (const s of SHEETS) {
+const images = new Map<string, CanvasImageSource>();
+const cuts = new Map<string, HTMLCanvasElement>();
+
+function know(s: SheetDef): void {
   for (const [name, at] of Object.entries(s.pieces)) index.set(name, { file: s.file, at });
 }
-
-const images = new Map<string, HTMLImageElement>();
-const cuts = new Map<string, HTMLCanvasElement>();
+SHEETS.forEach(know);
 
 export function loadSheets(): void {
   for (const s of SHEETS) {
@@ -23,6 +24,19 @@ export function loadSheets(): void {
     img.onerror = () => { console.warn(`sheet ${s.file} did not load`); };
     img.src = `./sheets/${s.file}.png`;
   }
+}
+
+/** A sheet that is already in memory; tests bring theirs this way. */
+export function addSheet(s: SheetDef, img: CanvasImageSource): () => void {
+  know(s);
+  images.set(s.file, img);
+  return () => {
+    images.delete(s.file);
+    for (const name of Object.keys(s.pieces)) {
+      index.delete(name);
+      for (const key of cuts.keys()) if (key.startsWith(`${name}:`)) cuts.delete(key);
+    }
+  };
 }
 
 /** Is this picture here and loaded? */

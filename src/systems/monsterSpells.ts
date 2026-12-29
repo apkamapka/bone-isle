@@ -187,11 +187,19 @@ export function beginCast(
   return true;
 }
 
+/** Somebody at the player's side whom a spell may catch as well. */
+export interface Bystander {
+  tx: number;
+  ty: number;
+  hurt: (dmg: number) => void;
+}
+
 /** Advance every pending cast and every burning tile. */
 export function updateMonsterSpells(
   w: World, dt: number,
   target: { tx: number; ty: number; dead: boolean },
   hurt: (dmg: number, el: Element, name: string | null) => void,
+  beside?: Bystander,
 ): void {
   clock += dt;
   for (let i = pending.length - 1; i >= 0; i--) {
@@ -206,26 +214,29 @@ export function updateMonsterSpells(
     p.t += dt;
     if (p.t < windupOf(p.spell)) continue;
     pending.splice(i, 1);
-    land(w, p, target, hurt);
+    land(w, p, target, hurt, beside);
   }
 
   // burning ground: one bite per tile per `tickS`, and only while you stand
   // on it. The clock is per TILE, so walking across three fields in a row
   // costs three ticks and standing in one costs one.
   const hot = burningTiles(w);
-  for (const f of hot) {
-    if (target.dead || f.tx !== target.tx || f.ty !== target.ty) continue;
-    const key = `${w.key}|${f.tx}|${f.ty}`;
-    const next = fieldClock.get(key) ?? 0;
-    if (clock < next) continue;
+  const bite = (f: (typeof hot)[number], who: string, at: { tx: number; ty: number }, fn: (dmg: number) => void): void => {
+    if (f.tx !== at.tx || f.ty !== at.ty) return;
+    const key = `${w.key}|${f.tx}|${f.ty}${who}`;
+    if (clock < (fieldClock.get(key) ?? 0)) return;
     fieldClock.set(key, clock + FIELD_TICK_S);
+    fn(rndi(FIELD_TICK_DMG[0], FIELD_TICK_DMG[1]));
+  };
+  for (const f of hot) {
     // No label: the fire under your feet is the label.
-    hurt(rndi(FIELD_TICK_DMG[0], FIELD_TICK_DMG[1]), f.el, null);
+    if (!target.dead) bite(f, "", target, (dmg) => hurt(dmg, f.el, null));
+    if (beside) bite(f, "|beside", beside, beside.hurt);
   }
   // Tiles that have gone out stop taking up space in the clock.
   if (fieldClock.size > 64) {
     const live = new Set(hot.map((f) => `${w.key}|${f.tx}|${f.ty}`));
-    for (const k of fieldClock.keys()) if (!live.has(k)) fieldClock.delete(k);
+    for (const k of fieldClock.keys()) if (!live.has(k.replace("|beside", ""))) fieldClock.delete(k);
   }
 }
 
@@ -238,6 +249,7 @@ function land(
   w: World, p: Pending,
   target: { tx: number; ty: number; dead: boolean },
   hurt: (dmg: number, el: Element, name: string | null) => void,
+  beside?: Bystander,
 ): void {
   const { spell, caster } = p;
   for (const { tx, ty, delay } of p.tiles) {
@@ -258,12 +270,12 @@ function land(
       spell.element, spell.tier,
     );
   }
-  if (target.dead) return;
   // A field has no impact damage of its own: the fire IS the attack.
   if (spell.shape === "field") return;
-  if (p.tiles.some((t) => t.tx === target.tx && t.ty === target.ty)) {
-    hurt(Math.round(rndi(spell.dmg[0], spell.dmg[1]) * mobDamageMult(caster)), spell.element, spell.name);
-  }
+  const caught = (at: { tx: number; ty: number }): boolean => p.tiles.some((t) => t.tx === at.tx && t.ty === at.ty);
+  const roll = (): number => Math.round(rndi(spell.dmg[0], spell.dmg[1]) * mobDamageMult(caster));
+  if (!target.dead && caught(target)) hurt(roll(), spell.element, spell.name);
+  if (beside && caught(beside)) beside.hurt(roll());
 }
 
 /** The tiles every committed cast is currently aimed at. */

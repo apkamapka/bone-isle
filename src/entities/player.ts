@@ -1,10 +1,13 @@
 /** The player: state, backpack, equipment and derived stats. */
 import { newBuffs, hasteMult } from "../systems/buffs.ts";
+import { companionHelp } from "../systems/companion.ts";
+import { holdBonus } from "../systems/sea.ts";
 import type { Buffs } from "../systems/buffs.ts";
 import { HP_BASE, HP_PER_LEVEL, PLAYER_BASE_HP, PLAYER_BASE_SPEED, SPEED_PER_LEVEL, PLAYER_ATTACK_RATE, expNeeded, CAP_BASE, CAP_PER_LEVEL } from "../config.ts";
 import type { Dir } from "../systems/anims.ts";
 import { toTile, tileCenter } from "../world/grid.ts";
 import { activeBonus } from "../systems/derived.ts";
+import { PLAYER_ID } from "../systems/fxEvents.ts";
 import { ITEMS, walletValue, emptyEquipment, gearStat, setSpeedBonus, itemWeight, bagWeight, addItem, newContainer, NO_BAG } from "../items.ts";
 import type { Bag, Equipment, ItemKind, ItemStack } from "../items.ts";
 import type { Vec, Tree, RockNode } from "../world/types.ts";
@@ -20,6 +23,7 @@ export type Target =
   | { kind: "corpse"; id: number }
   | { kind: "npc"; id: number }
   | { kind: "structure"; id: number }
+  | { kind: "barrier"; id: number }
   | { kind: "ground"; id: number };
 
 /** Resource node the player is walking up to and harvesting. */
@@ -28,6 +32,9 @@ export type GatherTask =
   | { kind: "rock"; obj: RockNode };
 
 export interface Player {
+  /** Who this is in the world: PLAYER_ID at the controls, a number of their own
+   *  on a server. */
+  id: number;
   x: number;
   y: number;
   /** Logical tile the player stands on (claims) — grid movement core. */
@@ -53,6 +60,8 @@ export interface Player {
   buffs: Buffs;
   atkRate: number;
   regen: number;
+  /** Seconds until companions may next heal them. */
+  healIn: number;
   dest: Vec | null;
   target: Target | null;
   gather: GatherTask | null;
@@ -82,6 +91,7 @@ export function createPlayer(spawn: Vec): Player {
   addItem(bag, "testSword1", 1);
   addItem(bag, "arrow", 30);
   return {
+    id: PLAYER_ID,
     x: tileCenter(toTile(spawn.x)),
     y: tileCenter(toTile(spawn.y)),
     tx: toTile(spawn.x),
@@ -98,6 +108,7 @@ export function createPlayer(spawn: Vec): Player {
     buffs: newBuffs(),
     atkRate: PLAYER_ATTACK_RATE,
     regen: 0,
+    healIn: 0,
     dest: null,
     target: null,
     gather: null,
@@ -132,12 +143,13 @@ export function playerSpeed(p: Player): number {
   // Swiftness multiplies the WHOLE figure, boots included. Adding a flat bonus
   // instead would have made the rune worth least to the character who has
   // invested in speed, which is the wrong way round for something you buy.
-  return base * hasteMult(p.buffs);
+  return base * hasteMult(p.buffs) * companionHelp().speed;
 }
 
-/** Maximum weight (oz) the player can carry in the backpack. Grows with level. */
+/** Maximum weight (oz) the player can carry in the backpack. Grows with level
+ *  and with the ship's hold. */
 export function carryCap(p: Player): number {
-  return CAP_BASE + (p.level - 1) * CAP_PER_LEVEL;
+  return CAP_BASE + (p.level - 1) * CAP_PER_LEVEL + holdBonus();
 }
 
 /** Current weight (oz) the player is hauling: everything on him, Tibia's way. */

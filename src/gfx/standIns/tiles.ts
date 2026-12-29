@@ -20,6 +20,8 @@ const WALL_FACE = 19;
 const ROCK_TOP = 20;
 const ROCK_FACE = 21;
 const LOW = 22;
+const CHASM = 23;
+const CHASM_RIM = 24;
 /** 16 of each: which sides (1 up, 2 right, 4 down, 8 left) have an edge. */
 const FOAM = 32;
 const FRINGE = 48;
@@ -96,6 +98,12 @@ function makeSheet(): HTMLCanvasElement {
         box(0, 28, TILE, 4, "rgba(0,0,0,.3)");
       });
     }
+    speckled(x, CHASM, "#0b0a10", ["#121018", "#07060a"], 8, 3, 1);
+    at(x, CHASM_RIM, (box, r) => {
+      box(0, 0, TILE, TILE, "#0b0a10");
+      for (let i = 0; i < 8; i++) box(i * 4, 0, 4, 9 + Math.floor(r() * 9), "#3a3134");
+      for (let i = 0; i < 8; i++) box(i * 4, 0, 4, 3 + Math.floor(r() * 5), "#5d5046");
+    });
     at(x, LOW, (box) => {
       box(4, 10, 24, 18, "#7a4a28");
       box(4, 10, 24, 4, "#a47546");
@@ -159,6 +167,7 @@ export function standInTiles(w: World): MapPicture {
         case Tile.Dirt: base[i] = DIRT + (pick % 2) + 1; break;
         case Tile.Cave: base[i] = CAVE + (pick % 3) + 1; break;
         case Tile.Deck: base[i] = DECK + (x % 2) + 1; break;
+        case Tile.Chasm: base[i] = (tileAt(x, y - 1) === Tile.Chasm ? CHASM : CHASM_RIM) + 1; break;
         default: {
           base[i] = GRASS + (pick % 4) + 1;
           const m = sides(x, y, (n) => n === Tile.Sand || n === Tile.Dirt);
@@ -169,7 +178,7 @@ export function standInTiles(w: World): MapPicture {
   }
   // Low things in the way: solid, but neither water nor wall, and nothing the
   // map itself put there.
-  const taken = new Set([...w.trees, ...w.rocks, ...w.altars, ...w.structures].map((o) => o.ty * w.w + o.tx));
+  const taken = new Set([...w.trees, ...w.rocks, ...w.altars, ...w.barriers, ...w.structures].map((o) => o.ty * w.w + o.tx));
   for (let y = 0; y < w.h; y++) {
     for (let x = 0; x < w.w; x++) {
       const i = y * w.w + x;
@@ -179,6 +188,8 @@ export function standInTiles(w: World): MapPicture {
   }
   return {
     sheet: (sheet ??= makeSheet()),
+    night: "none",
+    dark: false,
     cols: COLS,
     layers: [base, over],
     anims: new Map([[WATER, { fps: 3, tiles: [WATER, WATER + 1, WATER + 2, WATER + 3] }]]),

@@ -4,8 +4,8 @@ import type { Target } from "../entities/player.ts";
 import type { ItemKind } from "../items.ts";
 import { equippedBow, activeArrow, bestPracticeArrow } from "../items.ts";
 import { TILE, MELEE_REACH_PX } from "../config.ts";
-import type { Corpse, GroundItem, Monster, Npc, Structure, Vec } from "../world/types.ts";
-import { monsterById, corpseById, groundById, npcById, structureById } from "../world/entities.ts";
+import type { Barrier, Corpse, GroundItem, Monster, Npc, Structure, Vec } from "../world/types.ts";
+import { barrierById, monsterById, corpseById, groundById, npcById, structureById } from "../world/entities.ts";
 import { structCenter } from "../systems/building.ts";
 
 /* ---------------- resolving the target ---------------- */
@@ -22,6 +22,9 @@ export function targetGround(g: Game, t: Target | null = g.player.target): Groun
 export function targetNpc(g: Game, t: Target | null = g.player.target): Npc | null {
   return t?.kind === "npc" ? npcById(g.current, t.id) ?? null : null;
 }
+export function targetBarrier(g: Game, t: Target | null = g.player.target): Barrier | null {
+  return t?.kind === "barrier" ? barrierById(g.current, t.id) ?? null : null;
+}
 /** Dummies and plain structures share a list, so they share a resolver. */
 export function targetStruct(g: Game, t: Target | null = g.player.target): Structure | null {
   return t?.kind === "dummy" || t?.kind === "structure"
@@ -36,6 +39,10 @@ export function targetPoint(g: Game): Vec | null {
   if (t.kind === "corpse") { const c = targetCorpse(g, t); return c ? { x: c.x, y: c.y } : null; }
   if (t.kind === "ground") { const gi = targetGround(g, t); return gi ? { x: gi.x, y: gi.y } : null; }
   if (t.kind === "npc") { const n = targetNpc(g, t); return n ? { x: n.x, y: n.y } : null; }
+  if (t.kind === "barrier") {
+    const b = targetBarrier(g, t);
+    return b ? { x: b.tx * TILE + TILE / 2, y: b.ty * TILE + TILE / 2 } : null;
+  }
   // structure: stand just below the sprite base (footprint-aware anchor)
   const st = targetStruct(g, t);
   if (!st) return null;

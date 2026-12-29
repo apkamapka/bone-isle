@@ -34,6 +34,8 @@ export interface LookDef {
 
 const HERO = ["idle", "walk", "attack", "shoot", "cast", "death"] as const;
 const FOLK = ["idle", "walk"] as const;
+/** A companion's `cast` is it using its power. */
+const PET = ["idle", "walk", "cast", "death"] as const;
 /** The stand-in hero is drawn in these shades and dyed like the real one. */
 const HERO_DYE = {
   hair: ["#c8c8c9", "#a0a0a1"],
@@ -60,6 +62,16 @@ const TABLE = {
   spider: { tall: 22, anims: ["idle", "walk", "attack", "shoot", "death"], stand: { body: "spider", main: "#4a3f55", trim: "#c03a3a" } },
   shaman: { anims: ["idle", "walk", "attack", "shoot", "death"], stand: { body: "human", main: "#5a4a7a", trim: "#33284a", hair: "#3a2f4a", skin: "#7f9a6a", robe: true, weapon: "staff" } },
   imp: { anims: ["idle", "walk", "attack", "shoot", "death"], stand: { body: "human", main: "#a8432f", trim: "#6d2418", hair: "#2b1410", skin: "#c8553a", horns: true, weapon: "none" } },
+
+  dog1: { tall: 26, anims: PET, stand: { body: "beast", main: "#b98a52", trim: "#7d5a33", size: 0.8 } },
+  dog2: { tall: 26, anims: PET, stand: { body: "beast", main: "#4a4038", trim: "#2b2521", size: 0.8 } },
+  dog3: { tall: 26, anims: PET, stand: { body: "beast", main: "#e6dcc8", trim: "#a89a82", size: 0.8 } },
+  cat1: { tall: 22, anims: PET, stand: { body: "beast", main: "#d8843a", trim: "#8f5222", size: 0.62 } },
+  cat2: { tall: 22, anims: PET, stand: { body: "beast", main: "#33303a", trim: "#1c1a22", size: 0.62 } },
+  cat3: { tall: 22, anims: PET, stand: { body: "beast", main: "#a9adb4", trim: "#6c7078", size: 0.62 } },
+  bird1: { tall: 30, anims: PET, stand: { body: "bird", main: "#d0453a", trim: "#f0c83a", size: 0.8 } },
+  bird2: { tall: 30, anims: PET, stand: { body: "bird", main: "#3f7fd0", trim: "#f0c83a", size: 0.8 } },
+  bird3: { tall: 30, anims: PET, stand: { body: "bird", main: "#4fa04a", trim: "#e8e2d0", size: 0.8 } },
 } satisfies Record<string, LookDef>;
 
 export type LookKey = keyof typeof TABLE;

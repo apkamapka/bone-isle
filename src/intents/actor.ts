@@ -1,13 +1,14 @@
 /** Who a request is made by, and the questions every request asks about them. A request (attack
  *  that, put this there, buy that) checks everything itself and answers through `tell`, so it means
  *  the same from a click, a key or, one day, a message from a client. */
-import { homeWorld, onHome, type Game } from "../game.ts";
+import type { Game } from "../game.ts";
 import type { Npc, Structure } from "../world/types.ts";
 import { PANEL_REACH_TILES, USE_RANGE_PX } from "../config.ts";
 import { dist } from "../util.ts";
 import { chebToPoint } from "../world/grid.ts";
 import { isSafeTile } from "../world/collision.ts";
-import { structGap } from "../systems/building.ts";
+import { structGap, type Workshop } from "../systems/building.ts";
+import { NPC_DEFS } from "../entities/npcs.ts";
 import { floatSelf, logLine } from "../systems/fxEvents.ts";
 
 /** The colour a plain remark to the player is written in. */
@@ -31,15 +32,11 @@ export function structInReach(g: Game, s: Structure): boolean {
   return structGap(s, g.player.tx, g.player.ty) <= PANEL_REACH_TILES;
 }
 
-/** Is the player near any owned Home-Isle structure of the given kinds? The
- *  Forge and the Tower answer only to someone standing at them. */
-export function nearStructure(g: Game, ...keys: string[]): boolean {
-  if (!onHome(g)) return false;
-  for (const s of homeWorld(g).structures) {
-    if (!keys.includes(s.key)) continue;
-    if (structInReach(g, s)) return true;
-  }
-  return false;
+/** Is the player standing at this workshop: at the building, or in front of
+ *  whoever runs it? It answers to nobody else. */
+export function atWorkshop(g: Game, key: Workshop): boolean {
+  return g.current.structures.some((s) => s.key === key && structInReach(g, s))
+    || nearNpc(g, (n) => NPC_DEFS[n.key].role === key);
 }
 
 /** Is the player near an NPC accepted by `match` on the current island? A

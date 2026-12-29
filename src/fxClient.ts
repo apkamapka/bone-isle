@@ -11,6 +11,12 @@ import { addFlare } from "./gfx/auraFx.ts";
 import { addBlast, addBolt } from "./gfx/spellFx.ts";
 import { logServer, bubble } from "./systems/chat.ts";
 
+/** How a window is opened; main.ts, which has them, says so. */
+let opener: ((window: "map" | "companion") => void) | null = null;
+export function setWindowOpener(fn: typeof opener): void {
+  opener = fn;
+}
+
 /** Put one event on screen (or in the speakers, or in the log). */
 export function playFx(ev: FxEvent): void {
   switch (ev.fx) {
@@ -18,6 +24,7 @@ export function playFx(ev: FxEvent): void {
     case "buzz": buzz(ev.pattern); return;
     case "float": addFloat(ev.world, ev.x, ev.y, ev.text, ev.color); return;
     case "log": logServer(ev.text, ev.color); return;
+    case "show": opener?.(ev.window); return;
     case "tone": beep(ev.freq, ev.dur, ev.wave, ev.vol, ev.slide); return;
     case "speech": bubble(ev.who, ev.text, ev.color); return;
     case "spark": addSpark(ev.world, ev.x, ev.y); return;

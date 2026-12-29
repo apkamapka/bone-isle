@@ -15,14 +15,15 @@ import { buy, sell } from "../../src/intents/trade.ts";
 import { openTreasure, treasureOpened } from "../../src/intents/treasure.ts";
 import { changeCoins } from "../../src/intents/use.ts";
 import * as items from "../../src/items.ts";
-import { CHEST_SLOTS, canPlaceAt } from "../../src/systems/building.ts";
+import { CHEST_SLOTS, canPlaceAt, type StructKey } from "../../src/systems/building.ts";
 import { clearBlows } from "../../src/systems/blows.ts";
+import { companion } from "../../src/systems/companion.ts";
 import { recordKill } from "../../src/systems/kills.ts";
+import { hasPiece, sea } from "../../src/systems/sea.ts";
 import * as T from "../../src/systems/tasks.ts";
 import { markAttuned } from "../../src/systems/tower.ts";
 import { outfitState } from "../../src/systems/outfit.ts";
 import { placeWalker, tileCenter } from "../../src/world/grid.ts";
-import type { Structure } from "../../src/world/types.ts";
 
 const go = (g: Game, tx: number, ty: number): void => placeWalker(g.player, tileCenter(tx), tileCenter(ty));
 const inTown = (who?: NpcKey): Game => {
@@ -142,53 +143,63 @@ section("building on the ship", () => {
   const g = createGame();
   const home = homeWorld(g);
   ok(onHome(g) && home.structures.some((s) => s.key === "chest" && s.inv!.length === CHEST_SLOTS[1]), "a new game starts there, with a chest");
-  const P = g.player;
-  const free = (key: "forge" | "tower"): [number, number] => {
-    for (let y = 5; y < 13; y++) for (let x = 5; x < 20; x++) if (canPlaceAt(home, key, x, y)) return [x, y];
+  const put = (key: StructKey): ReturnType<typeof build> => {
+    for (let y = 5; y < 13; y++) {
+      for (let x = 5; x < 20; x++) if (canPlaceAt(home, key, x, y)) return build(g, key, (x + 1) * TILE, (y + 1) * TILE);
+    }
     throw new Error("the ship is full");
   };
-  const put = (key: "forge" | "tower"): ReturnType<typeof build> => {
-    const [x, y] = free(key);
-    return build(g, key, (x + 1) * TILE, (y + 1) * TILE);
-  };
-  ok(put("forge") === "poor", "nothing is free");
+  ok(put("chest") === "poor", "nothing is free");
+  const old = homeChests(g)[0];
+  items.addItem(old, "wood", 999);
+  items.addItem(old, "stone", 999);
+  items.addItem(old, "bones", 400);
+  ok(put("chest") === "built" && homeChests(g).length === 2, "what lies in the chest pays too");
+  ok(build(g, "chest", 1, 1) === "blocked", "not on the water");
+  const chest = home.structures[home.structures.length - 1];
+  ok(!canPlaceAt(home, "chest", chest.tx + 1, chest.ty), "nor on top of each other");
+  upgrade(g, chest);
+  upgrade(g, chest);
+  ok(chest.tier === 3 && chest.inv!.length === CHEST_SLOTS[2], "a chest can be raised twice");
+  ok(put("forge") === "blocked" && put("tower") === "blocked", "the workshops are the town's");
+  travelTo(g, "isle");
+  ok(build(g, "chest", 500, 500) === "away", "and nothing is built anywhere else");
+});
+
+/** Stand at a workshop of the town. */
+const at = (g: Game, key: "forge" | "tower"): void => {
+  const s = g.worlds[TOWN].structures.find((q) => q.key === key)!;
+  go(g, s.tx, s.ty + 2);
+};
+
+section("the smith", () => {
+  const g = inTown();
+  const P = g.player;
   const chest = homeChests(g)[0];
-  items.addItem(chest, "wood", 999);
-  items.addItem(chest, "stone", 999);
-  items.addItem(chest, "bones", 400);
-  items.addItem(chest, "coal", 400);
-  items.addItem(chest, "iron", 400);
-  items.addItem(chest, "steel", 400);
-  ok(put("forge") === "built", "what lies in the chest pays too");
-  ok(build(g, "tower", 1, 1) === "blocked", "not on the water");
-  const forge = home.structures.find((s) => s.key === "forge")!;
-  ok(!canPlaceAt(home, "tower", forge.tx + 1, forge.ty), "nor on top of each other");
-  go(g, forge.tx - 1, forge.ty + 1);
-  P.pack = items.newContainer("backpack");
+  for (const k of ["wood", "coal", "iron", "steel"] as const) items.addItem(chest, k, 400);
   craft(g, items.RECIPES[0]);
-  ok(count(g, "arrow") === 10, "a forge makes arrows");
+  ok(count(g, "arrow") === 30, "answers only to whoever stands at the forge");
+  at(g, "forge");
+  craft(g, items.RECIPES[0]);
+  ok(count(g, "arrow") === 40, "makes arrows out of what lies on your ship");
   items.addItem(P.bag, "testBody3", 1);
   smelt(g, "testBody3");
-  ok(count(g, "testBody3") === 0, "and melts gear down");
-  makeGem(g);
-  ok(count(g, "essentialGem") === 0, "gems need its third tier");
-  upgrade(g, forge);
-  upgrade(g, forge);
-  ok(forge.tier === 3, "which it can be raised to");
+  ok(count(g, "testBody3") === 0 && count(g, "steel") === 0, "melts gear down, into iron at first");
+  sea().landed.push("isle", "dark");
+  items.addItem(P.bag, "testBody3", 1);
+  smelt(g, "testBody3");
+  ok(count(g, "steel") > 0, "and into steel once you have discovered two islands");
   for (const k of ["ratTail", "wolfSkin", "spiderVenom"] as const) items.addItem(P.bag, k, 1);
-  items.addItem(P.bag, "coal", 5);
   makeGem(g);
-  ok(items.countAcross([P.bag, ...homeChests(g)], "essentialGem") === 1, "then three trophies make one");
-  travelTo(g, "isle");
-  ok(build(g, "tower", 500, 500) === "away", "and nothing is built anywhere else");
+  ok(count(g, "essentialGem") === 0, "gems take three");
+  sea().landed.push("hidden");
+  makeGem(g);
+  ok(count(g, "essentialGem") === 1, "and then three trophies make one");
 });
 
 section("the tower and its crystals", () => {
-  const g = createGame();
-  const home = homeWorld(g);
-  const tower: Structure = { id: 990001, key: "tower", tx: 9, ty: 9, tier: 1, anim: 0, hurtT: 0 };
-  home.structures.push(tower);
-  go(g, 8, 10);
+  const g = inTown();
+  at(g, "tower");
   const P = g.player;
   items.addItem(P.bag, "platinumCoin", 90);
   buyOffer(g, "fireEmberShard");
@@ -198,7 +209,7 @@ section("the tower and its crystals", () => {
   const n = count(g, "fireEmberShard");
   ok(n > 0, "awake, it does");
   buyOffer(g, "firePyreShard");
-  ok(count(g, "firePyreShard") === 0, "up to the tower's own tier");
+  ok(count(g, "firePyreShard") === 0, "the strongest wait for whoever has seen more of the sea");
 
   travelTo(g, "isle");
   clearBlows();
@@ -208,11 +219,14 @@ section("the tower and its crystals", () => {
   const hp = m.hp;
   withDice(0.5, () => castCrystal(g, "fireEmberShard"));
   ok(count(g, "fireEmberShard") === n - 1 && m.hp === hp, "a crystal is spent as it is thrown");
+  items.addItem(P.bag, "firePyreShard", 1);
+  castCrystal(g, "firePyreShard");
+  ok(count(g, "firePyreShard") === 1, "one too strong for you stays in the bag");
   travelTo(g, TOWN);
-  ok((castCrystal(g, "fireEmberShard"), count(g, "fireEmberShard")) === n - 1, "and never thrown in town");
+  ok((castCrystal(g, "fireEmberShard"), count(g, "fireEmberShard")) === n - 1, "and none is ever thrown in town");
   items.addItem(P.bag, "recallCrystal", 1);
   recall(g);
-  ok(g.current === home && count(g, "recallCrystal") === 0, "Recall takes you to your ship");
+  ok(g.current === homeWorld(g) && count(g, "recallCrystal") === 0, "Recall takes you to your ship");
 });
 
 section("a one-time chest", () => {
@@ -232,4 +246,15 @@ section("a one-time chest", () => {
   openTreasure(g, chest);
   ok(count(g, "oldKey") === 1, "once");
   ok(g.worlds[HOME] !== g.current, "and remembers whose it was");
+
+  travelTo(g, "isle");
+  const far = g.current.structures.find((s) => s.key === "treasure")!;
+  go(g, far.tx, far.ty + 1);
+  items.removeItem(P.bag, "oldKey", 1);
+  openTreasure(g, far);
+  ok(!treasureOpened(g, far), "a locked one wants its key");
+  items.addItem(P.bag, "oldKey", 1);
+  openTreasure(g, far);
+  ok(treasureOpened(g, far) && count(g, "oldKey") === 0, "which stays in the lock");
+  ok(hasPiece("dark") && companion().offered && companion().diamonds.includes("white"), "and some prizes never touch the backpack");
 });

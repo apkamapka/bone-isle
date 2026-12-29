@@ -5,7 +5,9 @@ import {
   HASTE_RUNE_S, MIRE_RUNE_S,
 } from "../config.ts";
 import { iconW, iconH, itemSprite } from "../gfx/icons.ts";
-import { clamp } from "../util.ts";
+import { SEA } from "../content/sea.ts";
+import { shipAboard, voyageDone } from "../systems/sea.ts";
+import { clamp, clockText } from "../util.ts";
 import { Tile } from "../world/types.ts";
 import { activeTasks, progressOf } from "../systems/tasks.ts";
 import { placeHud, hudUserScale } from "../systems/hudLayout.ts";
@@ -13,7 +15,7 @@ import { carryCap, carriedWeight } from "../entities/player.ts";
 import { stance, stanceAtk, stanceDef, STANCE_LABEL, STANCE_COLOR } from "../systems/stance.ts";
 import type { Player } from "../entities/player.ts";
 import type { Game } from "../game.ts";
-import { ring, raisedBox, sunkenBox, bevelPx } from "./chrome.ts";
+import { ring, raisedBox, sunkenBox, bevelPx, part, barBox, type BarKind } from "./chrome.ts";
 
 export interface HudCtx {
   ctx: CanvasRenderingContext2D;
@@ -43,21 +45,24 @@ export interface HudCtx {
  * the DEPTH: frames raised, bars and the minimap sunk into them. */
 function panel(h: HudCtx, x: number, y: number, w: number, ph: number): void {
   const { ctx, scale: S } = h;
+  if (part(ctx, "ui-popup", x, y, w, ph, Math.max(1, Math.round(S / 2)))) return;
   ring(ctx, x, y, w, ph, bevelPx(S), "#050807");
   const b = bevelPx(S);
   raisedBox(ctx, x + b, y + b, w - 2 * b, ph - 2 * b,
     "rgba(12,24,22,.82)", "#4e7268", "#08110f", S);
 }
 
-function bar(h: HudCtx, x: number, y: number, w: number, ph: number, frac: number, fg: string, bg: string): void {
+function bar(h: HudCtx, kind: BarKind, x: number, y: number, w: number, ph: number, frac: number, fg: string, bg: string): void {
   const { ctx, scale: S } = h;
-  sunkenBox(ctx, x - S, y - S, w + 2 * S, ph + 2 * S, bg, "#05100e", "#40605a", S);
-  ctx.fillStyle = bg;
-  ctx.fillRect(x, y, w, ph);
-  ctx.fillStyle = fg;
-  ctx.fillRect(x, y, Math.round(w * clamp(frac, 0, 1)), ph);
-  ctx.fillStyle = "rgba(255,255,255,.18)";
-  ctx.fillRect(x, y, Math.round(w * clamp(frac, 0, 1)), Math.ceil(ph / 3));
+  barBox(ctx, kind, x, y, w, ph, frac, () => {
+    sunkenBox(ctx, x - S, y - S, w + 2 * S, ph + 2 * S, bg, "#05100e", "#40605a", S);
+    ctx.fillStyle = bg;
+    ctx.fillRect(x, y, w, ph);
+    ctx.fillStyle = fg;
+    ctx.fillRect(x, y, Math.round(w * clamp(frac, 0, 1)), ph);
+    ctx.fillStyle = "rgba(255,255,255,.18)";
+    ctx.fillRect(x, y, Math.round(w * clamp(frac, 0, 1)), Math.ceil(ph / 3));
+  });
 }
 
 /** The font `hudText` draws with — exported because MEASURING with a different one is a bug that
@@ -113,6 +118,7 @@ const GROUND_RGB: Readonly<Record<Tile, readonly [number, number, number]>> = {
   [Tile.Cave]: [0x4a, 0x45, 0x44],
   [Tile.Dirt]: [0xa8, 0x86, 0x56],
   [Tile.Deck]: [0xa4, 0x75, 0x46],
+  [Tile.Chasm]: [0x14, 0x12, 0x1a],
 };
 
 /** The minimap's ground, one tiny canvas per map. */
@@ -230,15 +236,15 @@ export const VITALS_H = 82;
 /** The HP / EXP / Cap / stance panel at an arbitrary top-left and scale. */
 export function drawVitals(h: HudCtx, p: Player, px: number, py: number, S: number): void {
   panel({ ...h, scale: S }, px, py, VITALS_W * S, VITALS_H * S);
-  bar({ ...h, scale: S }, px + 10 * S, py + 8 * S, 130 * S, 8 * S, p.hp / p.maxhp, "#e1483b", "#5d1a14");
+  bar({ ...h, scale: S }, "life", px + 10 * S, py + 8 * S, 130 * S, 8 * S, p.hp / p.maxhp, "#e1483b", "#5d1a14");
   hudText(h, `HP ${Math.ceil(p.hp)}/${p.maxhp}`, px + 145 * S, py + 11 * S + 1, 8 * S, "#ffd9d4");
-  bar({ ...h, scale: S }, px + 10 * S, py + 22 * S, 130 * S, 8 * S, p.exp / p.expNext, "#b07fe8", "#3c2752");
+  bar({ ...h, scale: S }, "exp", px + 10 * S, py + 22 * S, 130 * S, 8 * S, p.exp / p.expNext, "#b07fe8", "#3c2752");
   hudText(h, `Lv ${p.level}`, px + 145 * S, py + 25 * S + 1, 8 * S, "#e6d4ff");
   const cap = carryCap(p);
   const used = Math.round(carriedWeight(p));
   const capFull = used >= cap;
   hudText(h, "Cap", px + 10 * S, py + 40 * S, 8 * S, "rgba(220,214,190,.7)");
-  bar({ ...h, scale: S }, px + 34 * S, py + 37 * S, 106 * S, 6 * S, used / cap, capFull ? "#e06a4a" : "#caa15a", "#3a3222");
+  bar({ ...h, scale: S }, "load", px + 34 * S, py + 37 * S, 106 * S, 6 * S, used / cap, capFull ? "#e06a4a" : "#caa15a", "#3a3222");
   hudText(h, `${used}/${cap}`, px + 145 * S, py + 40 * S, 8 * S, capFull ? "#ffb59a" : "#e8dcc0");
   // stance: the one combat setting you change mid-fight, so it lives where
   // your eye already is — next to the HP bar, not buried in a panel
@@ -452,6 +458,17 @@ export function drawHud(h: HudCtx, game: Game, p: Player): void {
   if (!sidebar) {
     const size = 70 * S;
     drawMinimapAt(h, game, p, screenW - size - 8 * S, 40 * S, size);
+  }
+
+  // under way: where to, and how long it still takes
+  const { voyage } = shipAboard();
+  if (voyage && !p.dead) {
+    // the unit is a desktop's: on a phone it makes letters nobody can read
+    const T = S * (h.fixedChrome ? 1.7 : 1);
+    const vy = (h.contentTop ?? 0) + 12 * T;
+    const bw = 140 * T;
+    hudText(h, `${SEA[voyage.to].name}  ${clockText(voyage.left)}`, cx, vy, 9 * T, "#d6f0f4", "center", true);
+    bar(h, "skill", cx - bw / 2, vy + 8 * T, bw, 4 * T, voyageDone(shipAboard()), "#4fb6c8", "#0c2a30");
   }
 
   // zone flash (centered on the visible, non-sidebar area)

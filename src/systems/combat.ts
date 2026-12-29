@@ -18,10 +18,11 @@ import {
 import { hitDelay } from "./anims.ts";
 import { landIn } from "./blows.ts";
 import { aegisCut, clearBuffsOnDeath, furyMult } from "./buffs.ts";
+import { companionHelp } from "./companion.ts";
 import { ELEMENT_COLOR, resistanceOf, type Element } from "./elements.ts";
 import { nextEntityId } from "../world/entities.ts";
 import { MONSTER_DEFS, rollLoot, monsterResist, mobLabel } from "../entities/monsters.ts";
-import { act, sound, buzz, floatAt, floatSelf, logLine, projectile, spark, PLAYER_ID } from "./fxEvents.ts";
+import { act, sound, buzz, floatAt, floatSelf, logLine, projectile, spark } from "./fxEvents.ts";
 import { mobExpMult, mergeLoot } from "./elite.ts";
 import {
   ITEMS, removeItem, addStack, corpseBag, emptyCorpseBag, newContainer, contentsOf, extractBound,
@@ -33,6 +34,7 @@ import {
   rollMeleeDamage, rollDistanceDamage, distanceHitChance, rollArmorReduction, rollShieldBlock,
 } from "./skills.ts";
 import { recordKill } from "./kills.ts";
+import { bleed, sharesOf, RIGHT_S } from "./spoils.ts";
 import { onTaskKill } from "./tasks.ts";
 import { active as activeState } from "./playerState.ts";
 import { markBattle } from "./battle.ts";
@@ -49,6 +51,11 @@ const advance = (world: World, p: Player, up = 52) => (t: string): void =>
  *  Hurting a creature
  * ---------------------------------------------------------------- */
 
+/** What multiplies every blow of this player: Fury, and a companion at their side. */
+export function hitMult(p: Player): number {
+  return furyMult(p.buffs) * companionHelp().hit;
+}
+
 /** What a plain hit is worth after the creature's armor. Never nothing at all. */
 export function applyMonsterArmor(m: Monster, raw: number): number {
   const armor = MONSTER_DEFS[m.kind].armor ?? 0;
@@ -63,7 +70,7 @@ function resisted(m: Monster, el: Element, raw: number): number {
 
 /** Take the life off, show the number, and settle a death. True if it died. */
 function wound(world: World, p: Player, m: Monster, dmg: number, color: string): boolean {
-  m.hp -= dmg;
+  bleed(m, p.id, dmg);
   m.hurtT = 0.15;
   floatAt(world, m.x, m.y - 32, String(dmg), color);
   if (m.hp > 0) return false;
@@ -78,7 +85,7 @@ export function burnMonster(world: World, p: Player, m: Monster, el: Element, ra
 
 /** Swing at a creature. The blade arrives a few frames later. */
 export function playerAttack(world: World, p: Player, m: Monster): void {
-  act(world, PLAYER_ID, "attack");
+  act(world, p.id, "attack");
   landIn(world, hitDelay("attack"), () => {
     if (!p.dead && m.hp > 0) landMelee(world, p, m);
   });
@@ -89,7 +96,7 @@ export function landMelee(world: World, p: Player, m: Monster): boolean {
   // Fury multiplies the roll, before armor: three times the weapon, not three
   // times the weapon with the armor given back.
   const dmg = applyMonsterArmor(m,
-    Math.round(rollMeleeDamage(attackPower(p.level, p.eq)) * furyMult(p.buffs)));
+    Math.round(rollMeleeDamage(attackPower(p.level, p.eq)) * hitMult(p)));
   addSkillXp("sword", 1, advance(world, p));
   if (dmg <= 0) {
     floatAt(world, m.x, m.y - 32, "poof", "#9aa0a8");
@@ -122,7 +129,7 @@ function loose(world: World, p: Player, kind: ItemKind, toX: number, toY: number
  *  animation lets it go and is felt when it arrives. False without an arrow. */
 export function playerShoot(world: World, p: Player, m: Monster, arrowKind: ItemKind): boolean {
   if (!removeItem(p.bag, arrowKind, 1)) return false;
-  act(world, PLAYER_ID, "shoot");
+  act(world, p.id, "shoot");
   landIn(world, hitDelay("shoot"), () => {
     if (p.dead) return;
     landIn(world, loose(world, p, arrowKind, m.x, m.y), () => {
@@ -143,7 +150,7 @@ export function landArrow(world: World, p: Player, m: Monster, arrowKind: ItemKi
   }
   const el = ITEMS[arrowKind].element;
   const power = distancePower(p.level, p.eq, ITEMS[arrowKind].ammo?.dmg ?? 0);
-  const raw = Math.round(rollDistanceDamage(power) * furyMult(p.buffs));
+  const raw = Math.round(rollDistanceDamage(power) * hitMult(p));
   const dmg = el ? resisted(m, el, raw) : applyMonsterArmor(m, raw);
   markBloodHit();
   markBattle();
@@ -159,7 +166,7 @@ export function landArrow(world: World, p: Player, m: Monster, arrowKind: ItemKi
 /** A shot at the archery range. False without an arrow. */
 export function shootDummy(world: World, p: Player, s: Structure, arrowKind: ItemKind): boolean {
   if (!removeItem(p.bag, arrowKind, 1)) return false;
-  act(world, PLAYER_ID, "shoot");
+  act(world, p.id, "shoot");
   const c = structCenter(s);
   landIn(world, hitDelay("shoot"), () => {
     landIn(world, loose(world, p, arrowKind, c.x, c.baseY - 32), () => {
@@ -182,7 +189,7 @@ export function shootDummy(world: World, p: Player, s: Structure, arrowKind: Ite
 
 /** A swing at the training dummy. */
 export function hitDummy(world: World, p: Player, s: Structure): void {
-  act(world, PLAYER_ID, "attack");
+  act(world, p.id, "attack");
   landIn(world, hitDelay("attack"), () => {
     const dmg = rollMeleeDamage(attackPower(p.level, p.eq));
     s.hurtT = 0.2;
@@ -217,27 +224,42 @@ export function grantExp(world: World, p: Player, exp: number): void {
   }
 }
 
-/** A creature died: experience, a body with its loot, the ledgers, its return. */
+/** Take what this player is owed for the creatures they helped to kill:
+ *  experience, and a line in both ledgers. */
+export function takeDues(world: World, p: Player): void {
+  const mine = world.dues.filter((d) => d.who === p.id);
+  if (!mine.length) return;
+  world.dues = world.dues.filter((d) => d.who !== p.id);
+  for (const d of mine) {
+    grantExp(world, p, d.exp);
+    recordKill(d.kind);
+    onTaskKill(d.kind);
+  }
+}
+
+/** A creature died: everybody's share, a body with its loot, its return. */
 export function killMonster(world: World, p: Player, m: Monster): void {
   const d = MONSTER_DEFS[m.kind];
   sound("kill", { world, x: m.x, y: m.y });
-  grantExp(world, p, d.exp * mobExpMult(m));
+  const exp = d.exp * mobExpMult(m);
+  const shares = sharesOf(m, p.id);
+  for (const { who, share } of shares) world.dues.push({ who, exp: Math.round(exp * share), kind: m.kind });
+  takeDues(world, p);
   const roll = rollLoot(m.kind);
   // An elite's body is searched twice.
   const { items, gold } = m.elite ? mergeLoot(roll, rollLoot(m.kind)) : roll;
   world.corpses.push({
     id: nextEntityId(), name: m.kind, x: m.x, y: m.y, items: corpseBag(items, gold),
-    t: CORPSE_DECAY_S, life: CORPSE_DECAY_S,
+    t: CORPSE_DECAY_S, life: CORPSE_DECAY_S, owner: shares[0].who, ownS: RIGHT_S,
   });
   if (m.elite) {
     logLine(`You slew an ${mobLabel(m)}.`, "#ffd23a");
     floatAt(world, m.x, m.y - 44, "ELITE", "#ffd23a");
   }
-  recordKill(m.kind);
-  onTaskKill(m.kind);
   const i = world.monsters.indexOf(m);
   if (i >= 0) world.monsters.splice(i, 1);
-  world.respawns.push({ kind: m.kind, t: d.respawnS ?? MONSTER_RESPAWN_S, guard: m.guard });
+  // Whatever climbed aboard a ship has no post to come back to.
+  if (m.guard) world.respawns.push({ kind: m.kind, t: d.respawnS ?? MONSTER_RESPAWN_S, guard: m.guard });
 }
 
 /* ---------------------------------------------------------------- *
@@ -248,7 +270,8 @@ export function killMonster(world: World, p: Player, m: Monster): void {
  * What a death costs. The numbers are in config.ts, next to what they mean.
  *
  *   - Under DEATH_PENALTY_LEVEL: a sliver of the current level, nothing else.
- *   - The backpack stays with the body, whole, everything in it included.
+ *   - The backpack stays with the body, whole, everything in it included. The
+ *     body is theirs and their party's to open, unless another player did this.
  *   - Worn gear stays on, unless another PLAYER did this: then each piece may
  *     drop, and an Amulet of Loss breaks to save them all.
  *   - Bound things never leave their owner.
@@ -282,6 +305,7 @@ export function applyDeathPenalty(world: World, p: Player, byPlayer = false): vo
     world.corpses.push({
       id: nextEntityId(), name: PLAYER_BODY, x: p.x, y: p.y, items: body,
       t: PLAYER_CORPSE_DECAY_S, life: PLAYER_CORPSE_DECAY_S,
+      ...(byPlayer ? {} : { owner: p.id, ownS: PLAYER_CORPSE_DECAY_S }),
     });
   }
 
@@ -320,7 +344,8 @@ export function resetShieldWindow(): void {
  * The shield answers only the first SHIELD_BLOCK_MAX attackers of a round and a
  * hit it stops never reaches the armor. Neither has a cap or a floor, so good
  * gear really does make weak creatures harmless. Elements go past both; only
- * the crystal takes its share of everything. True if this killed them.
+ * the crystal and a companion on guard take their share of everything. True if
+ * this killed them.
  */
 export function hurtPlayer(
   world: World, p: Player, raw: number, elemental = false, byPlayer = false,
@@ -335,7 +360,7 @@ export function hurtPlayer(
   const fromShield = blocked ? rollShieldBlock(p.eq) : 0;
   const fromArmor = !elemental && raw > fromShield ? rollArmorReduction(defenseArmor(p.eq)) : 0;
   const reduced = fromShield + fromArmor;
-  const dmg = Math.max(0, Math.round(Math.max(0, raw - reduced) * (1 - aegisCut(p.buffs))));
+  const dmg = Math.max(0, Math.round(Math.max(0, raw - reduced) * (1 - aegisCut(p.buffs)) * companionHelp().hurt));
   p.hp -= dmg;
 
   if (blocked) addShieldXp(1, advance(world, p));

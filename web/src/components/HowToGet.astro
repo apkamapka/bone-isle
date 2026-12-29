@@ -5,7 +5,7 @@ import type { ExportItem } from "../../../tools/export-data.ts";
 
 /**
  * Every listed way to get an item: who drops it, who sells it, and the rest
- * (the tower, the forge, a chest, trees and rocks, the money changer,
+ * (the tower, the forge, a chest, trees and rocks, the sea, the money changer,
  * the taskmaster's shelf). The item pages and the crystal pages share it, so each
  * source is put into words in one place.
  */
@@ -128,6 +128,7 @@ const others = item.sources.filter((s) => s.type !== "drop" && s.type !== "shop"
               </li>
             );
           }
+          if (s.type === "flotsam") return <li>Hauled out of the sea on a voyage.</li>;
           if (s.type === "gather") return <li>{s.from === "tree" ? "Chopped from trees." : "Mined from rocks."}</li>;
           if (s.type === "exchange") {
             const m = townsperson(s.npc);

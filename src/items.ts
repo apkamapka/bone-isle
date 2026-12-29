@@ -57,8 +57,16 @@ export interface ItemDef {
   smelt?: readonly [tier: number, line: "human" | "beast"];
   /** It stays with the character: never dropped, stored away or lost on death. */
   bound?: true;
+  /** A scrap of the sea map; which piece it belongs to is in content/sea.ts. */
+  scrap?: true;
   testLevel?: number;
   testSkill?: number;
+}
+
+/** Does a click on it use it up? */
+export function isUsable(kind: ItemKind): boolean {
+  const d: ItemDef = ITEMS[kind];
+  return !!(d.heal || d.food || d.crystal || d.blessing || d.scrap || d.testLevel || d.testSkill);
 }
 
 /** The four pieces a set is made of. */
@@ -608,6 +616,7 @@ export function itemInfoLines(kind: ItemKind, st?: ItemStack | null): string[] {
     lines.push(`Container — ${used !== null ? `${used}/` : ""}${d.pack.slots} slots`);
     lines.push(held && used ? `Open it to see inside` : `Empty — open it to fill it`);
   }
+  if (d.scrap) lines.push(`Use it: it goes onto your sea map`);
   if (d.testLevel) lines.push(`TEST: +${d.testLevel} level${d.testLevel > 1 ? "s" : ""}`);
   if (d.testSkill) lines.push(`TEST: +${d.testSkill} to every skill`);
   if (d.heal) lines.push(`Restores ${d.heal} HP`);

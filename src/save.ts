@@ -20,7 +20,10 @@ import { placeWalker } from "./world/grid.ts";
 import { nextEntityId } from "./world/entities.ts";
 import { pileSpot } from "./world/ground.ts";
 import { PLAYER_BODY, type Corpse, type GroundItem, type Structure, type World } from "./world/types.ts";
-import { canPlaceAt, replaceStructures, STRUCTS, CHEST_SLOTS, type StructKey } from "./systems/building.ts";
+import { canPlaceAt, replaceStructures, STRUCTS, STRUCT_KEYS, CHEST_SLOTS, type StructKey } from "./systems/building.ts";
+import { loadCompanion, type CompanionState } from "./systems/companion.ts";
+import { loadSea, type SeaState } from "./systems/sea.ts";
+import { loadFriends, type Friend } from "./systems/friends.ts";
 import { loadBuffs, type Buffs } from "./systems/buffs.ts";
 import { researchState, loadResearchState, attunedState, loadAttunedState } from "./systems/tower.ts";
 import { taskState, loadTaskState, type TaskSave } from "./systems/tasks.ts";
@@ -61,7 +64,7 @@ interface SaveData {
   skills: Record<SkillKey, { lv: number; pts: number }>;
   modes: { stance: Stance; chase: boolean; safeMode: boolean };
   pvp: { skull: Skull; t: number; frags: number };
-  /** Everything built at home, chests with what is in them. */
+  /** Everything built on the ship, chests with what is in them. */
   home: Structure[];
   ground: Partial<Record<WorldKey, GroundItem[]>>;
   corpses: Partial<Record<WorldKey, Corpse[]>>;
@@ -76,6 +79,10 @@ interface SaveData {
   outfit: OutfitSave;
   /** One-time chests already emptied. */
   opened: string[];
+  /** The sea map, the islands discovered, the ship and its voyage. */
+  sea: SeaState;
+  companion: CompanionState;
+  friends: Friend[];
 }
 
 /* ---------------------------------------------------------------- *
@@ -153,6 +160,9 @@ function snapshot(g: Game): SaveData {
     slotCount: actionSlotCount(),
     outfit: outfitSave(),
     opened: g.opened,
+    sea: active().sea,
+    companion: active().companion,
+    friends: active().friends,
   };
   for (const k of Object.keys(skills) as SkillKey[]) data.skills[k] = { lv: skills[k].lv, pts: skills[k].pts };
   for (const w of Object.values(g.worlds)) {
@@ -270,6 +280,9 @@ function restore(data: SaveData): Game {
   loadSlots(data.slots);
   setActionSlotCount(data.slotCount ?? 6);
   loadOutfitSave(data.outfit);
+  loadSea(data.sea);
+  loadCompanion(data.companion);
+  loadFriends(data.friends);
   setActiveBonus({ maxhp: 0 });
   refreshDerived(player);
 
@@ -342,7 +355,7 @@ function readCorpse(v: unknown): Corpse[] {
 
 function readStructure(v: unknown): Structure[] {
   const s = v as Partial<Structure> | null;
-  if (!s || typeof s.key !== "string" || !(s.key in STRUCTS)) return [];
+  if (!s || typeof s.key !== "string" || !STRUCT_KEYS.includes(s.key as StructKey)) return [];
   const tier = Math.max(1, Math.min(STRUCTS[s.key as StructKey].tiers.length, Math.round(num(s.tier, 1))));
   return [{
     id: nextEntityId(), key: s.key, tx: num(s.tx, 0), ty: num(s.ty, 0), tier, anim: 0, hurtT: 0,

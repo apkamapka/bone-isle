@@ -1,188 +1,52 @@
-/** All toggleable UI panels. Each draws itself and pushes clickable hotspots. */
+/** Most of the windows. Each draws itself and pushes clickable hotspots. */
 import { buildingSprite, iconW, iconH, itemSprite, slotSprite } from "../gfx/icons.ts";
 import { portrait } from "../gfx/actors.ts";
-import { skills, skillNeed, attackPower, mastery, defenseArmor, shieldBlockMax, distanceSkill } from "../systems/skills.ts";
+import {
+  skills, skillNeed, attackPower, mastery, defenseArmor, shieldBlockMax, distanceSkill,
+} from "../systems/skills.ts";
 import { stance, setStance, STANCES, STANCE_LABEL, STANCE_COLOR } from "../systems/stance.ts";
 import { MIN_HIT_RATIO } from "../config.ts";
-import { STRUCTS, STRUCT_KEYS, canAfford, costText, tierOf, maxTier, upgradeCost, buildCost, countOwned } from "../systems/building.ts";
-import { RESEARCH, isResearched, towerTierOk, levelOk,
-  isAttuned, offersFor } from "../systems/tower.ts";
+import {
+  STRUCTS, STRUCT_KEYS, canAfford, costText, tierOf, maxTier, upgradeCost, buildCost, countOwned,
+} from "../systems/building.ts";
+import { RESEARCH, isResearched, towerTierOk, levelOk, isAttuned, offersFor } from "../systems/tower.ts";
 import { ELEMENT_LABEL, ELEMENTS, type Element } from "../systems/elements.ts";
-import { maxActive, pointsFor, offeredTasks, activeTasks, isActive as taskInHand, progressOf, isComplete, rewardFits, pointsEarned, claimsOf } from "../systems/tasks.ts";
-import { SHELF, RANKS, rankIndex, nextRank, shelfLabel, shelfNote, shelfState, type ShelfEntry } from "../systems/shelf.ts";
-import type { TaskReward } from "../systems/tasks.ts";
-import { ITEMS, RECIPES, canCraftAcross, recipeCostText, bagCount, activeArrow, itemInfoLines, countAcross, isContainer, bagSlotsUsed, walletAcross, maxExchange } from "../items.ts";
-import { carryCap, carriedWeight, freeCap } from "../entities/player.ts";
+import {
+  maxActive, pointsFor, offeredTasks, activeTasks, isActive as taskInHand, progressOf, isComplete,
+  rewardFits, pointsEarned, claimsOf, type TaskReward,
+} from "../systems/tasks.ts";
+import {
+  SHELF, RANKS, rankIndex, nextRank, shelfLabel, shelfNote, shelfState, type ShelfEntry,
+} from "../systems/shelf.ts";
+import {
+  ITEMS, RECIPES, canCraftAcross, recipeCostText, bagCount, activeArrow, itemInfoLines, countAcross,
+  isContainer, isUsable, bagSlotsUsed, walletAcross, maxExchange, type EqSlot, type ItemKind, type Bag,
+} from "../items.ts";
+import { carryCap, carriedWeight, freeCap, type Player } from "../entities/player.ts";
 import { SHOPS, bestBuyer, whoseRole } from "../entities/npcs.ts";
-import { OUTFIT_COLORS, OUTFITS, HUE_STEPS, SAT_ROWS, zoneLabels, outfitState, wardrobeOutfits, playerDyes, playerLook, OUTFIT_ZONES, type OutfitZone } from "../systems/outfit.ts";
+import {
+  OUTFIT_COLORS, OUTFITS, HUE_STEPS, SAT_ROWS, zoneLabels, outfitState, wardrobeOutfits, playerDyes,
+  playerLook, OUTFIT_ZONES, type OutfitZone,
+} from "../systems/outfit.ts";
 import { hudText, wrapText, hudLines, hudFont, type HudCtx } from "./hud.ts";
-import type { Player } from "../entities/player.ts";
-import type { StructKey } from "../systems/building.ts";
-import { bestTier } from "../systems/building.ts";
+import { townTier } from "../systems/sea.ts";
 import { smeltYield, canSmelt, COAL_PER_SMELT, GEM_TROPHIES, GEM_TROPHY_KINDS, GEM_COAL } from "../systems/smelt.ts";
-import type { EqSlot, ItemKind, Recipe, Bag } from "../items.ts";
-import type { Corpse, GroundItem, Npc, Structure } from "../world/types.ts";
-import type { ContainerRef } from "../systems/containers.ts";
-import { slotsOf, stackAt, baseOf, rootOf } from "../systems/containers.ts";
-import type { RefWorld } from "../systems/containers.ts";
+import type { Structure } from "../world/types.ts";
+import { slotsOf, stackAt, baseOf, rootOf, type ContainerRef, type RefWorld } from "../systems/containers.ts";
 import { homeChests, homeWorld } from "../game.ts";
-import type { Game } from "../game.ts";
-import { panelZoom, stepPanelZoom, panelCollapsed, togglePanelCollapsed, panelRows } from "../systems/panelPrefs.ts";
-import { CHROME, panelFrame, popupFrame, raisedBox, sunkenBox, slotCell, buttonBox, keyline, bevelPx, frameInset } from "./chrome.ts";
+import { panelZoom } from "../systems/panelPrefs.ts";
+import { CHROME, popupFrame, slotCell, buttonBox, keyline, bevelPx } from "./chrome.ts";
 import { NO_DOCK, dockScroll, dockOverflow, reportDockStack, type DockLayout } from "./dock.ts";
 import type { Rect } from "./mobile.ts";
-import { drawResizeArrows, drawControlIcon } from "./icons.ts";
+import { drawControlIcon } from "./icons.ts";
+import { drawMap, drawShip } from "./seaWindows.ts";
+import { drawCompanion } from "./companionWindow.ts";
 import { audioSettings, setSfxVolume, setAmbientVolume, setVibration, canVibrate, buzz, sfx } from "../audio.ts";
-
-/** Window kinds that may take the phone's side strip. */
-export const STRIP_KINDS: ReadonlySet<string> = new Set(["bag", "container"]);
-
-/** Which open window holds the side strip: the earliest one OPENED, not the earliest in the array.
- */
-export function stripCandidate(windows: readonly PanelWindow[]): PanelWindow | undefined {
-  let best: PanelWindow | undefined;
-  for (const w of windows) {
-    if (!STRIP_KINDS.has(w.kind) || w.stripOut) continue;
-    if (!best || (w.seq ?? 0) < (best.seq ?? 0)) best = w;
-  }
-  return best;
-}
-
-export type PanelKind =
-  | "build" | "skills" | "equip" | "bag" | "quest" | "options"
-  | "forge" | "tower" | "loot" | "shop" | "stash" | "tasks" | "wardrobe"
-  /** The money changer's counter: the one place coins change denomination. */
-  | "exchange"
-  /** TEST ONLY — the whole catalog, one gold a stack. Opened by `/test`. */
-  | "test"
-  /** A container lying on the ground — the loot bag you left by the corpses. */
-  | "floor"
-  /** A pack opened from inside another container. UNLIKE every other kind, several of these may be
-   *  open at once — each addressed by its own `ref`. */
-  | "container";
-
-/** Windows that show a container's slots. */
-export const CONTAINER_PANELS: readonly PanelKind[] = ["bag", "stash", "loot", "floor", "container"];
-
-/** Windows that may sit in the sidebar. */
-export const DOCKABLE_PANELS: readonly PanelKind[] = ["equip", "bag", "loot", "floor", "container"];
-
-/** Gap between two stacked windows, in design units. */
-const DOCK_GAP = 4;
-
-/** Height of the grabbable strip along a container window's bottom edge. */
-export const RESIZE_BAR = 6;
-
-/** How many rows of this container to actually show. */
-export function visibleRows(kind: PanelKind, totalRows: number): number {
-  const want = panelRows(kind);
-  if (want <= 0) return totalRows;
-  return Math.max(1, Math.min(totalRows, want));
-}
-
-/** Width of a container window's scrollbar, in design units. */
-export const SCROLLBAR_W = 9;
-
-/** Rows for any container drawn on a phone sheet — a corpse, a pile on the ground, or the second
- *  pack. */
-export function lootRows(
-  p: PanelInput, slots: readonly unknown[], allRows: number, cell: number, gap: number,
-): number {
-  if (p.strip) return stripRows(p, allRows, cell, gap, 50 * p.hud.scale);
-  if (p.sheet && panelRows(p.win.kind) <= 0) {
-    const used = slots.reduce<number>((n, x) => n + (x ? 1 : 0), 0);
-    return Math.max(1, Math.min(allRows, used > 4 ? 2 : 1));
-  }
-  return visibleRows(p.win.kind, allRows);
-}
-
-/** How many rows a container shows. */
-export function stripRows(
-  p: PanelInput, allRows: number, cell: number, gap: number, chrome: number,
-): number {
-  if (!p.strip) return visibleRows(p.win.kind, allRows);
-  const room = Math.floor((p.strip.h - chrome + gap) / (cell + gap));
-  return Math.max(1, Math.min(allRows, room));
-}
-
-/** The first visible row, clamped to what there is to show. */
-export function scrollRow(win: PanelWindow, totalRows: number, shownRows: number): number {
-  const max = Math.max(0, totalRows - shownRows);
-  const at = Math.min(Math.max(0, Math.floor(win.scroll ?? 0)), max);
-  if (at !== win.scroll) win.scroll = at;
-  win.scrollMax = max;
-  return at;
-}
-
-/** How many rows of a LIST panel fit on screen, and where the view starts. */
-export function listView(
-  p: PanelInput, total: number, rowH: number, chrome: number,
-): { first: number; count: number } {
-  const room = p.hud.screenH * 0.88 - chrome;
-  const count = Math.max(3, Math.min(total, Math.floor(room / rowH)));
-  return { first: scrollRow(p.win, total, count), count };
-}
-
-/** The scrollbar down the right of a shortened container. */
-function scrollBar(
-  p: PanelInput, x: number, y: number, h: number,
-  totalRows: number, shownRows: number, at: number,
-): void {
-  const { ctx, scale: S } = p.hud;
-  const w = SCROLLBAR_W * S;
-  const btn = w;
-  sunkenBox(ctx, x, y + btn, w, h - 2 * btn, CHROME.slotFace, CHROME.slotDark, CHROME.slotLight, S);
-
-  const step = (dir: -1 | 1, by: number): void => {
-    const hot = hovering(p, x, by, w, btn);
-    const can = dir < 0 ? at > 0 : at < totalRows - shownRows;
-    buttonBox(ctx, x, by, w, btn, S, { hover: hot && can, accent: can ? CHROME.gold : undefined });
-    hudText(p.hud, dir < 0 ? "\u25B2" : "\u25BC", x + w / 2, by + btn / 2, 5.5 * S,
-      can ? "#ffe9a8" : "rgba(255,233,168,.25)", "center", true);
-    if (can) p.hotspots.push({ x, y: by, w, h: btn, fn: () => { p.win.scroll = at + dir; } });
-  };
-  step(-1, y);
-  step(1, y + h - btn);
-
-  // Thumb: as tall a fraction of the track as the window is of the container.
-  const track = h - 2 * btn;
-  const thumbH = Math.max(6 * S, (track * shownRows) / totalRows);
-  const span = track - thumbH;
-  const thumbY = y + btn + (totalRows > shownRows ? (span * at) / (totalRows - shownRows) : 0);
-  raisedBox(ctx, x + S, thumbY, w - 2 * S, thumbH, "rgba(202,162,58,.55)", CHROME.gold, "#3a2c0e", S);
-
-  // Paging: the track above the thumb goes up a screenful, below goes down.
-  const page = Math.max(1, shownRows);
-  if (at > 0) {
-    p.hotspots.push({ x, y: y + btn, w, h: thumbY - (y + btn), fn: () => { p.win.scroll = at - page; } });
-  }
-  if (at < totalRows - shownRows) {
-    const below = y + h - btn;
-    p.hotspots.push({ x, y: thumbY + thumbH, w, h: below - (thumbY + thumbH), fn: () => { p.win.scroll = at + page; } });
-  }
-}
-
-/** Draw the resize grip and register the window's foot. */
-function resizeGrip(p: PanelInput, x: number, y: number, w: number, h: number): void {
-  const { ctx, scale: S } = p.hud;
-  /* No foot on a sheet, and this is not a nicety. */
-  if (p.sheet) { p.win.resizeBar = null; return; }
-  /* One rect for both the highlight and the hit test. A strip that lights up
-   * somewhere you cannot actually grab is worse than no highlight at all. */
-  const bar = RESIZE_BAR * 1.6 * S;
-  const by = y + h - bar;
-  const hot = hovering(p, x, by, w, bar);
-  if (hot) {
-    ctx.fillStyle = "rgba(202,162,58,.22)";
-    ctx.fillRect(Math.round(x), Math.round(by), Math.round(w), Math.round(bar));
-  }
-  drawResizeArrows(ctx, x + w / 2, by + bar / 2, bar,
-    hot ? "#ffe9a8" : "rgba(255,233,168,.45)");
-  p.win.resizeBar = { x, y: by, w, h: bar };
-}
-
-/** A sheet may grow this much over its natural size and no further. */
-export const SHEET_MAX_GROW = 2.2;
+import {
+  stripCandidate, DOCK_GAP, RESIZE_BAR, SCROLLBAR_W, lootRows, scrollRow, listView, scrollBar, resizeGrip,
+  SHEET_MAX_GROW, isDocked, dockedW, anchor, goldPanel, hovering, icon, tabRow, skillBar, type Hotspot,
+  type UiState, type PanelInput,
+} from "./window.ts";
 
 /** Scroll buttons for a sheet that is taller than its band. */
 function sheetScrollBar(p: PanelInput, s: Rect, over: number): void {
@@ -193,29 +57,31 @@ function sheetScrollBar(p: PanelInput, s: Rect, over: number): void {
   const bx = Math.round(s.x + s.w - bs);
   const step = Math.round(s.h * 0.8);
 
-  const btn = (by: number, glyph: string, on: boolean, to: number): void => {
-    buttonBox(ctx, bx, by, bs, bs, p.hud.scale, { face: on ? undefined : "rgba(16,26,24,.5)" });
+  const btn = (by: number, glyph: string, to: number): void => {
+    buttonBox(ctx, bx, by, bs, bs, p.hud.scale);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillStyle = on ? "#ffe9a8" : "rgba(255,233,168,.25)";
+    ctx.fillStyle = "#ffe9a8";
     ctx.font = `bold ${Math.round(bs * 0.5)}px 'Courier New',monospace`;
     ctx.fillText(glyph, bx + bs / 2, by + bs / 2);
-    if (!on) return;
     p.hotspots.push({ x: bx, y: by, w: bs, h: bs, fn: () => { win.sheetScroll = to; } });
   };
 
-  btn(Math.round(s.y), "\u25b2", sc > 0, Math.max(0, sc - step));
-  btn(Math.round(s.y + s.h - bs), "\u25bc", sc < over, Math.min(over, sc + step));
+  // Only the ways that lead on: at the top the window's own X stands where the arrow would.
+  if (sc > 0) btn(Math.round(s.y), "\u25b2", Math.max(0, sc - step));
+  if (sc < over) btn(Math.round(s.y + s.h - bs), "\u25bc", Math.min(over, sc + step));
 
-  // how far down the list you are, as a track down the right-hand edge
+  // how far down the list you are, as a slim track in the window's right margin
   const trackY = Math.round(s.y + bs);
   const trackH = Math.max(1, Math.round(s.h - 2 * bs));
+  const trackW = Math.round(bs * 0.1);
+  const trackX = Math.round(s.x + s.w - trackW * 1.5);
   ctx.fillStyle = "rgba(0,0,0,.45)";
-  ctx.fillRect(bx + Math.round(bs * 0.32), trackY, Math.round(bs * 0.36), trackH);
+  ctx.fillRect(trackX, trackY, trackW, trackH);
   const thumbH = Math.max(Math.round(bs * 0.4), Math.round((trackH * s.h) / (s.h + over)));
   const thumbY = trackY + Math.round(((trackH - thumbH) * sc) / over);
   ctx.fillStyle = "rgba(202,162,58,.85)";
-  ctx.fillRect(bx + Math.round(bs * 0.32), thumbY, Math.round(bs * 0.36), thumbH);
+  ctx.fillRect(trackX, thumbY, trackW, thumbH);
 }
 
 /** The column's own scrollbar: a slim track down its right edge. */
@@ -246,342 +112,9 @@ function drawDockScrollBar(
   });
 }
 
-/** Is this window in the column right now? */
-export function isDocked(win: PanelWindow, dock: DockLayout): boolean {
-  return dock.w > 0 && win.docked !== false && DOCKABLE_PANELS.includes(win.kind);
-}
-
-/** The width a docked window must be. */
-function dockedW(p: PanelInput, natural: number): number {
-  return isDocked(p.win, p.dock) ? p.dock.innerW : natural;
-}
-
-/** Where this window's top-left corner goes. */
-function anchor(p: PanelInput, w: number, h: number): { x: number; y: number } {
-  const { screenW, screenH, scale: S } = p.hud;
-  const d = p.dock;
-  /* A phone has exactly one place a panel can go, so there is nothing to decide: the sheet band,
-   * bottom-aligned. */
-  /* The strip is docked, so it takes no offset at all. */
-  if (p.strip) {
-    const s = p.strip;
-    const over = Math.max(0, h - s.h);
-    const sc = Math.max(0, Math.min(over, p.win.sheetScroll ?? 0));
-    p.win.sheetScroll = sc;
-    p.win.sheetY = undefined;
-    return { x: Math.round(s.x + s.w - w), y: Math.round(s.y - sc) };
-  }
-  if (p.sheet) {
-    const s = p.sheet;
-    const band = p.sheetBand ?? { top: s.y, bottom: s.y + s.h };
-    /* Free in both axes, clamped to the screen. */
-    const cx = Math.round(s.x + (s.w - w) / 2 + p.win.offset.x);
-    const x = Math.round(Math.max(0, Math.min(Math.max(0, screenW - w), cx)));
-
-    const over = Math.max(0, h - s.h);
-    p.win.sheetOver = over;
-    if (over > 0) {
-      /* Taller than the band: the window sits still and the VIEWPORT moves over
-       * it. Bottom-pinning a scrolling panel would mean its top drifted every
-       * time a row appeared. */
-      const sc = Math.max(0, Math.min(over, p.win.sheetScroll ?? 0));
-      p.win.sheetScroll = sc;
-      p.win.sheetY = undefined;
-      return { x, y: Math.round(s.y - sc) };
-    }
-    p.win.sheetScroll = 0;
-    const want = s.y + s.h - h + p.win.offset.y;
-    /* falls through to the movable case below */
-    const y = Math.round(Math.max(band.top, Math.min(Math.max(band.top, band.bottom - h), want)));
-    /* Hold still through a pixel or two of self-inflicted movement. */
-    const held = p.win.sheetY;
-    const settled = held !== undefined && Math.abs(held - y) <= 2 ? held : y;
-    p.win.sheetY = settled;
-    return { x, y: settled };
-  }
-  if (isDocked(p.win, d)) {
-    /* The column scrolls: a window that does not fit stays in it and is reached by scrolling. */
-    let y = d.stackTop - dockScroll();
-    for (const q of p.ui.windows) {
-      if (q === p.win) break;
-      if (q.rect && isDocked(q, d)) y += q.rect.h + DOCK_GAP * S;
-    }
-    return { x: d.innerX, y };
-  }
-  // Centre on the MAP, not the whole canvas: with a sidebar open, dead centre
-  // of the canvas is off-centre to everything the player is looking at.
-  return {
-    x: (screenW - d.w - w) / 2 + p.win.offset.x,
-    y: (screenH - h) / 2 + p.win.offset.y,
-  };
-}
-
-export interface Hotspot {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  /** (x, y) is the actual point pressed, in the same screen space as this rect — not just "this
-   *  hotspot fired". */
-  fn: (x: number, y: number) => void;
-  /** The sidebar's scroll track. */
-  dockTrack?: boolean;
-  /** A control on the HUD EDIT toolbar. */
-  editBar?: boolean;
-}
-
-/** A draggable inventory cell recorded during draw. */
-export interface ItemSlot {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  index: number;
-  kind: ItemKind;
-  n: number;
-  /** A cell inside some container. Mutually exclusive with `eqSlot`. */
-  ref?: ContainerRef;
-  /** A paperdoll cell: a worn gear slot, or "pack" for the worn backpack. */
-  eqSlot?: EqSlot | "pack";
-  /** Findable by the context menu's Look lookup, but never a drag source or
-   *  drop target — for cells like Ammo that have no single ref/eqSlot to hand
-   *  a drag off to (the stack is chosen by cycling, not by dragging one in). */
-  lookOnly?: boolean;
-}
-
-/** One open, draggable window. Multiple can be open at once (z-order = array order). */
-export interface PanelWindow {
-  kind: PanelKind;
-  /** Container windows: the container this window shows, as an ABSOLUTE address. */
-  ref?: ContainerRef;
-  /** User drag offset from the panel's default anchor. */
-  offset: { x: number; y: number };
-  /** Panel body rect this frame (screen px); set during draw. */
-  rect: { x: number; y: number; w: number; h: number } | null;
-  /** Draggable title-bar hitbox this frame (screen px); set during draw. */
-  titleBar: { x: number; y: number; w: number; h: number } | null;
-  /** Auto-fit factor (≤1) applied to this window so it never spills off-screen. */
-  fit?: number;
-  /** Torn out of the phone's side strip by dragging it, and living as an ordinary sheet from now
-   *  on. */
-  stripOut?: boolean;
-  /** Creation order, so "the first pack you opened" survives z-order raising. */
-  seq?: number;
-  /** Last settled top edge as a sheet, in screen px. */
-  sheetY?: number;
-  /** How far the sheet VIEWPORT is scrolled, in screen px. */
-  sheetScroll?: number;
-  /** How far this window overflows its sheet, in screen px; 0 when it fits. */
-  sheetOver?: number;
-  /** How far this window can be scrolled, in rows. Zero means it cannot. */
-  scrollMax?: number;
-  /** First visible row when the window is too short to show them all. */
-  scroll?: number;
-  /** The strip along the bottom edge you can grab to resize the window. */
-  resizeBar?: { x: number; y: number; w: number; h: number } | null;
-  /** Sitting in the right-hand column rather than floating over the map. */
-  docked?: boolean;
-}
-
-export interface UiState {
-  /** Open windows, back-to-front. The last one is drawn on top and grabs input first. */
-  windows: PanelWindow[];
-  placing: StructKey | null;
-  selSlot: EqSlot | null;
-  loot: Corpse | null;
-  npc: Npc | null;
-  /** The Storage Chest whose window is open (chests are independent now). */
-  stash: Structure | null;
-  /** The container on the ground whose window is open, if any. */
-  floor: GroundItem | null;
-  shopTab: "buy" | "sell";
-  /** Which tab of the task board is showing: the errands or the shelf. */
-  taskTab: "tasks" | "shop";
-  /** Which tab of the Forge window is showing. */
-  forgeTab: "craft" | "smelt" | "gems";
-  /** Which page of the TEST window's grid is showing. */
-  testPage: number;
-  /** Which elemental lane the Alchemy Tower window is showing. */
-  towerTab: string;
-  /** The structure whose upgrade is being offered in the build window. */
-  upgrading: Structure | null;
-  dragging: boolean;
-  /** Look/inspect mode: taps describe items instead of using them. */
-  lookMode: boolean;
-  /** Item currently shown in the inspect popup, if any. */
-  inspect: ItemKind | null;
-  /** Quantity chooser for moving/dropping part of a stack. */
-  split: {
-    kind: ItemKind; index: number; ref: ContainerRef; max: number; n: number; canStore: boolean;
-    /** A throw already aimed by the drag. */
-    at?: { x: number; y: number };
-    /** A destination already chosen by the drag — the drop that is waiting on
-     *  an amount. Tibia asks the same question for the same gesture. */
-    to?: { ref: ContainerRef; index: number | null };
-  } | null;
-}
-
-export interface PanelActions {
-  startPlacing: (key: StructKey) => void;
-  useItem: (kind: ItemKind, slotIndex: number, ref: ContainerRef) => void;
-  equipItem: (kind: ItemKind, slotIndex: number) => void;
-  unequip: (slot: EqSlot) => void;
-  craft: (r: Recipe) => void;
-  smelt: (kind: ItemKind) => void;
-  testGrant: (kind: ItemKind) => void;
-  makeGem: () => void;
-  upgrade: (s: Structure) => void;
-  research: (id: string) => void;
-  buyOffer: (id: string) => void;
-  buyCrystal: (id: string) => void;
-  takeLoot: (c: Corpse, index: number) => void;
-  /** Empty a world container into the bag. Null means "whatever this window shows". */
-  takeAllLoot: (c: Corpse | null) => void;
-  buy: (kind: ItemKind) => void;
-  sell: (kind: ItemKind) => void;
-  acceptTask: (id: string) => void;
-  abandonTask: (id: string) => void;
-  handInTask: (id: string) => void;
-  /** Buy one thing with Task Points. */
-  buyShelf: (id: string) => void;
-  /** Put on another owned outfit at the Wardrobe. */
-  wearOutfit: (id: string) => void;
-  moveStack: (ref: ContainerRef, index: number) => void;
-  /** Walk into the pack in `index` of `ref`. */
-  openNested: (ref: ContainerRef, index: number, win: PanelWindow) => void;
-  /** Back up to the container holding this one. */
-  navUp: (ref: ContainerRef, win: PanelWindow) => void;
-  /** Take the worn backpack off — it has to go somewhere, so this drops it. */
-  removePack: () => void;
-  setOutfitColor: (zone: OutfitZone, idx: number) => void;
-  resetOutfitColors: () => void;
-  look: (kind: ItemKind) => void;
-  toggleLook: () => void;
-  openBag: () => void;
-  cycleAmmo: () => void;
-  splitConfirm: (mode: "store" | "take" | "drop" | "throw" | "move") => void;
-  /** Mint `n` platinum out of `n` hundred gold, or break `n` platinum back
-   *  into gold. The money changer is the only caller: coins have no
-   *  denomination verb of their own anywhere else in the game. */
-  exchangeCoins: (to: "goldCoin" | "platinumCoin", n: number) => void;
-  close: (kind: PanelKind) => void;
-}
-
-export interface PanelInput {
-  hud: HudCtx;
-  ui: UiState;
-  game: Game;
-  player: Player;
-  mouse: { sx: number; sy: number };
-  act: PanelActions;
-  hotspots: Hotspot[];
-  /** Draggable inventory cells recorded this frame (for mouse drag-and-drop). */
-  itemSlots: ItemSlot[];
-  /** The window currently being drawn (position, drag offset, hitboxes). */
-  win: PanelWindow;
-  /** Geometry of the docked sidebar; zero-width when there is no sidebar. */
-  dock: DockLayout;
-  /** On a portrait phone, the band a panel is allowed to occupy: full width, pinned against the
-   *  thumb deck. Absent everywhere else. */
-  sheet?: Rect | null;
-  /** How far up and down a sheet may be dragged; the world band's edges. */
-  sheetBand?: { top: number; bottom: number } | null;
-  /** Set on the ONE container docked to the phone's side strip. */
-  strip?: Rect | null;
-}
-
 /** The resolution context a container address needs. */
 const refCtx = (p: PanelInput): RefWorld =>
   ({ bag: p.player.bag, world: p.game.current, home: homeWorld(p.game) });
-
-/** A small square title-bar button; returns nothing, pushes its hotspot. */
-function titleBtn(
-  p: PanelInput, bx: number, by: number, bs: number,
-  glyph: string, fill: string, border: string, fg: string, fn: () => void,
-): void {
-  const { ctx, scale: S } = p.hud;
-  // `border` still selects the accent so the close button stays visibly red,
-  // but the box itself is a raised plate now, not an outline.
-  buttonBox(ctx, bx, by, bs, bs, S, {
-    face: fill,
-    hover: hovering(p, bx, by, bs, bs),
-    accent: border === "#6e571f" ? undefined : border,
-  });
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = fg;
-  ctx.font = `bold ${Math.round(9 * S)}px 'Courier New',monospace`;
-  ctx.fillText(glyph, bx + bs / 2, by + bs / 2 + 0.5 * S);
-  p.hotspots.push({ x: bx - 1.5 * S, y: by - 2 * S, w: bs + 3 * S, h: bs + 4 * S, fn });
-}
-
-/** Panel chrome: frame, title bar with drag grip and the [−][+][▾][X] buttons. Returns TRUE when
- *  the body should be drawn; FALSE when the window is rolled up to its title bar (Tibia-style), in
- *  which case only the bar was drawn. */
-function goldPanel(p: PanelInput, x: number, y: number, w: number, h: number, title: string): boolean {
-  const { ctx, scale: S } = p.hud;
-  const kind = p.win.kind;
-  const collapsed = panelCollapsed(kind);
-  const barH = 14 * S;
-  const ph = collapsed ? barH + 2 * S : h; // rolled up: just the bar + border
-  const inset = frameInset(S);
-  panelFrame(ctx, x, y, w, ph, S);
-  // The bar is its own raised plate INSIDE the frame, so the seam under it
-  // does the job the old flat gold line was doing — but with a direction.
-  raisedBox(ctx, x + inset, y + inset, w - 2 * inset, barH - inset,
-    CHROME.barFace, CHROME.barLight, CHROME.barDark, S);
-  hudText(p.hud, title, x + w / 2, y + 7 * S, 9 * S, CHROME.goldText, "center", true);
-  // grip dots hinting the title bar is draggable
-  ctx.fillStyle = "rgba(255,233,168,.5)";
-  for (let i = 0; i < 3; i++) {
-    ctx.fillRect(x + 6 * S + i * 3 * S, y + 4 * S, S, S);
-    ctx.fillRect(x + 6 * S + i * 3 * S, y + 8 * S, S, S);
-  }
-  p.win.rect = { x, y, w, h: ph };
-  // title-bar buttons, right to left: [X] [▾/▸] and, when expanded, [+] [−]
-  const bs = 13 * S;
-  const gap = 2 * S;
-  const by = y + (barH - bs) / 2;
-  let bx = x + w - bs - 2 * S;
-  // close (X)
-  titleBtn(p, bx, by, bs, "", "rgba(160,40,30,.9)", "#ffcabf", "#fff", () => p.act.close(kind));
-  ctx.strokeStyle = "#fff";
-  ctx.lineWidth = Math.max(1, 1.4 * S);
-  ctx.beginPath();
-  ctx.moveTo(bx + 3.5 * S, by + 3.5 * S);
-  ctx.lineTo(bx + bs - 3.5 * S, by + bs - 3.5 * S);
-  ctx.moveTo(bx + bs - 3.5 * S, by + 3.5 * S);
-  ctx.lineTo(bx + 3.5 * S, by + bs - 3.5 * S);
-  ctx.stroke();
-  /* In the strip only the close box fits, or means anything. */
-  if (!p.strip) {
-    // collapse / expand toggle
-    bx -= bs + gap;
-    titleBtn(p, bx, by, bs, collapsed ? "▸" : "▾", "rgba(40,32,20,.9)", "#6e571f", "#cfa86a",
-      () => togglePanelCollapsed(kind));
-    if (!collapsed && !isDocked(p.win, p.dock)) {
-      // zoom + / −  (per-window, persisted). Hidden while docked: the column has
-      // ONE width, so a button that promises to change this window's is lying.
-      bx -= bs + gap;
-      titleBtn(p, bx, by, bs, "+", "rgba(40,32,20,.9)", "#6e571f", "#cfa86a", () => stepPanelZoom(kind, 1));
-      bx -= bs + gap;
-      titleBtn(p, bx, by, bs, "−", "rgba(40,32,20,.9)", "#6e571f", "#cfa86a", () => stepPanelZoom(kind, -1));
-    }
-  }
-  // draggable region is the title bar minus the button cluster
-  p.win.titleBar = { x, y, w: Math.max(20 * S, bx - x - 4 * S), h: barH };
-  return !collapsed;
-}
-
-function hovering(p: PanelInput, x: number, y: number, w: number, h: number): boolean {
-  return p.mouse.sx >= x && p.mouse.sx < x + w && p.mouse.sy >= y && p.mouse.sy < y + h;
-}
-
-/** Draw a sprite as a UI icon. */
-function icon(p: PanelInput, spr: HTMLCanvasElement, x: number, y: number, sc: number): void {
-  p.hud.ctx.imageSmoothingEnabled = false;
-  p.hud.ctx.drawImage(spr, x, y, iconW(spr, sc), iconH(spr, sc));
-}
 
 
 /** Centered inspect popup (mobile/keyboard Look). Tap it or press Esc to close. */
@@ -745,7 +278,7 @@ export function drawPanels(
     /* Clip a scrolling sheet to its band, and remember where this window's
      * hitboxes start so the ones that end up outside the hole can be dropped.
      * A button you cannot see but can still press is worse than no button. */
-    const overflowing = !!sheet && !!win.rect && win.rect.h > sheet.h;
+    const overflowing = !!sheet && (win.sheetOver ?? 0) > 0;
     /* A docked window is clipped to the stack band for the same reason a sheet is clipped to its
      * own: scrolled up, its top half now lies over the fixed blocks, and scrolled down its foot
      * lies over the map. */
@@ -779,6 +312,9 @@ export function drawPanels(
       case "stash": drawStash(p); break;
       case "wardrobe": drawWardrobe(p); break;
       case "exchange": drawExchange(p); break;
+      case "map": drawMap(p); break;
+      case "ship": drawShip(p); break;
+      case "companion": drawCompanion(p); break;
       case "test": drawTest(p); break;
       case "options": drawOptions(p); break;
       default: break;
@@ -805,7 +341,8 @@ export function drawPanels(
       /* Pinned to the WINDOW's edge rather than the band's. A panel narrower
        * than its lane left the arrows floating in open world, apparently
        * controlling nothing. */
-      sheetScrollBar(p, { ...sheet, x: win.rect!.x, w: win.rect!.w }, win.rect!.h - sheet.h);
+      const over = win.rect ? win.rect.h - sheet.h : 0;
+      if (over > 0) sheetScrollBar(p, { ...sheet, x: win.rect!.x, w: win.rect!.w }, over);
     }
     // Auto-fit: if the window (at fit=1) wouldn't fit on screen, compute the
     // exact factor that makes it fit. Corrects on the next frame (invisible
@@ -899,7 +436,7 @@ function drawBuild(p: PanelInput): void {
   });
   const h = 20 * S + rows.reduce((a, r) => a + r.rowH, 0) + 30 * S;
   const { x, y } = anchor(p, w, h);
-  if (!goldPanel(p, x, y, w, h, "BUILD — structures & upgrades")) return;
+  if (!goldPanel(p, x, y, w, h, "BUILD")) return;
   let ry = y + 18 * S;
   for (const r of rows) {
     const { key, def, owned, many, count, tier, top, maxed, clickable, rowH } = r;
@@ -1039,16 +576,6 @@ function drawSkills(p: PanelInput): void {
       mx += (label.length * 4.4 + 8) * S;
     }
   }
-}
-
-function skillBar(p: PanelInput, x: number, y: number, w: number, h: number, frac: number, fg: string): void {
-  const { ctx } = p.hud;
-  ctx.fillStyle = "#000";
-  ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
-  ctx.fillStyle = "#241c12";
-  ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = fg;
-  ctx.fillRect(x, y, Math.round(w * Math.max(0, Math.min(1, frac))), h);
 }
 
 /* ---------------- Equipment ---------------- */
@@ -1265,7 +792,7 @@ function drawBag(p: PanelInput): void {
         p.hotspots.push({ x: cx, y: cy, w: cell, h: cell, fn: () => p.act.openNested(ref, idx, p.win) });
       } else if (def.slot) {
         p.hotspots.push({ x: cx, y: cy, w: cell, h: cell, fn: () => p.act.equipItem(k, idx) });
-      } else if (def.heal || def.food || def.crystal || def.testLevel || def.testSkill) {
+      } else if (isUsable(k)) {
         p.hotspots.push({ x: cx, y: cy, w: cell, h: cell, fn: () => p.act.useItem(k, idx, ref) });
       } else {
         p.hotspots.push({ x: cx, y: cy, w: cell, h: cell, fn: () => p.act.moveStack(ref, idx) });
@@ -1290,36 +817,12 @@ function drawBag(p: PanelInput): void {
   resizeGrip(p, x, y, w, h);
 }
 
-/* ---------------- Forge (craft · smelt · gems) ---------------- */
-
-/** A row of tabs across the top of a panel. Returns the tab body's top Y. */
-function tabRow(
-  p: PanelInput, x: number, y: number, w: number,
-  tabs: readonly { id: string; label: string; on: boolean }[],
-  active: string, pick: (id: string) => void,
-): number {
-  const { ctx, scale: S } = p.hud;
-  const tw = (w - 8 * S) / tabs.length;
-  const th = 15 * S;
-  tabs.forEach((t, i) => {
-    const tx = x + 4 * S + i * tw;
-    const sel = t.id === active;
-    ctx.fillStyle = sel ? "rgba(202,162,58,.28)" : t.on ? "rgba(0,0,0,.22)" : "rgba(0,0,0,.4)";
-    ctx.fillRect(tx, y, tw - 2 * S, th);
-    hudText(p.hud, t.label, tx + (tw - 2 * S) / 2, y + 5 * S, 8 * S,
-      !t.on ? "#6d6659" : sel ? "#ffe9a8" : "#c8c0aa", "center", sel);
-    if (t.on) p.hotspots.push({ x: tx, y, w: tw - 2 * S, h: th, fn: () => pick(t.id) });
-  });
-  return y + th + 4 * S;
-}
-
 function drawForge(p: PanelInput): void {
   const { hud, player, ui, game } = p;
   const { scale: S } = hud;
-  const tier = Math.max(1, bestTier(homeWorld(game), "forge"));
-  // Tabs the forge cannot serve stay visible but dead: a player who has not
-  // built a Forge III should be able to SEE that gem-cutting is what the
-  // third tier buys, otherwise the upgrade is a number with no picture.
+  const tier = townTier();
+  // Tabs the forge cannot serve stay visible but dead: a player should be able
+  // to SEE that gem-cutting is what a third island buys.
   if (ui.forgeTab === "gems" && tier < 3) ui.forgeTab = "smelt";
 
   const smeltables = smeltableRows(player, homeChests(game));
@@ -1344,8 +847,9 @@ function drawForge(p: PanelInput): void {
   else if (ui.forgeTab === "smelt") ry = forgeSmelt(p, x, ry, w, rowH, tier, smeltables);
   else ry = forgeGems(p, x, ry, w, rowH);
 
-  const foot = ui.forgeTab === "craft" ? "Uses backpack + storage chest"
-    : ui.forgeTab === "smelt" ? `Burns ${COAL_PER_SMELT} coal per piece · tier ${tier} furnace`
+  const foot = ui.forgeTab === "craft" ? "Uses your backpack and the chests on your ship"
+    : ui.forgeTab === "smelt"
+      ? `Burns ${COAL_PER_SMELT} coal per piece · ${tier < 3 ? "better with every island you discover" : "nothing it cannot melt"}`
     : `${GEM_TROPHY_KINDS} different trophies + ${GEM_COAL} coal per gem`;
   hudText(hud, foot, x + w / 2, y + h - 9 * S, 7 * S, "rgba(220,214,190,.6)", "center");
 }
@@ -1491,7 +995,7 @@ function forgeGems(p: PanelInput, x: number, ry: number, w: number, rowH: number
   const bx = x + (w - bw) / 2;
   const by = ry + 2 * S;
   buttonBox(ctx, bx, by, bw, bh, S, {
-    face: ready ? "rgba(78,52,120,.95)" : "rgba(48,48,48,.7)",
+    face: ready ? "rgba(78,52,120,.95)" : undefined, off: !ready,
     accent: ready ? "#c9a6ff" : undefined,
     hover: ready && hovering(p, bx, by, bw, bh),
   });
@@ -1530,7 +1034,7 @@ function priceText(cost: Parameters<typeof costText>[0], gold: number | undefine
 function drawTower(p: PanelInput): void {
   const { hud, player, game, ui } = p;
   const { ctx, scale: S } = hud;
-  const tt = Math.max(1, bestTier(homeWorld(game), "tower"));
+  const tt = townTier();
   const el = ui.towerTab === "other" ? null : (ui.towerTab as Element);
   const rows = towerRows(ui.towerTab);
   const offers = el ? offersFor(el, tt) : [];
@@ -1630,7 +1134,7 @@ function drawTower(p: PanelInput): void {
     ? "No tiers, never hidden — gated by level"
     : asleep
       ? "Each element is awakened once, for good"
-      : `Showing tier ${tt} · upgrade the tower for the next five`;
+      : tt < 3 ? `Tier ${tt} · stronger ones for every island you discover` : `Tier ${tt} · there is nothing stronger`;
   hudText(hud, foot, x + w / 2, y + h - 9 * S, 7 * S, "rgba(220,214,190,.6)", "center");
 }
 
@@ -1943,7 +1447,7 @@ function drawTasks(p: PanelInput): void {
     const bw = 78 * S, bh = 24 * S, bx = x + w - bw - 10 * S, by = ry + 7 * S;
     const canHand = complete && fits;
     buttonBox(ctx, bx, by, bw, bh, S, {
-      face: canHand ? "rgba(52,110,52,.92)" : "rgba(48,48,48,.7)",
+      face: canHand ? "rgba(52,110,52,.92)" : undefined, off: !canHand,
       accent: canHand ? "#9fe8a8" : undefined,
       hover: canHand && hovering(p, bx, by, bw, bh),
     });
@@ -2076,7 +1580,7 @@ function drawShelf(
     const by = ry + (rowH - bh) / 2;
     const can = st === "ok" || st === "heavy";
     buttonBox(ctx, bx, by, bw, bh, S, {
-      face: can ? "rgba(52,110,52,.92)" : "rgba(48,48,48,.7)",
+      face: can ? "rgba(52,110,52,.92)" : undefined, off: !can,
       accent: can ? "#9fe8a8" : undefined,
       hover: can && hovering(p, bx, by, bw, bh),
     });
@@ -2144,9 +1648,7 @@ function drawGrid(
       const nested = isContainer(kind);
       if (ref) p.itemSlots.push({ x: cx, y: cy, w: cell, h: cell, ref, index: idx, kind, n: slot.n });
       /* A consumable is used where it lies, in every grid that has one. */
-      const consumable = !nested && !ITEMS[kind].slot
-        && !!(ITEMS[kind].heal || ITEMS[kind].food || ITEMS[kind].crystal
-          || ITEMS[kind].testLevel || ITEMS[kind].testSkill);
+      const consumable = !nested && !ITEMS[kind].slot && isUsable(kind);
       p.hotspots.push({
         x: cx, y: cy, w: cell, h: cell,
         fn: () => (p.ui.lookMode ? p.act.look(kind)
@@ -2411,7 +1913,7 @@ function drawOptions(p: PanelInput): void {
       const can = next !== v;
       const hov = can && hovering(p, bx, by, bw, bh);
       buttonBox(ctx, bx, by, bw, bh, S, {
-        face: can ? "rgba(30,44,30,.95)" : "rgba(48,48,48,.7)", accent: can ? "#caa15a" : undefined, hover: hov,
+        face: can ? "rgba(30,44,30,.95)" : undefined, off: !can, accent: can ? "#caa15a" : undefined, hover: hov,
       });
       hudText(hud, text, bx + bw / 2, by + bh / 2, 8 * S, can ? "#ffe9a8" : "#8a8070", "center", true);
       if (can) p.hotspots.push({ x: bx, y: by, w: bw, h: bh, fn: () => set(next) });
@@ -2438,7 +1940,7 @@ function drawOptions(p: PanelInput): void {
   hudText(hud, "Vibration", x + 10 * S, py + rowH / 2, 7.5 * S, can ? "#f3eedd" : "#8a8070", "left", true);
   const on = can && st.vibration;
   buttonBox(ctx, tx, ty, tw, bh, S, {
-    face: on ? "rgba(202,162,58,.92)" : can ? "rgba(30,44,30,.95)" : "rgba(48,48,48,.7)",
+    on, face: on ? "rgba(202,162,58,.92)" : can ? "rgba(30,44,30,.95)" : undefined, off: !can,
     accent: can ? "#caa15a" : undefined, hover: can && hovering(p, tx, ty, tw, bh),
   });
   hudText(hud, can ? (st.vibration ? "ON" : "OFF") : "n/a", tx + tw / 2, ty + bh / 2, 7 * S,
@@ -2518,7 +2020,7 @@ function drawExchange(p: PanelInput): void {
     for (const [lbl, n] of amounts) {
       const can = n > 0 && cap >= n;
       buttonBox(ctx, bx, by, bw, bh, S, {
-        face: can ? "rgba(30,44,30,.95)" : "rgba(48,48,48,.7)",
+        face: can ? "rgba(30,44,30,.95)" : undefined, off: !can,
         accent: can ? "#caa15a" : undefined,
         hover: can && hovering(p, bx, by, bw, bh),
       });

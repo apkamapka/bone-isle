@@ -19,7 +19,7 @@ import { updateMonsters, MONSTER_DEFS, spawnAtPost, tickMonsterSlows } from "../
 import { updateNpcs } from "../entities/npcs.ts";
 import { toTile, glideWalker, tryStep, stepDir, atCenter } from "../world/grid.ts";
 import { lineOfSight, isSafeTile } from "../world/collision.ts";
-import { hurtPlayer } from "../systems/combat.ts";
+import { hurtPlayer, takeDues } from "../systems/combat.ts";
 import { gatherTick, tickRegrowth } from "../systems/gather.ts";
 import { markBattle } from "../systems/battle.ts";
 import { tickCrystalCooldown } from "../systems/crystals.ts";
@@ -41,7 +41,10 @@ import type { TickControls, TickReport } from "./controls.ts";
 import { targetPoint, targetStruct, gatherPoint, attackMode } from "./targets.ts";
 import { walkGrid, playerOcc, coolRoute, forgetRoute } from "./walk.ts";
 import { strike, tickRangedFire, tickMeleeFire, coolArrowWarning, tickPlayerBurn, tickMonsterBurn } from "./fight.ts";
-import { checkAltars, checkPortals } from "./places.ts";
+import { checkAltars, checkLanding, checkPortals } from "./places.ts";
+import { tickVoyage } from "./voyage.ts";
+import { besidePlayer, takesBlow, tickCompanion } from "./companion.ts";
+import { tickBarriers } from "../world/barriers.ts";
 
 export function tickGame(g: Game, dt: number, c: TickControls): TickReport {
   const P = g.player;
@@ -62,19 +65,22 @@ export function tickGame(g: Game, dt: number, c: TickControls): TickReport {
     }
   }
 
-  // What was swung or shot a moment ago arrives now.
+  // What was swung or shot a moment ago arrives now, and what others finished
+  // off pays its share to whoever helped.
   tickBlows(world, dt);
+  takeDues(world, P);
 
   // death → waking up in town
   if (P.dead) {
     P.deadT -= dt;
     if (P.deadT <= 0) respawnInTown(g);
+    tickCompanion(g, dt);
     tickFields(dt);     // the ground the spell set alight still burns out on time
     // The long locks keep counting while you are face down.
     tickBuffs(P.buffs, dt);
     // …and so does the cast behind it: a creature rooted in its windup when
     // you died would still be rooted when you walked back in.
-    updateMonsterSpells(g.current, dt, { tx: P.tx, ty: P.ty, dead: true }, () => {});
+    updateMonsterSpells(g.current, dt, { tx: P.tx, ty: P.ty, dead: true }, () => {}, besidePlayer(g));
     return { dead: true, steered: false };
   }
 
@@ -134,7 +140,7 @@ export function tickGame(g: Game, dt: number, c: TickControls): TickReport {
     if (tp) {
       // Anything that OPENS A PANEL is measured with the very rule the panel closes on.
       const t = P.target;
-      const inReach = t.kind === "corpse" || t.kind === "ground" ? withinReach(g, tp.x, tp.y)
+      const inReach = t.kind === "corpse" || t.kind === "ground" || t.kind === "barrier" ? withinReach(g, tp.x, tp.y)
         : t.kind === "structure" ? (() => { const st = targetStruct(g, t); return !!st && structInReach(g, st); })()
         : dist(P.x, P.y, tp.x, tp.y) <= (t.kind === "dummy" || t.kind === "mob" ? mode.reach : MELEE_REACH_PX);
       if (inReach) resolveTarget(g, c);
@@ -145,7 +151,7 @@ export function tickGame(g: Game, dt: number, c: TickControls): TickReport {
         const moved = walkGrid(g, world, toTile(tp.x), toTile(tp.y), budget, t.kind === "mob" || t.kind === "npc");
         // the route ran out without arriving (walled-in chest, corpse across
         // water): let go rather than shuffle against the obstacle forever
-        if (!moved && atCenter(P) && (t.kind === "corpse" || t.kind === "structure" || t.kind === "ground")) {
+        if (!moved && atCenter(P) && (t.kind === "corpse" || t.kind === "structure" || t.kind === "ground" || t.kind === "barrier")) {
           P.target = null;
           tell(g, "too far away", "#e0a06a");
         }
@@ -190,7 +196,8 @@ export function tickGame(g: Game, dt: number, c: TickControls): TickReport {
       markBattle();
       const d = MONSTER_DEFS[m.kind];
       const roll = ranged && d.ranged ? d.ranged.dmg : d.dmg;
-      hurtPlayer(world, P, Math.round(rndi(roll[0], roll[1]) * mobDamageMult(m)));
+      const dmg = Math.round(rndi(roll[0], roll[1]) * mobDamageMult(m));
+      if (!takesBlow(g, m, dmg)) hurtPlayer(world, P, dmg);
     });
     // respawns — never on top of the player (Tibia: nothing spawns on screen);
     // if the whole area is camped, the respawn retries a few seconds later.
@@ -254,15 +261,19 @@ export function tickGame(g: Game, dt: number, c: TickControls): TickReport {
     hurtPlayer(world, P, adjusted, true);
     // Only the discrete hits announce themselves.
     if (name) floatAt(world, P.x, P.y - 26, name, ELEMENT_COLOR[el]);
-  });
+  }, besidePlayer(g));
 
   tickPlayerBurn(g, world, dt);
   tickMonsterBurn(g, world);
   checkAltars(g, world);
+  checkLanding(g, world);
 
   tickRegrowth(world, dt, P.x, P.y, true);
+  tickBarriers(world, dt, P);
+  tickCompanion(g, dt);
   tickVoices(world, dt, P.x, P.y);
   updateNpcs(world, dt, P.x, P.y);
+  tickVoyage(g, dt);
   checkPortals(g, c);
   return { dead: false, steered };
 }

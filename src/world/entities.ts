@@ -2,7 +2,7 @@
  *  at without holding on to it: a mark, a request, one day a message from a server. Handed out
  *  fresh on every load, so it is never saved. Lookups scan the list: the longest one is a map's
  *  creatures, and a second index would only drift out of step. */
-import type { Corpse, GroundItem, Monster, Npc, Structure, World } from "./types.ts";
+import type { Barrier, Corpse, GroundItem, Monster, Npc, Structure, World } from "./types.ts";
 
 let counter = 0;
 
@@ -21,6 +21,7 @@ export function byId<T extends { id: number }>(list: readonly T[], id: number): 
 export const monsterById = (w: World, id: number): Monster | undefined => byId(w.monsters, id);
 export const corpseById = (w: World, id: number): Corpse | undefined => byId(w.corpses, id);
 export const groundById = (w: World, id: number): GroundItem | undefined => byId(w.ground, id);
+export const barrierById = (w: World, id: number): Barrier | undefined => byId(w.barriers, id);
 export const npcById = (w: World, id: number): Npc | undefined => byId(w.npcs, id);
 
 /** A structure, looked up in `w` and then in `home`. */

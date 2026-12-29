@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { LOOKS, type LookDef, type LookKey } from "../src/content/looks.ts";
 import { MONSTER_DEFS, type MonsterKind } from "../src/content/monsters.ts";
 import { NPC_DEFS, NPC_KEYS } from "../src/content/npcs.ts";
+import { VOYAGE } from "../src/content/sea.ts";
 import { SHEETS } from "../src/content/sheets.ts";
 import { ITEMS, RECIPES, SETS, type ItemDef, type ItemKind, type SetKey } from "../src/items.ts";
 import { OUTFITS } from "../src/content/outfits.ts";
@@ -79,6 +80,8 @@ export type ItemSource =
   | { type: "forge"; method: "gem"; forgeTier: 3; coal: number; kinds: number; trophies: readonly ItemKind[] }
   /** Chopped from trees or mined from rocks. */
   | { type: "gather"; from: "tree" | "rock" }
+  /** Hauled out of the water on a voyage. */
+  | { type: "flotsam" }
   /** Changed for other coins by a townsperson. */
   | { type: "exchange"; npc: string }
   /** On the taskmaster's shelf: `points` Task Points, from the rank `rank`. */
@@ -338,6 +341,8 @@ function itemSources(): Map<ItemKind, ItemSource[]> {
   for (const w of worlds) {
     for (const s of w.structures) {
       for (const p of s.prize ?? []) {
+        // A piece of the sea map or a diamond is not a thing for the backpack.
+        if (typeof p !== "string" && !("length" in p)) continue;
         const [item, n] = typeof p === "string" ? [p, 1] : p;
         add(item, { type: "chest", place: w.key, n });
       }
@@ -360,6 +365,7 @@ function itemSources(): Map<ItemKind, ItemSource[]> {
   add("steel", { type: "forge", method: "smelt", forgeTier: 2, coal: COAL_PER_SMELT });
   add("essentialGem", { type: "forge", method: "gem", forgeTier: 3, coal: GEM_COAL, kinds: GEM_TROPHY_KINDS, trophies: [...GEM_TROPHIES] });
   for (const r of RECIPES) add(r.out, { type: "forge", method: "craft", forgeTier: 1, batch: r.outN ?? 1, cost: { ...r.cost } });
+  for (const k of new Set(VOYAGE.flotsam.flatMap((f) => f.items.map(([kind]) => kind)))) add(k, { type: "flotsam" });
   add("wood", { type: "gather", from: "tree" });
   add("stone", { type: "gather", from: "rock" });
   for (const coin of ["goldCoin", "platinumCoin"] as const) add(coin, { type: "exchange", npc: npcWith("exchange") });

@@ -25,7 +25,8 @@ export type SfxId =
   | "hit" | "whiff" | "bow" | "knock" | "hurt" | "block" | "death" | "kill"
   | "levelup" | "skillup" | "chop" | "mine" | "heal" | "buff" | "mire" | "fury"
   | "cast" | "rune" | "portal" | "eat" | "coins" | "reward" | "splash"
-  | "build" | "forge" | "chime" | "mobheal";
+  | "build" | "forge" | "chime" | "mobheal"
+  | "thunder" | "paper" | "burn" | "freeze" | "crumble" | "gust" | "gate";
 
 /** Which aura a flare shows. Its picture is `fx-aura-<name>` (gfx/auraFx.ts). */
 export type AuraName = "guard" | "fury" | "mend" | "speed" | "slow" | "recall";
@@ -66,6 +67,8 @@ export type FxEvent =
   | { fx: "buzz"; pattern: number | number[] }
   /** Words drifting up from a spot. `self`: for the acting character only. */
   | { fx: "float"; world: World; x: number; y: number; text: string; color: string; self: boolean }
+  /** Open this window for the acting character: something new is waiting in it. */
+  | { fx: "show"; window: "map" | "companion" }
   /** A line in the acting character's Server Log. */
   | { fx: "log"; text: string; color?: string }
   /** A short synthesised blip for the acting character: a stack landing in a
@@ -125,6 +128,10 @@ export function floatAt(world: World, x: number, y: number, text: string, color:
 /** Words for the acting character only: a refusal, an advance, a reward. */
 export function floatSelf(world: World, x: number, y: number, text: string, color: string): void {
   emit({ fx: "float", world, x, y, text, color, self: true });
+}
+
+export function showWindow(window: "map" | "companion"): void {
+  emit({ fx: "show", window });
 }
 
 export function logLine(text: string, color?: string): void {

@@ -3,6 +3,7 @@
  *  sound before the first tap or key, so the loop starts then; a hidden tab is silent. */
 import { renderAmbient, renderSfx, type AmbientId, type SfxId } from "./sound/synth.ts";
 import { MAPS, type WorldKey } from "./content/maps.ts";
+import type { Sky } from "./systems/sky.ts";
 
 export type { AmbientId, SfxId };
 
@@ -134,6 +135,7 @@ const SFX_GAIN: Readonly<Record<SfxId, number>> = {
   levelup: 0.6, skillup: 0.45, chop: 0.45, mine: 0.45, heal: 0.5, buff: 0.45, mire: 0.5, fury: 0.55,
   cast: 0.5, rune: 0.6, portal: 0.5, eat: 0.45, coins: 0.45, reward: 0.55, splash: 0.45,
   build: 0.45, forge: 0.5, chime: 0.45, mobheal: 0.35,
+  thunder: 0.7, paper: 0.45, burn: 0.5, freeze: 0.45, crumble: 0.55, gust: 0.5, gate: 0.55,
 };
 const SFX_RATE = 44100;
 /** Four of one sound at once is a crowd; a fifth adds only noise. */
@@ -173,13 +175,17 @@ export function sfx(id: SfxId, vol = 1): void {
   }
 }
 
-/* ---- the ambient loop ------------------------------------------------- */
+/* ---- the ambient loops ------------------------------------------------ */
 
 const AMB_RATE = 22050;
 const AMB_FADE_S = 1.5;
 const ambBuffers = new Map<AmbientId, AudioBuffer>();
-let wantAmbient: AmbientId | null = null;
-let loop: { id: AmbientId; src: AudioBufferSourceNode; gain: GainNode } | null = null;
+
+/** Two loops play at once: the place, and what falls on it. */
+type Layer = "place" | "sky";
+interface Loop { id: AmbientId; src: AudioBufferSourceNode; gain: GainNode }
+const wanted: Record<Layer, AmbientId | null> = { place: null, sky: null };
+const loops: Record<Layer, Loop | null> = { place: null, sky: null };
 
 /** What a map sounds like: what it says, else a cave below and the sea above. */
 export function ambientFor(key: WorldKey): AmbientId {
@@ -188,33 +194,50 @@ export function ambientFor(key: WorldKey): AmbientId {
 }
 
 /** Ask for a loop. Cheap to call every frame: it only acts on a change. */
-export function setAmbient(id: AmbientId | null): void {
-  if (id === wantAmbient && (loop?.id ?? null) === id) return;
-  wantAmbient = id;
-  applyAmbient();
+export function setAmbient(id: AmbientId | null, layer: Layer = "place"): void {
+  if (id === wanted[layer] && (loops[layer]?.id ?? null) === id) return;
+  wanted[layer] = id;
+  applyLayer(layer);
+}
+
+/** Thunder comes this long after its flash. */
+const THUNDER_AFTER_S = 0.6;
+let lastBolt = Infinity;
+
+/** The sky's own sounds. `bolt` is the seconds since lightning last struck. */
+export function hearSky(sky: Sky, bolt: number): void {
+  setAmbient(sky.weather === "rain" || sky.weather === "storm" ? "rain" : null, "sky");
+  if (lastBolt < THUNDER_AFTER_S && bolt >= THUNDER_AFTER_S) sfx("thunder", 0.6 + Math.random() * 0.4);
+  lastBolt = bolt;
 }
 
 function applyAmbient(): void {
+  applyLayer("place");
+  applyLayer("sky");
+}
+
+function applyLayer(layer: Layer): void {
   const a = ac;
   if (!a || !ambBus || a.state !== "running") return;
-  if ((loop?.id ?? null) === wantAmbient) return;
+  const id = wanted[layer];
+  if ((loops[layer]?.id ?? null) === id) return;
   const now = a.currentTime;
-  if (loop) {
-    const old = loop;
-    loop = null;
+  const old = loops[layer];
+  if (old) {
+    loops[layer] = null;
     old.gain.gain.cancelScheduledValues(now);
     old.gain.gain.setValueAtTime(old.gain.gain.value, now);
     old.gain.gain.linearRampToValueAtTime(0, now + AMB_FADE_S);
     try { old.src.stop(now + AMB_FADE_S + 0.05); } catch { /* already stopped */ }
   }
-  if (!wantAmbient) return;
+  if (!id) return;
   try {
-    let b = ambBuffers.get(wantAmbient);
+    let b = ambBuffers.get(id);
     if (!b) {
-      const data = renderAmbient(wantAmbient, AMB_RATE);
+      const data = renderAmbient(id, AMB_RATE);
       b = a.createBuffer(1, data.length, AMB_RATE);
       b.getChannelData(0).set(data);
-      ambBuffers.set(wantAmbient, b);
+      ambBuffers.set(id, b);
     }
     const src = a.createBufferSource();
     src.buffer = b;
@@ -225,9 +248,9 @@ function applyAmbient(): void {
     src.connect(g);
     g.connect(ambBus);
     src.start();
-    loop = { id: wantAmbient, src, gain: g };
+    loops[layer] = { id, src, gain: g };
   } catch {
-    loop = null;
+    loops[layer] = null;
   }
 }
 

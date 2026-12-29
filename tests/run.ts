@@ -13,8 +13,8 @@ installFxClient(); // what is checked is what reaches the screen
 const FILES = [
   "content", "pictures", "server", "net", "site",
   "rules/walking", "rules/fighting", "rules/dying", "rules/monsters", "rules/elements", "rules/crystals",
-  "rules/bags", "rules/town", "rules/ids", "rules/state", "rules/pvp", "rules/save",
-  "ui/windows", "ui/frame", "ui/phone", "ui/hud", "ui/hotbar", "ui/chat", "ui/pointing", "ui/lifeBar",
+  "rules/bags", "rules/town", "rules/sky", "rules/sea", "rules/barriers", "rules/companion", "rules/together", "rules/ids", "rules/state", "rules/pvp", "rules/save",
+  "ui/windows", "ui/parts", "ui/frame", "ui/phone", "ui/hud", "ui/hotbar", "ui/chat", "ui/pointing", "ui/lifeBar",
 ];
 for (const f of FILES) await import(`./${f}.ts`);
 process.exit((await runAll(process.argv[2])) ? 0 : 1);

@@ -14,26 +14,32 @@ import type { ItemKind } from "../items.ts";
 import { STRUCTS, canPlaceAt, footprint, structCenter, tierOf, type StructKey } from "../systems/building.ts";
 import { characterName } from "../systems/character.ts";
 import { bubbleFor } from "../systems/chat.ts";
+import { companion, companionLook, companionMaxHp, diamondWorks } from "../systems/companion.ts";
 import { BURST_TILES, CRYSTAL_SPECS } from "../systems/crystals.ts";
 import { ELEMENT_COLOR } from "../systems/elements.ts";
 import { DIRS, dirToward } from "../systems/anims.ts";
 import { PLAYER_ID } from "../systems/fxEvents.ts";
 import { playerDyes, playerLook } from "../systems/outfit.ts";
 import { skull, skullIcon } from "../systems/pvp.ts";
+import { fogSight, leadsTo, placeOf } from "../systems/sea.ts";
+import { sinceLightning, skyOver } from "../systems/sky.ts";
 import { isAttuned } from "../systems/tower.ts";
 import { gatherPoint, targetPoint } from "../tick/targets.ts";
 import { drawControlIcon, ICON_SRC } from "../ui/icons.ts";
 import { clamp, dist } from "../util.ts";
 import { groundBlocked, lineOfSight } from "../world/collision.ts";
 import { toTile } from "../world/grid.ts";
-import { PLAYER_BODY, type Altar, type Corpse, type Portal, type Structure, type Vec, type World } from "../world/types.ts";
+import { PLAYER_BODY, type Altar, type Corpse, type Pet, type Portal, type Structure, type Vec, type World } from "../world/types.ts";
+import { drawFlatBarriers, drawBarriers } from "./barrierView.ts";
 import { drawActor, drawBody, headRoom, poseOf, sweepPoses, wantLooks } from "./actors.ts";
 import { drawAuras, drawEliteAura, drawFlares } from "./auraFx.ts";
 import { drawGround, drawMapSprite, pictureOf, type MapPicture } from "./ground.ts";
 import { buildingSprite, dashed, itemSprite } from "./icons.ts";
+import { drawDrift, drawGangway, drawMoored, drawPassage, shipGlows } from "./seaView.ts";
 import { drawLifeBar, drawNameTag, drawNpcTag, lifePercent, lifeTrail, sweepLifeTrails, NAME_GAP } from "./lifeBar.ts";
 import { piece, pieceInfo } from "./sheets.ts";
-import { drawSpellBolts, flame, spellBlastDrawables } from "./spellFx.ts";
+import { drawDark, drawWeather, isDark, type Glow } from "./skyView.ts";
+import { drawSpellBolts, flame, spellBlastDrawables, spellGlows } from "./spellFx.ts";
 import { standInProp, standInTree, type PropName } from "./standIns/props.ts";
 
 /** What the player's own hands add to the picture. */
@@ -63,12 +69,24 @@ const CULL = 96;
 const SHOT_FPS = 15;
 /** An altar's crystal floats this far above its tile. */
 const ALTAR_H = 44;
+/** How far the player sees around them in the dark, in px, and how much further
+ *  with a white diamond in their companion. It also shows chests nobody has
+ *  opened yet, this far off. */
+const OWN_LIGHT = 5.5 * TILE;
+const WHITE_LIGHT = 4 * TILE;
+const SECRET_TILES = 14;
+const LAMP_TINT = "#ffb45a";
+/** A pack says how big a lamp's own glow is; what it lights around it reaches
+ *  this much further. */
+const LAMP_SPREAD = 60;
 
 /** Have everyone who lives on this map ready to be drawn. */
 export function prepareWorld(w: World): void {
   const looks = new Set<LookKey>([playerLook()]);
   for (const p of w.mobPosts) looks.add(MONSTER_DEFS[p.kind].look);
   for (const n of w.npcs) looks.add(NPC_DEFS[n.key].look);
+  const c = companion();
+  if (c.kind) looks.add(companionLook(c.kind, c.color));
   wantLooks(looks);
 }
 
@@ -83,10 +101,14 @@ export function drawWorld(v: View, g: Game, marks: Marks): void {
     prepareWorld(world);
   }
   ctx.imageSmoothingEnabled = false;
-  drawGround(ctx, world, cam.x, cam.y, v.w, v.h, now);
+  const place = placeOf(world.key);
+  const sky = skyOver(place);
+  drawGround(ctx, world, cam.x, cam.y, v.w, v.h, now, sky.cave ? 0 : 1 - sky.light);
   const pic = pictureOf(world);
+  drawPassage(v, world);
+  drawFlatBarriers(v, world);
   if (marks.placing) drawPlacing(v, g, marks.placing);
-  for (const pt of world.portals) drawPortal(v, pic, pt);
+  for (const pt of world.portals) drawPortal(v, pic, pt, leadsTo(pt, world.key) === null);
 
   // Everything that can stand in front of something else, by where it stands.
   const list: { y: number; fn: () => void }[] = [];
@@ -95,6 +117,8 @@ export function drawWorld(v: View, g: Game, marks: Marks): void {
   const stand = (x: number, y: number, fn: () => void): void => {
     if (inView(x, y)) list.push({ y, fn });
   };
+  // Names, life bars and speech: never dimmed by the night, never hidden.
+  const above: (() => void)[] = [];
 
   for (const [name, x, y] of pic?.standing ?? []) {
     stand(x, y, () => { drawMapSprite(ctx, pic!, name, x - cam.x, y - cam.y, now); });
@@ -137,7 +161,10 @@ export function drawWorld(v: View, g: Game, marks: Marks): void {
     const y = (a.ty + 1) * TILE;
     stand(x, y, () => { if (!own(v, pic, a.look, isAttuned(a.el), x, y)) altar(v, a, x, y); });
   }
+  drawBarriers(v, world, stand, (look, off, x, y) => own(v, pic, look, off, x, y));
   for (const s of world.structures) drawStructure(v, g, pic, s, stand);
+  drawMoored(v, world, stand);
+  drawDrift(v, world, stand);
   for (const s of spellBlastDrawables(world)) stand(s.x, s.y, () => s.fn(ctx, cam.x, cam.y));
   drawBodies(v, g, stand);
   drawLoot(v, world, stand);
@@ -148,9 +175,10 @@ export function drawWorld(v: View, g: Game, marks: Marks): void {
       const x = n.x - cam.x;
       const y = n.y - cam.y;
       drawActor(ctx, look, poseOf(n.id, look, n.x, n.y, now), n.dir, x, y);
-      const top = y - headRoom(look);
-      drawNpcTag(ctx, x, top, n.name);
-      bubble(v, n.id, n.x, n.y - headRoom(look) - 30);
+      above.push(() => {
+        drawNpcTag(ctx, x, y - headRoom(look), n.name);
+        bubble(v, n.id, n.x, n.y - headRoom(look) - 30);
+      });
     });
   }
   for (const m of world.monsters) {
@@ -163,9 +191,17 @@ export function drawWorld(v: View, g: Game, marks: Marks): void {
       drawActor(ctx, look, poseOf(m.id, look, m.x, m.y, now), m.dir, x, y);
       ctx.globalAlpha = 1;
       const top = m.y - headRoom(look) - 9;
-      nameplate(v, m.id, mobLabel(m), m.x, top, m.hp, m.maxhp);
-      if (P.target?.kind === "mob" && P.target.id === m.id) targetBox(v, m.x, m.y);
-      bubble(v, m.id, m.x, top - 17);
+      above.push(() => {
+        nameplate(v, m.id, mobLabel(m), m.x, top, m.hp, m.maxhp);
+        if (P.target?.kind === "mob" && P.target.id === m.id) targetBox(v, m.x, m.y);
+        bubble(v, m.id, m.x, top - 17);
+      });
+    });
+  }
+  for (const p of world.pets) {
+    stand(p.x, p.y + TILE / 2 + 0.2, () => {
+      drawPet(v, p);
+      if (p.fallenS === undefined) above.push(() => petBar(v, g, p));
     });
   }
   stand(P.x, P.y + TILE / 2 + 0.5, () => {
@@ -179,16 +215,25 @@ export function drawWorld(v: View, g: Game, marks: Marks): void {
     drawActor(ctx, look, poseOf(PLAYER_ID, look, P.x, P.y, now), P.dir, x, y, playerDyes());
     drawAuras(ctx, P.buffs, x, y - 6, now);
     const top = P.y - headRoom(look) - 9;
-    nameplate(v, PLAYER_ID, PLAYER_NAME(), P.x, top, P.hp, P.maxhp);
-    const mark = skullIcon(skull());
-    if (mark) drawControlIcon(ctx, mark, Math.round(x + 12), Math.round(top + 8 - cam.y), ICON_SRC, false);
-    bubble(v, PLAYER_ID, P.x, top - 17);
+    above.push(() => {
+      nameplate(v, PLAYER_ID, PLAYER_NAME(), P.x, top, P.hp, P.maxhp);
+      const mark = skullIcon(skull());
+      if (mark) drawControlIcon(ctx, mark, Math.round(x + 12), Math.round(top + 8 - cam.y), ICON_SRC, false);
+      bubble(v, PLAYER_ID, P.x, top - 17);
+    });
   });
 
   list.sort((a, b) => a.y - b.y);
   for (const d of list) d.fn();
   sweepLifeTrails(now);
   sweepPoses(now);
+
+  if (isDark(sky)) {
+    drawDark(ctx, sky, cam, v.w, v.h, glows(g, pic, now), !!pic && (pic.dark || typeof pic.night !== "string"));
+  }
+  drawWeather(ctx, sky, cam, v.w, v.h, now, P, fogSight(), sinceLightning(place));
+  if (diamondWorks("white")) drawSecrets(v, g);
+  for (const fn of above) fn();
 
   drawShots(v, world);
   drawSpellBolts(ctx, world, cam.x, cam.y);
@@ -210,6 +255,51 @@ export function drawWorld(v: View, g: Game, marks: Marks): void {
     ctx.fillRect(0, 0, v.w, v.h);
   }
 }
+
+/** Everything on this map that gives light. */
+function glows(g: Game, pic: MapPicture | null, now: number): Glow[] {
+  const w = g.current;
+  const out: Glow[] = [
+    { x: g.player.x, y: g.player.y, r: OWN_LIGHT + (diamondWorks("white") ? WHITE_LIGHT : 0) }, ...shipGlows(w),
+  ];
+  const flicker = (seed: number): number => 1 + 0.05 * Math.sin(now * 9 + seed * 7) + 0.03 * Math.sin(now * 23 + seed);
+  /** The lamps of a thing on the map's own drawing; false when it has none. */
+  const lamps = (look: string | undefined, off: boolean, x: number, y: number): boolean => {
+    const of = pic?.sprites[off && `${look}-off` in pic.sprites ? `${look}-off` : look ?? ""]?.lamps;
+    for (const [lx, ly, r] of of ?? []) out.push({ x: x + lx, y: y + ly, r: (r + LAMP_SPREAD) * flicker(x + lx), tint: LAMP_TINT });
+    return !!of;
+  };
+  for (const [name, x, y] of pic?.flat ?? []) lamps(name, false, x, y);
+  for (const [name, x, y] of pic?.standing ?? []) lamps(name, false, x, y);
+  const middle = (t: number): number => t * TILE + TILE / 2;
+  for (const t of w.trees) lamps(t.look, t.stump, middle(t.tx), (t.ty + 1) * TILE);
+  for (const r of w.rocks) lamps(r.look, r.depleted, middle(r.tx), (r.ty + 1) * TILE);
+  for (const b of w.burns) {
+    if (!lamps(b.look, false, middle(b.tx), (b.ty + 1) * TILE)) {
+      out.push({ x: middle(b.tx), y: middle(b.ty), r: 3.5 * TILE * flicker(b.tx), tint: ELEMENT_COLOR[b.el] });
+    }
+  }
+  for (const a of w.altars) {
+    const awake = isAttuned(a.el);
+    if (!lamps(a.look, awake, middle(a.tx), (a.ty + 1) * TILE) && awake) {
+      out.push({ x: middle(a.tx), y: (a.ty + 1) * TILE - ALTAR_H, r: 3 * TILE, tint: ELEMENT_COLOR[a.el] });
+    }
+  }
+  for (const s of w.structures) {
+    const c = structCenter(s);
+    if (!lamps(s.look, s.key === "treasure" && treasureOpened(g, s), c.x, c.baseY) && s.key in FIRES) {
+      out.push({ x: c.x, y: c.baseY - 14, r: 3 * TILE * flicker(s.tx), tint: FIRES[s.key] });
+    }
+  }
+  for (const p of w.portals) {
+    if (p.look === "pad") out.push({ x: p.x, y: p.y, r: 2 * TILE, tint: leadsTo(p, w.key) ? "#966ee6" : "#d6423a" });
+  }
+  out.push(...spellGlows(w));
+  return out;
+}
+
+/** Buildings with a light of their own, and its colour. */
+const FIRES: Readonly<Record<string, string>> = { forge: "#ff8a32", tower: "#58d0c0" };
 
 /** How long the player lies there before waking up in town (combat.ts). */
 const DEAD_S = 3;
@@ -337,11 +427,12 @@ const STAND_IN_WAY: Readonly<Record<string, PropName>> = {
   ladderDown: "ladder", ladderUp: "ladder", caveMouth: "caveMouth",
 };
 
-function drawPortal(v: View, pic: MapPicture | null, pt: Portal): void {
+function drawPortal(v: View, pic: MapPicture | null, pt: Portal, shut: boolean): void {
   const { ctx, now } = v;
   const sx = pt.x - v.cam.x;
   const sy = pt.y - v.cam.y;
-  if (own(v, pic, pt.look, !!pt.closed, pt.x, pt.y + (pt.span * TILE) / 2)) return;
+  if (own(v, pic, pt.look, shut, pt.x, pt.y + (pt.span * TILE) / 2)) return;
+  if (pt.look === "pier") { drawGangway(v, pt); return; }
   const way = STAND_IN_WAY[pt.look];
   if (way === "caveMouth") {
     const glow = 0.5 + 0.5 * Math.sin(now * 3);
@@ -370,18 +461,59 @@ function drawPortal(v: View, pic: MapPicture | null, pt: Portal): void {
     return;
   }
   // A swirl: violet and breathing when it is open, a slow red when it is shut.
-  const halo = pt.closed ? "214,66,58" : "150,110,230";
+  const halo = shut ? "214,66,58" : "150,110,230";
   for (let r = 16 * pt.span; r > 0; r -= 4 * pt.span) {
-    const a = pt.closed ? 0.12 + 0.06 * Math.sin(now * 1.5 + r) : 0.15 + 0.12 * Math.sin(now * 4 + r);
+    const a = shut ? 0.12 + 0.06 * Math.sin(now * 1.5 + r) : 0.15 + 0.12 * Math.sin(now * 4 + r);
     ctx.fillStyle = `rgba(${halo},${a})`;
     ctx.beginPath();
     ctx.ellipse(sx, sy, r, r * 0.6, 0, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.fillStyle = pt.closed ? "#e0574c" : "#c9a6ff";
+  ctx.fillStyle = shut ? "#e0574c" : "#c9a6ff";
   const w = 4 * pt.span;
   const h = 16 * pt.span;
-  ctx.fillRect(Math.round(sx) - w / 2, Math.round(sy - h / 2 + (pt.closed ? 0 : Math.sin(now * 5) * 4)), w, h);
+  ctx.fillRect(Math.round(sx) - w / 2, Math.round(sy - h / 2 + (shut ? 0 : Math.sin(now * 5) * 4)), w, h);
+}
+
+/* ---------------------------------------------------------------- *
+ *  The companion
+ * ---------------------------------------------------------------- */
+
+function drawPet(v: View, p: Pet): void {
+  const { ctx, now } = v;
+  const look = companionLook(p.kind, p.color);
+  const x = p.x - v.cam.x;
+  const y = p.y - v.cam.y;
+  if (p.fallenS !== undefined) { drawBody(ctx, look, p.fallenS, x, y); return; }
+  ctx.globalAlpha = p.hurtT > 0 && Math.sin(p.hurtT * 60) > 0 ? 0.5 : 1;
+  drawActor(ctx, look, poseOf(p.id, look, p.x, p.y, now), p.dir, x, y);
+  ctx.globalAlpha = 1;
+}
+
+/** Its life shows only while it has lost some. */
+function petBar(v: View, g: Game, p: Pet): void {
+  const max = companionMaxHp(g.player.level);
+  const { hp } = companion();
+  if (hp >= max) return;
+  const pct = lifePercent(hp, max);
+  drawLifeBar(v.ctx, p.x - v.cam.x, p.y - headRoom(companionLook(p.kind, p.color)) - 9 - v.cam.y, pct, lifeTrail(p.id, pct, v.now));
+}
+
+/** A white diamond finds chests nobody has opened: a glint over each. */
+function drawSecrets(v: View, g: Game): void {
+  const P = g.player;
+  for (const s of g.current.structures) {
+    if (s.key !== "treasure" || treasureOpened(g, s)) continue;
+    const c = structCenter(s);
+    if (dist(P.x, P.y, c.x, c.y) > SECRET_TILES * TILE) continue;
+    const p = (v.now * 0.6 + s.tx * 0.37) % 1;
+    const r = Math.round(9 * Math.sin(p * Math.PI));
+    const x = Math.round(c.x - v.cam.x);
+    const y = Math.round(c.baseY - 30 - v.cam.y);
+    v.ctx.fillStyle = "#ffffff";
+    v.ctx.fillRect(x - r, y - 1, 2 * r, 2);
+    v.ctx.fillRect(x - 1, y - r, 2, 2 * r);
+  }
 }
 
 /* ---------------------------------------------------------------- *

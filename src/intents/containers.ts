@@ -9,6 +9,8 @@ import {
 } from "../systems/containers.ts";
 import { freeCap, refreshDerived } from "../entities/player.ts";
 import { byId, corpseById, groundById, structureById } from "../world/entities.ts";
+import { mayOpen, rightLeft } from "../systems/spoils.ts";
+import { active } from "../systems/playerState.ts";
 import { tone } from "../systems/fxEvents.ts";
 import { tell, withinReach, structInReach } from "./actor.ts";
 import { dropToGround, dropContainerToGround } from "./ground.ts";
@@ -17,6 +19,16 @@ import { dropToGround, dropContainerToGround } from "./ground.ts";
  *  they stand on, and home, where the chests are. */
 export function refCtxOf(g: Game): RefWorld {
   return { bag: g.player.bag, world: g.current, home: homeWorld(g) };
+}
+
+/** Is this body theirs to open yet? */
+const mayLoot = (g: Game, c: Corpse): boolean => mayOpen(c, g.player.id, active().party);
+
+/** Ask to open a body. Refused, it says for how long. */
+export function askToOpen(g: Game, c: Corpse): boolean {
+  if (mayLoot(g, c)) return true;
+  tell(g, `not yours: wait ${Math.ceil(rightLeft(c))} s`, "#e0a06a");
+  return false;
 }
 
 /** The slots behind an address, or null if the address has gone stale. */
@@ -39,7 +51,7 @@ export function refUsable(g: Game, ref: ContainerRef): boolean {
     }
     case "corpse": {
       const c = corpseById(world, base.id);
-      return !!c && withinReach(g, c.x, c.y);
+      return !!c && withinReach(g, c.x, c.y) && mayLoot(g, c);
     }
     case "ground": {
       const gi = groundById(world, base.id);

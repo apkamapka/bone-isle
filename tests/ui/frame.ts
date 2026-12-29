@@ -1,8 +1,9 @@
 import { ok, section } from "../kit.ts";
 import * as C from "../../src/ui/chrome.ts";
 import * as D from "../../src/ui/dock.ts";
-import * as PN from "../../src/ui/panels.ts";
+import * as WN from "../../src/ui/window.ts";
 import * as I from "../../src/ui/icons.ts";
+import * as MB from "../../src/ui/mobile.ts";
 import * as dockMod from "../../src/ui/dock.ts";
 
 section("window chrome (bevels replace the flat 1-px outlines)", () => {
@@ -171,35 +172,35 @@ section("the docked sidebar (Tibia's layout)", () => {
 section("what docks, and what pointedly does not", () => {
   const d = D.dockLayout(1920, 917, D.dockScale(3, 1), true);
   ok(
-    PN.DOCKABLE_PANELS.includes("bag") &&
-      PN.DOCKABLE_PANELS.includes("loot") &&
-      PN.DOCKABLE_PANELS.includes("floor") &&
-      PN.DOCKABLE_PANELS.includes("container"),
+    WN.DOCKABLE_PANELS.includes("bag") &&
+      WN.DOCKABLE_PANELS.includes("loot") &&
+      WN.DOCKABLE_PANELS.includes("floor") &&
+      WN.DOCKABLE_PANELS.includes("container"),
     "the four carried containers dock",
   );
   ok(
-    !PN.DOCKABLE_PANELS.includes("stash"),
+    !WN.DOCKABLE_PANELS.includes("stash"),
     "…the Storage Chest does not, being ten columns wide against the column's four",
   );
-  ok(PN.DOCKABLE_PANELS.includes("equip"), "…and so does Equipment, as Tibia's inventory block does");
-  for (const k of PN.DOCKABLE_PANELS) {
+  ok(WN.DOCKABLE_PANELS.includes("equip"), "…and so does Equipment, as Tibia's inventory block does");
+  for (const k of WN.DOCKABLE_PANELS) {
     if (k === "equip") continue;
-    ok(PN.CONTAINER_PANELS.includes(k), `${k} is a container window, so docking it means something`);
+    ok(WN.CONTAINER_PANELS.includes(k), `${k} is a container window, so docking it means something`);
   }
   ok(
-    PN.isDocked({ kind: "bag", offset: { x: 0, y: 0 }, rect: null, titleBar: null }, d),
+    WN.isDocked({ kind: "bag", offset: { x: 0, y: 0 }, rect: null, titleBar: null }, d),
     "a freshly opened container docks itself",
   );
   ok(
-    !PN.isDocked({ kind: "bag", docked: false, offset: { x: 0, y: 0 }, rect: null, titleBar: null }, d),
+    !WN.isDocked({ kind: "bag", docked: false, offset: { x: 0, y: 0 }, rect: null, titleBar: null }, d),
     "…one torn out stays out, because the flag is remembered per window",
   );
   ok(
-    !PN.isDocked({ kind: "build", offset: { x: 0, y: 0 }, rect: null, titleBar: null }, d),
+    !WN.isDocked({ kind: "build", offset: { x: 0, y: 0 }, rect: null, titleBar: null }, d),
     "…and a build list never docks however much room there is",
   );
   ok(
-    !PN.isDocked({ kind: "bag", offset: { x: 0, y: 0 }, rect: null, titleBar: null }, D.NO_DOCK),
+    !WN.isDocked({ kind: "bag", offset: { x: 0, y: 0 }, rect: null, titleBar: null }, D.NO_DOCK),
     "…nor does anything when there is no column to dock into",
   );
 });
@@ -258,12 +259,10 @@ section("control buttons are pictures, not letters", () => {
   }
 });
 
-section("control buttons are square, and icons land on whole multiples", () => {
-  const across = (D.DOCK_INNER - 4 * 4) / 5;
-  ok(
-    Math.abs(D.BTN_ROW_H - across) <= 1,
-    `a control button is as tall as it is wide (${D.BTN_ROW_H} vs ${across.toFixed(1)})`,
-  );
+section("control buttons hold their pictures, and icons land on whole multiples", () => {
+  ok(D.BTN_COLS * D.BTN_ROWS === MB.DECK_TABS.length, "the column has a button for every window, and no hole");
+  const across = (D.DOCK_INNER - (D.BTN_COLS - 1) * 4) / D.BTN_COLS;
+  ok(Math.min(across, D.BTN_ROW_H) * D.DOCK_UNIT_CSS >= I.ICON_SRC + 4, "and each is bigger than the picture on it");
   ok(I.ICON_SRC === 16, "glyphs are authored on a 16px grid");
   for (const size of [16, 32, 48]) {
     const out = [];
