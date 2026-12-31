@@ -9,8 +9,8 @@
  * While it is up the world takes no input. main.ts calls `dialogueTap` ahead of
  * everything else, and it eats every press it is given.
  */
-import { CHROME, popupFrame, buttonBox, sunkenBox, bevelPx } from "./chrome.ts";
-import { hudText, type HudCtx } from "./hud.ts";
+import { CHROME, buttonBox, centred, frameInset, frameZoom, panelFrame, sunkenBox, titleBar } from "./chrome.ts";
+import { hudFont, hudText, type HudCtx } from "./hud.ts";
 import { portrait } from "../gfx/actors.ts";
 import { piece } from "../gfx/sheets.ts";
 import { dashed } from "../gfx/icons.ts";
@@ -130,7 +130,7 @@ function pagesOf(b: Open, hud: HudCtx, textW: number, fs: number, rows: number):
   }
   const { ctx } = hud;
   const measure = (s: string): number => {
-    ctx.font = `${Math.round(fs)}px 'Courier New',monospace`;
+    ctx.font = hudFont(fs);
     return ctx.measureText(s).width;
   };
   const pages = paginate(t(b.bodyKey, lg, b.vars), textW, rows, measure);
@@ -196,34 +196,45 @@ export function drawDialogue(
   ctx.fillStyle = "rgba(0,0,0,.42)";
   ctx.fillRect(0, 0, screenW, screenH);
 
-  /* Centred on the VISIBLE map, not on the canvas: with the desktop sidebar
-   * open, half the canvas is furniture and a box centred on it sits off to
-   * the left of everything the player is looking at. */
-  const x0 = hud.sidebarW ?? 0;
-  const availW = Math.max(80 * S, screenW - x0);
-  const w = Math.min(availW - 16 * S, 470 * S);
-  const x = x0 + (availW - w) / 2;
+  /* Centred on the VISIBLE map, not on the canvas: the column on the right is
+   * furniture, and a box centred on the whole canvas sits off to one side of
+   * everything the player is looking at. */
+  const availW = Math.max(80 * S, screenW - (hud.sidebarW ?? 0));
+  const w = Math.round(Math.min(availW - 16 * S, 400 * S));
+  const x = Math.round((availW - w) / 2);
 
-  const pad = 10 * S;
-  const bar = 14 * S;
+  const zoom = frameZoom(S);
+  const rim = frameInset(S);
+  const pad = 6 * S;
+  const bar = Math.max(16 * zoom, Math.round(14 * S));
   const fs = 9 * S;
   const lineH = 12.5 * S;
-  const hint = 11 * S;
+  const hint = 9 * S;
+  /* The portrait is as big as whole pixels allow in a box this wide. */
   const face = b.who !== undefined;
-  const pw = face ? 44 * S : 0;
-  const textX = x + pad + (face ? pw + 9 * S : 0);
-  const textW = x + w - pad - textX;
+  const pz = Math.max(1, Math.round(w / 480));
+  const pw = face ? 72 * pz : 0;
+  const inX = x + rim + pad;
+  const inW = w - 2 * (rim + pad);
+  const textX = inX + (face ? pw + 8 * S : 0);
+  const textW = inX + inW - textX;
 
   const choices = b.choices ?? [];
+  const chH = 16 * S;
+  /* Side by side when every answer fits in its share of the box, one under the
+   * other when it does not. */
+  ctx.font = hudFont(8 * S);
+  const each = choices.length ? (inW - (choices.length - 1) * 4 * S) / choices.length : 0;
+  const abreast = choices.every((c) => ctx.measureText(t(c.key, lg)).width < each - 14 * S);
   /* Space for the answers is reserved from the first page, not claimed on the
    * last one. A box that grows a row taller the moment the speech ends jumps
    * out from under the finger that was tapping to advance it. */
-  const choiceH = choices.length ? choices.length * (17 * S) + 5 * S : 0;
+  const choiceH = choices.length ? (abreast ? chH : choices.length * (chH + 2 * S)) + 2 * S : 0;
 
   /* Rows are derived from the room there is, not fixed. */
   const bottom = band ? band.bottom : screenH;
   const top = band ? band.top : 0;
-  const roomH = (bottom - top) - (bar + pad + choiceH + hint + 24 * S);
+  const roomH = (bottom - top) - (2 * rim + bar + 2 * pad + choiceH + hint + 16 * S);
   const rows = Math.max(ROWS_MIN, Math.min(ROWS_MAX, Math.floor(roomH / lineH)));
 
   const pages = pagesOf(b, hud, textW, fs, rows);
@@ -232,88 +243,91 @@ export function drawDialogue(
   const done = b.reveal >= total;
   /* The box is as tall as the tallest page of this speech. */
   const tallest = pages.reduce((n, pg) => Math.max(n, pg.length), 1);
-  const bodyH = Math.max(Math.min(rows, tallest) * lineH, face ? pw : 0);
-  const h = bar + pad + bodyH + choiceH + hint + 8 * S;
+  const bodyH = Math.max(Math.min(rows, tallest) * lineH, face ? pw + pad - bar : 0);
+  const h = Math.round(2 * rim + bar + pad + bodyH + choiceH + hint + 2 * S);
   let y = bottom - h - 8 * S;
   if (y < top + 4 * S) y = Math.max(4 * S, top + 4 * S);
+  y = Math.round(y);
 
-  popupFrame(ctx, x, y, w, h, S, "rgba(26,20,13,.97)");
+  panelFrame(ctx, x, y, w, h, S);
 
-  /* ---- title bar: who is speaking, and the three languages ---------------- */
+  /* ---- title bar: who is speaking, and the languages ---------------------- */
+  const barX = Math.round(face ? textX - 4 * S : x + rim);
+  const barY = y + rim;
+  titleBar(ctx, barX, barY, x + w - rim - barX, bar, S);
   const heading = b.titleKey ? t(b.titleKey, lg) : b.who ? NPC_DEFS[b.who].name : "";
-  hudText(hud, heading, x + pad, y + bar / 2 + 1 * S, 9 * S, CHROME.goldText, "left", true);
 
   /* EN · PL · ES, as words rather than flags. */
-  let lx = x + w - pad;
+  let lx = x + w - rim - 5 * zoom;
   for (let i = LANGS.length - 1; i >= 0; i--) {
     const code = LANGS[i];
     const label = code.toUpperCase();
-    ctx.font = `bold ${Math.round(8 * S)}px 'Courier New',monospace`;
-    const lw = ctx.measureText(label).width + 8 * S;
-    const lyTop = y + 2 * S;
-    const lh = bar - 4 * S;
+    ctx.font = hudFont(8 * S);
+    const lw = ctx.measureText(label).width + 6 * S;
     const on = code === lg;
-    const hover = mouse.sx >= lx - lw && mouse.sx < lx && mouse.sy >= lyTop && mouse.sy < lyTop + lh;
-    if (on) sunkenBox(ctx, lx - lw, lyTop, lw, lh, "rgba(70,56,28,.95)", CHROME.btnDark, CHROME.btnLight, S);
-    else if (hover) buttonBox(ctx, lx - lw, lyTop, lw, lh, S, { hover: true });
-    hudText(hud, label, lx - lw / 2, lyTop + lh / 2, 8 * S,
-      on ? CHROME.goldText : "rgba(207,168,106,.75)", "center", on);
-    hits.push({ x: lx - lw, y: lyTop, w: lw, h: lh, run: () => {
+    const hover = mouse.sx >= lx - lw && mouse.sx < lx && mouse.sy >= barY && mouse.sy < barY + bar;
+    hudText(hud, label, lx - lw / 2, barY + bar / 2 - 2 * zoom, 8 * S,
+      on ? CHROME.goldText : hover ? "#e9e2c8" : "rgba(207,190,140,.6)", "center", on);
+    if (on) {
+      ctx.fillStyle = CHROME.gold;
+      ctx.fillRect(Math.round(lx - lw + 3 * S), Math.round(barY + bar - 7 * zoom), Math.round(lw - 6 * S), zoom);
+    }
+    hits.push({ x: lx - lw, y: barY, w: lw, h: bar, run: () => {
       setLang(code);
       // Re-cut against the new language; the reader stays on this page and the
       // typewriter finishes it rather than replaying it.
       if (box) { box.cache = null; box.reveal = 1e9; }
     } });
-    lx -= lw + 3 * S;
+    lx -= lw;
   }
-  /* A plain rule under the bar rather than a `keyline`: that helper draws a
-   * RING inset by a bevel, and a ring one bevel tall has negative interior. */
-  ctx.fillStyle = "rgba(122,99,48,.7)";
-  ctx.fillRect(Math.round(x + bevelPx(S)), Math.round(y + bar), Math.round(w - 2 * bevelPx(S)), bevelPx(S));
+  hudText(hud, heading, barX + 8 * zoom, barY + bar / 2 - 2 * zoom, 9 * S, CHROME.goldText, "left", true, lx - barX - 12 * zoom);
 
   /* ---- portrait ---------------------------------------------------------- */
-  const bodyY = y + bar + pad * 0.6;
   if (b.who) {
-    sunkenBox(ctx, x + pad, bodyY, pw, pw, "rgba(12,9,6,.95)", CHROME.slotDark, CHROME.slotLight, S);
-    drawFace(ctx, b.who, x + pad + 3 * S, bodyY + 3 * S, pw - 6 * S);
+    const fx = Math.round(inX), fy = Math.round(y + rim + pad);
+    if (!centred(ctx, "ui-portrait", fx + pw / 2, fy + pw / 2, pz)) {
+      sunkenBox(ctx, fx, fy, pw, pw, "rgba(12,9,6,.95)", CHROME.slotDark, CHROME.slotLight, S);
+    }
+    drawFace(ctx, b.who, fx + 4 * pz, fy + 4 * pz, 64 * pz);
   }
 
+  const bodyY = barY + bar + pad;
   let budget = done ? Infinity : Math.max(0, Math.floor(b.reveal));
-  let ty = bodyY + 4 * S;
+  let ty = bodyY;
   for (const line of pages[b.page]) {
     const shown = budget >= line.length ? line : line.slice(0, Math.max(0, budget));
     budget -= line.length;
-    if (shown) hudText(hud, shown, textX, ty + fs * 0.5, fs, "#e8dcc0", "left");
+    if (shown) hudText(hud, shown, textX, ty + lineH / 2, fs, "#f0e6c8", "left");
     ty += lineH;
     if (budget <= 0 && !done) break;
   }
 
   /* ---- answers, or the marker that says there is more --------------------- */
-  const cy0 = y + bar + pad * 0.6 + bodyH + 3 * S;
   if (choices.length && last && done) {
-    let cy = cy0;
+    let cx = inX;
+    let cy = bodyY + bodyH + 2 * S;
     for (const c of choices) {
-      const ch = 15 * S;
-      const hover = mouse.sx >= textX && mouse.sx < x + w - pad && mouse.sy >= cy && mouse.sy < cy + ch;
-      buttonBox(ctx, textX, cy, x + w - pad - textX, ch, S, { hover });
-      hudText(hud, `> ${t(c.key, lg)}`, textX + 7 * S, cy + ch / 2, 8 * S, "#ffe9a8", "left", true);
+      const cw = abreast ? each : inW;
+      const hover = mouse.sx >= cx && mouse.sx < cx + cw && mouse.sy >= cy && mouse.sy < cy + chH;
+      buttonBox(ctx, cx, cy, cw, chH, S, { hover });
+      hudText(hud, t(c.key, lg), abreast ? cx + cw / 2 : cx + 8 * S, cy + chH / 2, 8 * S, "#ffe9a8", abreast ? "center" : "left", true, cw - 12 * S);
       const run = c.run;
-      hits.push({ x: textX, y: cy, w: x + w - pad - textX, h: ch, run: () => {
+      hits.push({ x: cx, y: cy, w: cw, h: chH, run: () => {
         // The answer closes the box FIRST, so anything it opens in turn (the
         // sage's reply) is not immediately closed again by this one unwinding.
         closeDialogue();
         run();
       } });
-      cy += 17 * S;
+      if (abreast) cx += cw + 4 * S; else cy += chH + 2 * S;
     }
   }
 
-  const hy = y + h - hint / 2 - 5 * S;
+  const hy = y + h - rim - hint / 2;
   if (!(choices.length && last && done)) {
     const blink = Math.sin(clock * 4) > -0.3;
     const label = !done ? "" : last ? t("ui.close", lg) : t("ui.continue", lg);
     if (label && blink) {
-      hudText(hud, `${label} \u25be`, x + w - pad, hy, 7 * S, "rgba(220,214,190,.6)", "right");
+      hudText(hud, `${label} \u25be`, inX + inW, hy, 7 * S, "rgba(220,214,190,.75)", "right");
     }
   }
 }

@@ -1,6 +1,8 @@
 /** The chat input field: A real DOM `<input>` laid over the canvas, not something drawn on it — and
  *  that is the whole design, not an implementation shortcut. */
 
+import { dressPage } from "./pageArt.ts";
+
 export interface ChatInputHooks {
   /** The player pressed Enter with something typed. */
   send(text: string): void;
@@ -48,17 +50,15 @@ export function initChatInput(hooks: ChatInputHooks): void {
   wrap.style.cssText = [
     "position:fixed", "left:0", "right:0", "display:none",
     "box-sizing:border-box", "padding:6px 8px",
-    "background:rgba(10,8,5,.96)",
-    "border-top:1px solid rgba(202,162,58,.32)",
+    "background:rgba(20,25,13,.97)",
+    "border-top:2px solid #8a6a26",
     "align-items:center", "gap:8px", "z-index:50",
   ].join(";");
 
   /* A plain label, not a button. */
   label.style.cssText = [
-    "font:bold 12px 'Courier New',monospace", "color:#caa15a",
-    "flex:0 0 auto", "user-select:none",
-    "padding:4px 6px", "border:1px solid rgba(202,162,58,.4)",
-    "border-radius:2px", "white-space:nowrap",
+    "font:400 28px/1 'Jersey 10','Courier New',monospace", "color:#ffe9a8",
+    "flex:0 0 auto", "user-select:none", "padding:0 4px", "white-space:nowrap",
   ].join(";");
   label.textContent = "SAY";
 
@@ -72,15 +72,15 @@ export function initChatInput(hooks: ChatInputHooks): void {
   field.setAttribute("enterkeyhint", "send");
   field.style.cssText = [
     "flex:1 1 auto", "min-width:0",
-    "font:14px 'Courier New',monospace", "color:#f3eedd",
-    "background:rgba(28,22,12,.96)",
-    "border:1px solid rgba(202,162,58,.4)", "border-radius:2px",
-    "padding:8px", "outline:none",
+    "font:400 28px/1 'Jersey 10','Courier New',monospace", "color:#f3eedd",
+    "background:none", "outline:none", "border-radius:0", "padding:0 4px",
+    "border:9px solid #14190c", "border-image:var(--ui-field) 16 fill/16px repeat",
   ].join(";");
 
   wrap.appendChild(label);
   wrap.appendChild(field);
   document.body.appendChild(wrap);
+  void dressPage();
 
   let open = false;
   let topCss = 0;

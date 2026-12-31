@@ -46,9 +46,9 @@ export function hudOrient(sw: number, sh: number): HudOrient {
 /** The original fixed layout (identical in both orientations). */
 function classicPos(): PosMap {
   const pos = {
-    vitals: { x: 0.012, y: 0.83 },
+    vitals: { x: 0.012, y: 0.13 },
     panels: { x: 0.86, y: 0.48 },
-    swap: { x: 0.78, y: 0.72 },
+    swap: { x: 0.74, y: 0.76 },
   } as PosMap;
   /* Rows stack UPWARD from the original line. */
   for (let i = 0; i < MAX_SLOTS; i++) {

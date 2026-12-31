@@ -17,7 +17,11 @@ export type ControlIcon =
   /* The PvP marks: on the button, and beside the head of whoever wears one. */
   | "skullWhite" | "skullRed"
   /* Shows while a fight blocks logging out. */
-  | "battle";
+  | "battle"
+  /* What the quick swap brings, and the three ways to fight. */
+  | "sword" | "bow" | "balance" | "defence"
+  /* What a rune or a creature has done to you. */
+  | "stateBurning" | "stateFrozen" | "stateShocked" | "stateSlowed" | "stateHaste" | "stateProtected" | "stateFury" | "stateHealing";
 
 /** [x, y, w, h] on a 12x12 grid, plus a colour index into the palette below. */
 type Cell = readonly [number, number, number, number, number];
@@ -33,8 +37,7 @@ const GLYPH_PALETTE: Partial<Record<ControlIcon, readonly [string, string, strin
   battle: ["#6e4618", "#c3c3c3", "#ffffff"],
 };
 
-/** A drawn icon in one flat colour: the shape as drawn, the colour of the
- *  button's state. */
+/** An icon in one flat colour. */
 const stencils = new Map<string, HTMLCanvasElement>();
 
 function stencil(art: CanvasImageSource, icon: ControlIcon, color: string): CanvasImageSource {
@@ -55,7 +58,8 @@ function stencil(art: CanvasImageSource, icon: ControlIcon, color: string): Canv
   return c;
 }
 
-const GLYPHS: Record<ControlIcon, readonly Cell[]> = {
+/** Not every picture has a drawn one to stand in for it. */
+const GLYPHS: Partial<Record<ControlIcon, readonly Cell[]>> = {
   /* An anvil, not a hammer. A 12-px hammer is a thin bar on a thin stick and
    * reads as the letter T; an anvil's wide-waist-wide silhouette survives the
    * size, which is the only thing that matters at this scale. */
@@ -200,7 +204,7 @@ export function drawControlIcon(
     : GLYPH_PALETTE[icon] ?? (on ? PALETTE_ON : PALETTE_OFF);
   // Snap to whole pixels: a 12-unit glyph at a fractional unit is mush.
   const px = (v: number): number => Math.round(v);
-  for (const [gx, gy, gw, gh, c] of GLYPHS[icon]) {
+  for (const [gx, gy, gw, gh, c] of GLYPHS[icon] ?? []) {
     ctx.fillStyle = pal[c];
     ctx.fillRect(px(x + gx * u), px(y + gy * u), Math.max(1, px(gw * u)), Math.max(1, px(gh * u)));
   }

@@ -6,7 +6,8 @@ import * as PR from "../../src/systems/panelPrefs.ts";
 import * as items from "../../src/items.ts";
 import * as D from "../../src/ui/dock.ts";
 import * as dockMod from "../../src/ui/dock.ts";
-import { hudText, wrapText, hudLines } from "../../src/ui/hud.ts";
+import { hudFont, hudText, wrapText, hudLines } from "../../src/ui/hud.ts";
+import { frameZoom } from "../../src/ui/chrome.ts";
 import * as WN from "../../src/ui/window.ts";
 import { RESIZE_BAR, SCROLLBAR_W } from "../../src/ui/window.ts";
 import * as I from "../../src/ui/icons.ts";
@@ -183,7 +184,7 @@ section("text stays inside its frame", () => {
     set fillStyle(_v) {},
     set textAlign(_v) {},
     measureText(t) {
-      const px = Number(/(\d+)px/.exec(font)?.[1] ?? 10);
+      const px = Number(/([\d.]+)px/.exec(font)?.[1] ?? 10);
       return { width: t.length * px * 0.6 };
     },
     fillText(t) {
@@ -199,7 +200,7 @@ section("text stays inside its frame", () => {
   drawn = [];
   hudText(h, long, 0, 0, 14, "#fff", "left", false, 200);
   const out = drawn[0];
-  const px = Number(/(\d+)px/.exec(font)?.[1] ?? 14);
+  const px = Number(/([\d.]+)px/.exec(font)?.[1] ?? 14);
   ok(widthOf(out, px) <= 200 + 0.001, `a budgeted line fits it (${Math.round(widthOf(out, px))} <= 200)`);
   ok(
     out.length < long.length && out.endsWith("\u2026"),
@@ -226,7 +227,7 @@ section("long text wraps instead of being cut", () => {
     set fillStyle(_v) {},
     set textAlign(_v) {},
     measureText(t) {
-      const px = Number(/(\d+)px/.exec(font)?.[1] ?? 10);
+      const px = Number(/([\d.]+)px/.exec(font)?.[1] ?? 10);
       return { width: t.length * px * 0.6 };
     },
     fillText(t) {
@@ -234,7 +235,10 @@ section("long text wraps instead of being cut", () => {
     },
   };
   const h = { ctx, scale: 2, screenW: 800, screenH: 600 };
-  const wide = (t, px) => t.length * px * 0.6;
+  const wide = (t, px) => {
+    ctx.font = hudFont(px);
+    return ctx.measureText(t).width;
+  };
   const cost = "Upgrade to III: 1000 wood + 1000 stone + 200 iron + 50 essentialGem + 125 steel";
   ok(wrapText(h, "short", 10, 400).length === 1, "a line that fits is one line and is left alone");
   {
@@ -569,7 +573,7 @@ section("the controls that do the scrolling", () => {
   const r = () => win.rect;
   win.scroll = 0;
   let hs = draw();
-  const barX = r().x + r().w - (SCROLLBAR_W + 2) * 3;
+  const barX = r().x + r().w - (SCROLLBAR_W + 2) * 3 - 3 * frameZoom(3); // the frame reaches out past what is in it
   const onBar = hs.filter((q) => q.x >= barX - 1);
   ok(onBar.length >= 2, `the scrollbar offers controls (${onBar.length})`);
   ok(
@@ -614,7 +618,7 @@ section("the controls that do the scrolling", () => {
   win.scroll = 0;
   const none = draw();
   ok(
-    !none.some((q) => q.x >= r().x + r().w - (SCROLLBAR_W + 2) * 3 - 1),
+    !none.some((q) => q.x >= barX - 1 && q.y > r().y + 20 * 3),
     "a window showing everything draws no scrollbar at all",
   );
   PR.setPanelRows("bag", 0);
@@ -641,6 +645,7 @@ section("long lists scroll instead of running off the screen", () => {
   };
   win.scroll = 0;
   run();
+  run(); // the second time it has been fitted to the screen
   const r = win.rect;
   ok(
     !!r && r.y >= 0 && r.y + r.h <= 460,

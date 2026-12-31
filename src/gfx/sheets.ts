@@ -17,13 +17,14 @@ function know(s: SheetDef): void {
 }
 SHEETS.forEach(know);
 
-export function loadSheets(): void {
-  for (const s of SHEETS) {
+/** Fetch them all. Done when each is here or has failed. */
+export async function loadSheets(): Promise<void> {
+  await Promise.all(SHEETS.map((s) => new Promise<void>((done) => {
     const img = new Image();
-    img.onload = () => { images.set(s.file, img); };
-    img.onerror = () => { console.warn(`sheet ${s.file} did not load`); };
+    img.onload = () => { images.set(s.file, img); done(); };
+    img.onerror = () => { console.warn(`sheet ${s.file} did not load`); done(); };
     img.src = `./sheets/${s.file}.png`;
-  }
+  })));
 }
 
 /** A sheet that is already in memory; tests bring theirs this way. */

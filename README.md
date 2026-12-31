@@ -52,7 +52,7 @@ Powstaje arkusz w `public/sheets/` i jego spis w `src/content/sheets/`. Nowy ark
 | Nazwa | Co to jest |
 |---|---|
 | `item-health-ring` | ikona przedmiotu `healthRing` z `items.ts` |
-| `slot-head` | pusty slot: head, body, legs, boots, weapon, shield, ring, amulet |
+| `slot-head` | pusty slot: head, body, legs, boots, weapon, shield, ring, amulet, pack, ammo |
 | `build-chest-1` | budowla i jej poziom: forge, tower, dummy, range, chest, treasure (1 zamknięta, 2 otwarta) |
 | `fx-fire-1-bolt`, `-burst`, `-rune` | pocisk, wybuch na kratce, potężny cios; poziom 1-3 albo bez numeru, gdy wspólny |
 | `fx-fire-field` | pole na ziemi |
@@ -64,19 +64,28 @@ Powstaje arkusz w `public/sheets/` i jego spis w `src/content/sheets/`. Nowy ark
 
 Żywioły w nazwach: `fire` ogień, `ice` woda, `storm` błyskawica, `earth` ziemia, `shadow` wiatr. Czego nie ma na arkuszach, to rysuje kod.
 
-Okna (paczka 4). Ramka, przycisk i pasek to 9 kawałków po 16x16, razem 48x48, więc pasują do każdej wielkości:
+Okna (paczka 4, Seafarer UI). Nazwy na arkuszu są takie jak w paczce. Ramka, przycisk i pasek to 9 równych kawałków (okno 48x48, przycisk 24x24, pasek 12x12), więc pasują do każdej wielkości, zawsze w całych pikselach (`src/ui/chrome.ts`):
 
 | Nazwa | Co to jest |
 |---|---|
-| `ui-window`, `ui-popup`, `ui-title` | ramka okna, małego okienka, pasek tytułu |
+| `ui-window`, `ui-popup`, `ui-tooltip`, `ui-title` | ramka okna, małego okienka, dymka przy myszy, pasek tytułu |
 | `ui-tab`, `-on`, `-locked` | zakładka: zwykła, aktywna, zablokowana |
 | `ui-button`, `-over`, `-down`, `-off` | przycisk: zwykły, najechany, wciśnięty, wyłączony |
-| `ui-slot`, `-over`, `-on`, `-locked` | slot 36x36: pusty, najechany, zaznaczony, zablokowany |
-| `ui-scroll`, `ui-thumb` | przewijanie: tor i uchwyt |
+| `ui-slot`, `-over`, `-on`, `-locked`, `ui-rarity-blue` | slot 36x36: pusty, najechany, zaznaczony, zablokowany; ramka rzadkości |
+| `ui-cooldown` | cień na slocie, zanim kryształ znów działa: 8 klatek |
+| `ui-scroll`, `ui-thumb`, `ui-slider`, `ui-separator` | przewijanie, suwak, lina między częściami okna |
 | `ui-bar`, `ui-bar-life`, `-exp`, `-load`, `-skill` | pusty pasek i to, co go wypełnia |
 | `ui-close`, `ui-fold`, `ui-unfold`, `ui-bigger`, `ui-smaller` | małe przyciski 16x16 |
-| `ui-socket`, `ui-socket-locked` | gniazdo diamentu |
-| `ui-build` | ikony przycisków: build, skills, equip, bag, quest, map, ship, companion, atk, options, chase, stand, skull-white, skull-red, battle |
+| `ui-build` | ikony przycisków: build, skills, equip, bag, quest, map, ship, companion, options, chase, stand, sword, bow, balance, defence, skull-white, skull-red, battle |
+| `ui-state-haste` | co na ciebie działa: burning, frozen, shocked, slowed, haste, protected, fury, healing |
+| `ui-target`, `ui-click`, `ui-range-good`, `-bad` | znaczniki na mapie: cel, kliknięcie, czy tu można |
+| `ui-cursor`, `-attack`, `-talk`, `-pick`, `-use`, `-aim` | kursory myszy |
+| `ui-banner`, `ui-portrait` | wstęga z nazwą miejsca, ramka portretu w rozmowie |
+| `ui-minimap`, `ui-joystick`, `ui-attack-button` | ramka mapy na tablecie, ster i przycisk ataku na dotyk |
+| `ui-node-locked`, `-buy`, `-bought` | gniazdo diamentu: zamknięte, puste, zajęte |
+| `ui-start` | obraz za listą postaci |
+
+Napisy: czcionki Jersey 10 i Tiny5 (`public/fonts/`, licencja SIL OFL), wybiera je `src/ui/font.ts`.
 
 Morze, przeszkody i kompani (paczki 6, 7, 9 i 10):
 

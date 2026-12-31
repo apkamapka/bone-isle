@@ -28,8 +28,7 @@ def sea(m: Land, ground: np.ndarray, still: np.ndarray) -> None:
     m.shapes("shelf", "ww", WW % "shelf", near, near | ground)
     near = grow(beach, 2.9) & wet & ~grow(still, 1.5)
     m.shapes("shallows", "ww", WW % "shallows", near, near | beach)
-    m.d.beyond([m.packs.sheet("ww", WW % "sea").crop((f * 256, 0, f * 256 + TILE, TILE)) for f in range(8)], 4,
-               [m.packs.sheet("ww", WW % "sea", True).crop((f * 256, 0, f * 256 + TILE, TILE)) for f in range(8)])
+    m.forever("ww", WW % "sea")
 
 
 def coast(m: Land, ground: np.ndarray, river: np.ndarray, still: np.ndarray) -> None:

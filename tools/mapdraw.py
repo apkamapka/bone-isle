@@ -167,7 +167,7 @@ class Drawing:
         self.standing: list = []
         self.flat: list = []
         self.over: list = []
-        self.edge: int | None = None
+        self.edge: list[int] | None = None
 
     # ---- tiles
 
@@ -213,7 +213,10 @@ class Drawing:
         self.lay(layer, x, y, self.piece(picture, fps, night))
 
     def beyond(self, picture, fps: float = 6, night=None) -> None:
-        self.edge = self.piece(picture, fps, night)
+        """What goes on for ever past the edge of the map: a picture, or the numbers of
+        pieces that make a square one, row by row."""
+        many = isinstance(picture, (list, tuple)) and isinstance(picture[0], int)
+        self.edge = list(picture) if many else [self.piece(picture, fps, night)]
 
     # ---- things
 

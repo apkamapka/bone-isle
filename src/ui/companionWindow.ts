@@ -2,8 +2,8 @@
  * The companion's window: choosing one when it is offered, and afterwards how
  * it is doing, what it is told to do and which diamonds are set in it.
  *
- * Pictures: `diamond-red` and so on from pack 9, `ui-socket` and
- * `ui-socket-locked` from pack 4. Until then they are drawn by code.
+ * Pictures: `diamond-red` and so on from pack 9, drawn by code until then. The
+ * sockets are the nodes of pack 4: `ui-node-locked`, `-buy` (open) and `-bought` (set).
  */
 import {
   COMPANIONS, DIAMONDS, ORDERS, SOCKETS_MAX, type CompanionKind, type DiamondKey, type Order,
@@ -143,7 +143,7 @@ function drawMine(p: PanelInput, kind: CompanionKind): void {
   for (let i = 0; i < SOCKETS_MAX; i++) {
     const shut = i >= c.sockets;
     const sx = tx + i * 34 * S;
-    const art = piece(shut ? "ui-socket-locked" : "ui-socket");
+    const art = piece(shut ? "ui-node-locked" : c.set[i] ? "ui-node-bought" : "ui-node-buy");
     if (art) { ctx.imageSmoothingEnabled = false; ctx.drawImage(art, Math.round(sx), Math.round(y + 54 * S), Math.round(28 * S), Math.round(28 * S)); }
     else slotCell(ctx, sx, y + 54 * S, 28 * S, 28 * S, S, { locked: shut, accent: c.set[i] ? DIAMONDS[c.set[i]].color : undefined });
     const set = c.set[i];

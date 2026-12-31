@@ -25,8 +25,7 @@ GAP = 9
 def build(packs: Packs) -> Land:
     m = Land(packs, W, H, ("sea",))
     m.patch("sea", "ww", "terrain/ww_sea.png", ~m.none())
-    water = [[packs.sheet("ww", "terrain/ww_sea.png", n).crop((f * 256, 0, f * 256 + TILE, TILE)) for f in range(8)] for n in (False, True)]
-    m.d.beyond(water[0], 4, water[1])
+    m.forever("ww", "terrain/ww_sea.png")
     book = packs.books["sh"]["decks"]
     plan = book["sizes"]["medium"]
 

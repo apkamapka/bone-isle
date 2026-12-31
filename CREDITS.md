@@ -1,5 +1,15 @@
 # Credits
 
+## Letters in the game — `public/fonts/`
+
+**Jersey 10** by The Soft Type Project Authors
+(<https://github.com/scfried/soft-type-jersey>) and **Tiny5** by The Tiny5
+Project Authors (<https://github.com/Gissio/font_tiny5>), both under the SIL Open
+Font License 1.1 (`public/fonts/LICENSE.txt`). Cut down to the letters the game
+writes in.
+
+# On the website
+
 The pictures on the front page and the strip along the top of every page of
 xebeka.com come from an earlier version of the game. The game itself no longer
 carries any of this art. Below is everything the site still shows.

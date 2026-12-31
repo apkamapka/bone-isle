@@ -10,6 +10,7 @@
  */
 
 import harbour from "./sheets/harbour.json";
+import ui from "./sheets/ui.json";
 import voyage from "./sheets/voyage.json";
 
 /** One picture on a sheet: its corner and the size of ONE frame. An animation
@@ -29,4 +30,4 @@ export interface SheetDef {
   pieces: Readonly<Record<string, Piece>>;
 }
 
-export const SHEETS: readonly SheetDef[] = [harbour, voyage];
+export const SHEETS: readonly SheetDef[] = [harbour, voyage, ui];

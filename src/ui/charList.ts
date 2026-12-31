@@ -1,6 +1,7 @@
 /** The character list on the way into the game, as the Tibia client shows one after logging in: the
  *  account's characters, one of them selected, Ok to enter. */
 import { ACCOUNT_URL, deletionNote, type CharacterRow } from "../net/account.ts";
+import { dressPage } from "./pageArt.ts";
 
 export interface CharList {
   /** A line of text in the window while something loads. */
@@ -48,6 +49,21 @@ const CSS = `
 .cl-btn:hover{background:#4a3c28}
 .cl-btn:focus-visible{outline:1px solid #ffe9a8;outline-offset:1px}
 .cl-ok{margin-left:auto}
+.painted .cl{background:#0e1a1a var(--ui-start) center/cover;image-rendering:pixelated;font:400 28px/1.1 'Jersey 10','Courier New',monospace;color:#f0e6c8}
+.painted .cl-win{width:min(460px,100%);background:none;box-shadow:none;border:14px solid transparent;border-image:var(--ui-window) 32 fill/32px repeat}
+.painted .cl-title{background:none;text-align:left;letter-spacing:0;border:12px solid transparent;border-image:var(--ui-title) 16 fill/16px repeat;padding:0 6px 6px}
+.painted .cl-body{padding:14px 10px 10px}
+.painted .cl-msg--dim{color:#cfd3a8}
+.painted .cl-list{background:none;border:10px solid transparent;border-image:var(--ui-field) 16 fill/16px repeat;padding:0;max-height:min(50vh,320px)}
+.painted .cl-row{padding:7px 10px}
+.painted .cl-row:hover{background:rgba(255,233,168,.08)}
+.painted .cl-row[aria-selected="true"]{background:#4b5c1f;color:#ffe9a8}
+.painted .cl-note{font-size:20px}
+.painted .cl-world{color:#cfd3a8}
+.painted .cl-foot{padding:0 10px 10px}
+.painted .cl-btn{background:none;box-shadow:none;border:10px solid transparent;border-image:var(--ui-button) 16 fill/16px repeat;padding:0 14px 2px;min-width:120px}
+.painted .cl-btn:hover{background:none;border-image-source:var(--ui-button-over)}
+.painted .cl-btn:active{border-image-source:var(--ui-button-down)}
 `;
 
 export function mountCharList(): CharList {
@@ -61,6 +77,7 @@ export function mountCharList(): CharList {
     + '<div class="cl-title" id="cl-title">Select Character</div>'
     + '<div class="cl-body"></div><div class="cl-foot"></div></div>';
   document.body.append(root);
+  void dressPage();
   const body = root.querySelector<HTMLElement>(".cl-body")!;
   const foot = root.querySelector<HTMLElement>(".cl-foot")!;
 

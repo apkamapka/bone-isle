@@ -72,6 +72,7 @@ class Pic:
 
 class Packs:
     def __init__(self, root: Path, sewers: str = "brick"):
+        self.root = root
         self.sewers = sewers
         self.at: dict[str, tuple[Path, str, str]] = {}
         self.books: dict[str, dict] = {}

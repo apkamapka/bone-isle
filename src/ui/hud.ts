@@ -15,7 +15,10 @@ import { carryCap, carriedWeight } from "../entities/player.ts";
 import { stance, stanceAtk, stanceDef, STANCE_LABEL, STANCE_COLOR } from "../systems/stance.ts";
 import type { Player } from "../entities/player.ts";
 import type { Game } from "../game.ts";
-import { ring, raisedBox, sunkenBox, bevelPx, part, barBox, type BarKind } from "./chrome.ts";
+import { ring, raisedBox, sunkenBox, bevelPx, part, barBox, frameZoom, slotCell, centred, type BarKind } from "./chrome.ts";
+import { letters, type Letters } from "./font.ts";
+import { drawControlIcon, ICON_SRC, type ControlIcon } from "./icons.ts";
+import { pieceInfo } from "../gfx/sheets.ts";
 
 export interface HudCtx {
   ctx: CanvasRenderingContext2D;
@@ -34,6 +37,9 @@ export interface HudCtx {
   fixedChrome?: boolean;
   /** First y (device px) that is world rather than chrome. */
   contentTop?: number;
+  /** First y (device px) the row of shortcuts takes at the foot of the map. Windows open
+   *  above it. */
+  contentBottom?: number;
   /** Width (device px) of the docked desktop sidebar; 0/undefined = none.
    *  When set, the floating vitals/gold/TP/minimap are skipped (the sidebar
    *  draws its own) and centered overlays center on the visible area. */
@@ -45,7 +51,7 @@ export interface HudCtx {
  * the DEPTH: frames raised, bars and the minimap sunk into them. */
 function panel(h: HudCtx, x: number, y: number, w: number, ph: number): void {
   const { ctx, scale: S } = h;
-  if (part(ctx, "ui-popup", x, y, w, ph, Math.max(1, Math.round(S / 2)))) return;
+  if (part(ctx, "ui-popup", x, y, w, ph, frameZoom(S))) return;
   ring(ctx, x, y, w, ph, bevelPx(S), "#050807");
   const b = bevelPx(S);
   raisedBox(ctx, x + b, y + b, w - 2 * b, ph - 2 * b,
@@ -67,10 +73,11 @@ function bar(h: HudCtx, kind: BarKind, x: number, y: number, w: number, ph: numb
 
 /** The font `hudText` draws with — exported because MEASURING with a different one is a bug that
  *  looks like a layout bug. */
-export function hudFont(size: number, bold = false): string {
-  return `${bold ? "bold " : ""}${Math.round(size)}px 'Courier New',monospace`;
+export function hudFont(size: number): string {
+  return letters(size).font;
 }
 
+/** One line of writing, its capitals centred on `y`. */
 export function hudText(
   h: HudCtx,
   str: string,
@@ -79,21 +86,21 @@ export function hudText(
   size: number,
   color: string,
   align: CanvasTextAlign = "left",
+  /** Written with weight. The letters have only one, so it is their shade that is heavier. */
   bold = false,
   /** Hard width budget in device px. Text longer than this is stepped down a size at a time and
    *  then, if it still will not fit, cut with an ellipsis. */
   maxW?: number,
 ): void {
   const { ctx, scale: S } = h;
-  const font = (px: number): string => hudFont(px, bold);
   let shown = str;
   let px = size;
-  ctx.font = font(px);
+  ctx.font = hudFont(px);
   if (maxW !== undefined && maxW > 0) {
-    const floor = Math.max(5 * S, size * 0.7);
+    const floor = Math.max(5 * S, size * 0.6);
     while (px > floor && ctx.measureText(shown).width > maxW) {
       px -= Math.max(1, size * 0.06);
-      ctx.font = font(px);
+      ctx.font = hudFont(px);
     }
     if (ctx.measureText(shown).width > maxW) {
       while (shown.length > 1 && ctx.measureText(shown + "\u2026").width > maxW) {
@@ -102,11 +109,29 @@ export function hudText(
       shown += "\u2026";
     }
   }
-  ctx.textAlign = align;
-  ctx.fillStyle = "rgba(0,0,0,.7)";
-  ctx.fillText(shown, x + S, y + S);
+  write(ctx, shown, x, y, letters(px), color, align, bold ? "rgba(0,0,0,.85)" : "rgba(0,0,0,.55)");
+}
+
+/** Put letters on whole pixels: a pixel font between two of them is a blur. The font
+ *  is set already. */
+export function write(
+  ctx: CanvasRenderingContext2D, str: string, x: number, y: number, l: Letters, color: string,
+  align: CanvasTextAlign = "left", shade = "",
+): void {
+  const wide = align === "left" ? 0 : ctx.measureText(str).width;
+  const left = Math.round(align === "center" ? x - wide / 2 : align === "right" ? x - wide : x);
+  const base = Math.round(y + l.tall / 2);
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  if (shade) {
+    const off = Math.max(1, Math.round(l.dot));
+    ctx.fillStyle = shade;
+    ctx.fillText(str, left + off, base + off);
+  }
   ctx.fillStyle = color;
-  ctx.fillText(shown, x, y);
+  ctx.fillText(str, left, base);
+  ctx.textAlign = align;
+  ctx.textBaseline = "middle";
 }
 
 /** Each kind of ground on the map in the corner. */
@@ -231,8 +256,9 @@ export function drawMinimapAt(
   const sy = mh / (seen.h * TILE);
   /** A point of the map on the screen. */
   const at = (px: number, py: number): readonly [number, number] => [x + (px - seen.x * TILE) * sx, y + (py - seen.y * TILE) * sy];
-  sunkenBox(ctx, x - 2 * S, y - 2 * S, size + 4 * S, mh + 4 * S,
-    "rgba(6,14,13,.85)", "#05100e", "#4e7268", S);
+  // its frame is the rim of a slot, two of the picture's pixels wide
+  const rim = 2 * Math.max(1, Math.round(Math.min(size, mh) / 180));
+  slotCell(ctx, x - rim, y - rim, size + 2 * rim, mh + 2 * rim, S);
   // terrain: one blit of the per-world cache (pixelated, like the game art)
   const wasSmooth = ctx.imageSmoothingEnabled;
   ctx.imageSmoothingEnabled = false;
@@ -260,44 +286,55 @@ export function drawMinimapAt(
 
 /** Reference vitals-panel size (design px) — multiply by a scale to place it. */
 export const VITALS_W = 190;
+/** Where it floats over the map it is this much smaller than the other writing. */
+export const VITALS_FLOAT = 0.75;
 /** 82 rather than 68: the last fourteen are the rune-effect strip. Reserved
  *  whether or not anything is running — a HUD panel that changes height as a
  *  buff expires shoves everything under it around mid-fight. */
 export const VITALS_H = 82;
 
-/** The HP / EXP / Cap / stance panel at an arbitrary top-left and scale. */
-export function drawVitals(h: HudCtx, p: Player, px: number, py: number, S: number): void {
-  panel({ ...h, scale: S }, px, py, VITALS_W * S, VITALS_H * S);
-  bar({ ...h, scale: S }, "life", px + 10 * S, py + 8 * S, 130 * S, 8 * S, p.hp / p.maxhp, "#e1483b", "#5d1a14");
-  hudText(h, `HP ${Math.ceil(p.hp)}/${p.maxhp}`, px + 145 * S, py + 11 * S + 1, 8 * S, "#ffd9d4");
-  bar({ ...h, scale: S }, "exp", px + 10 * S, py + 22 * S, 130 * S, 8 * S, p.exp / p.expNext, "#b07fe8", "#3c2752");
-  hudText(h, `Lv ${p.level}`, px + 145 * S, py + 25 * S + 1, 8 * S, "#e6d4ff");
+/** The HP / EXP / Cap / stance panel at an arbitrary top-left and scale. In the
+ *  column it has no frame of its own. */
+export function drawVitals(h: HudCtx, p: Player, px: number, py: number, S: number, framed = true): void {
+  const hs = { ...h, scale: S };
+  if (framed) panel(hs, px, py, VITALS_W * S, VITALS_H * S);
+  const left = px + (framed ? 10 : 2) * S;
+  const right = px + (VITALS_W - (framed ? 10 : 2)) * S;
+  const barX = left + 36 * S;
+  const barH = 11 * S;
+  /** A line of the panel: what it is, how much of it there is, and the number on the bar. */
+  const row = (y: number, name: string, kind: BarKind, frac: number, text: string, ink: string, fg: string, bg: string): void => {
+    hudText(hs, name, left, y + barH / 2, 10 * S, ink, "left", true, 34 * S);
+    bar(hs, kind, barX, y, right - barX, barH, frac, fg, bg);
+    hudText(hs, text, (barX + right) / 2, y + barH / 2, 7 * S, "#fff3d6", "center", true, right - barX - 6 * S);
+  };
   const cap = carryCap(p);
   const used = Math.round(carriedWeight(p));
-  const capFull = used >= cap;
-  hudText(h, "Cap", px + 10 * S, py + 40 * S, 8 * S, "rgba(220,214,190,.7)");
-  bar({ ...h, scale: S }, "load", px + 34 * S, py + 37 * S, 106 * S, 6 * S, used / cap, capFull ? "#e06a4a" : "#caa15a", "#3a3222");
-  hudText(h, `${used}/${cap}`, px + 145 * S, py + 40 * S, 8 * S, capFull ? "#ffb59a" : "#e8dcc0");
+  const full = used >= cap;
+  const top = py + 5 * S;
+  row(top, "HP", "life", p.hp / p.maxhp, `${Math.ceil(p.hp)} / ${p.maxhp}`, "#ffd9d4", "#e1483b", "#5d1a14");
+  row(top + 14 * S, `Lv ${p.level}`, "exp", p.exp / p.expNext, `${Math.floor((100 * p.exp) / p.expNext)}%`, "#e6d4ff", "#b07fe8", "#3c2752");
+  row(top + 28 * S, "Cap", full ? "life" : "load", used / cap, `${used} / ${cap}`, full ? "#ffb59a" : "#e8dcc0", full ? "#e06a4a" : "#caa15a", "#3a3222");
   // stance: the one combat setting you change mid-fight, so it lives where
   // your eye already is — next to the HP bar, not buried in a panel
   const st = stance();
-  const stColor = STANCE_COLOR[st];
-  const chipW = 66 * S;
-  const chipX = px + 10 * S;
-  const chipY = py + 50 * S;
-  h.ctx.fillStyle = "rgba(0,0,0,.35)";
-  h.ctx.fillRect(chipX, chipY, chipW, 12 * S);
-  h.ctx.fillStyle = stColor;
-  h.ctx.fillRect(chipX, chipY, 3 * S, 12 * S);
-  hudText(h, STANCE_LABEL[st], chipX + 8 * S, chipY + 6 * S, 7 * S, stColor, "left", true);
-  hudText(h, `atk ×${stanceAtk().toFixed(2)}  def ×${stanceDef().toFixed(1)}`, px + 145 * S, chipY + 6 * S, 7 * S, "rgba(220,214,190,.65)", "right");
-  hudText(h, "[X]", chipX + chipW + 4 * S, chipY + 6 * S, 6 * S, "rgba(220,214,190,.4)");
-  drawEffectStrip(h, p, px + 10 * S, py + 65 * S, VITALS_W * S - 20 * S, S);
+  const y = top + 49 * S;
+  const box = iconBox(12 * S);
+  drawControlIcon(h.ctx, STANCE_ICON[st], Math.round(left), Math.round(y - box / 2), box, false);
+  hudText(hs, STANCE_LABEL[st], left + box + 4 * S, y, 10 * S, STANCE_COLOR[st], "left", true);
+  hudText(hs, `atk ×${stanceAtk().toFixed(2)}  def ×${stanceDef().toFixed(1)}`, right, y, 7 * S, "rgba(220,214,190,.75)", "right");
+  drawEffectStrip(hs, p, left, top + 60 * S, right - left, S);
 }
 
-/** What one chip needs to draw itself. `frac` fills the tab; 0 hides it. */
+const STANCE_ICON = { offensive: "sword", balanced: "balance", defensive: "defence" } as const;
+
+/** The side of a 16x16 picture in a box this high: whole multiples only. */
+const iconBox = (h: number): number => ICON_SRC * Math.max(1, Math.floor((h * 1.2) / ICON_SRC));
+
+/** What one chip needs to draw itself. `frac` fills the bar under it; 0 hides it. */
 interface Effect {
-  label: string;
+  icon: ControlIcon;
+  text: string;
   color: string;
   frac: number;
   dim: boolean;
@@ -313,40 +350,41 @@ function clock(s: number): string {
 function drawEffectStrip(h: HudCtx, p: Player, x: number, y: number, w: number, S: number): void {
   const b = p.buffs;
   const live: Effect[] = [];
-  if (b.debt > 0) live.push({ label: `BURN ${clock(b.debt)}`, color: "#ff8a2a", frac: b.debt / FURY_DEBT_S, dim: false });
-  if (b.fury > 0) live.push({ label: `FURY ${clock(b.fury)}`, color: "#e01e5a", frac: b.fury / FURY_RUNE_S, dim: false });
-  if (b.aegis > 0) live.push({ label: `GUARD ${clock(b.aegis)}`, color: "#dfe6f2", frac: b.aegis / AEGIS_RUNE_S, dim: false });
-  if (b.haste > 0) live.push({ label: `SPEED ${clock(b.haste)}`, color: "#ffd23a", frac: b.haste / HASTE_RUNE_S, dim: false });
-  if (b.haste <= 0 && b.slow > 0) live.push({ label: `SLOWED ${clock(b.slow)}`, color: "#3a8fe0", frac: b.slow / MIRE_RUNE_S, dim: false });
+  const add = (icon: ControlIcon, left: number, frac: number, color: string, dim = false): void => {
+    live.push({ icon, text: clock(left), color, frac, dim });
+  };
+  if (b.debt > 0) add("stateBurning", b.debt, b.debt / FURY_DEBT_S, "#ff8a2a");
+  if (b.fury > 0) add("stateFury", b.fury, b.fury / FURY_RUNE_S, "#e01e5a");
+  if (b.aegis > 0) add("stateProtected", b.aegis, b.aegis / AEGIS_RUNE_S, "#dfe6f2");
+  if (b.haste > 0) add("stateHaste", b.haste, b.haste / HASTE_RUNE_S, "#ffd23a");
+  if (b.haste <= 0 && b.slow > 0) add("stateSlowed", b.slow, b.slow / MIRE_RUNE_S, "#3a8fe0");
   // the two long locks, shown only once the thing itself has stopped
-  if (b.aegis <= 0 && b.aegisLock > 0) {
-    live.push({ label: `guard ${clock(b.aegisLock)}`, color: "#dfe6f2", frac: 1 - b.aegisLock / AEGIS_LOCK_S, dim: true });
-  }
-  if (b.fury <= 0 && b.debt <= 0 && b.furyLock > 0) {
-    live.push({ label: `fury ${clock(b.furyLock)}`, color: "#e01e5a", frac: 1 - b.furyLock / FURY_LOCK_S, dim: true });
-  }
-  if (!live.length) return;
+  if (b.aegis <= 0 && b.aegisLock > 0) add("stateProtected", b.aegisLock, 1 - b.aegisLock / AEGIS_LOCK_S, "#dfe6f2", true);
+  if (b.fury <= 0 && b.debt <= 0 && b.furyLock > 0) add("stateFury", b.furyLock, 1 - b.furyLock / FURY_LOCK_S, "#e01e5a", true);
 
-  const gap = 2 * S;
-  const cw = Math.floor((w - gap * 2) / 3);
-  for (let i = 0; i < live.length && i < 3; i++) {
-    const e = live[i];
-    const cx = x + i * (cw + gap);
-    h.ctx.fillStyle = "rgba(0,0,0,.4)";
-    h.ctx.fillRect(cx, y, cw, 12 * S);
-    // the tab drains downward, so a chip about to lapse is visibly nearly empty
-    const tabH = Math.max(1, Math.round(12 * S * clamp(e.frac, 0, 1)));
-    h.ctx.fillStyle = e.dim ? "rgba(120,120,120,.55)" : e.color;
-    h.ctx.fillRect(cx, y + 12 * S - tabH, 3 * S, tabH);
-    hudText(h, e.label, cx + 6 * S, y + 6 * S, 6.5 * S,
-      e.dim ? "rgba(220,214,190,.45)" : e.color, "left", !e.dim, cw - 8 * S);
-  }
+  const gap = 3 * S;
+  const cw = Math.floor((w - gap * 3) / 4);
+  const box = iconBox(12 * S);
+  const { ctx } = h;
+  live.slice(0, 4).forEach((e, i) => {
+    const cx = Math.round(x + i * (cw + gap));
+    const was = ctx.globalAlpha;
+    ctx.globalAlpha = was * (e.dim ? 0.45 : 1);
+    drawControlIcon(ctx, e.icon, cx, Math.round(y), box, false);
+    hudText(h, e.text, cx + box + 2 * S, y + box / 2, 7 * S, e.dim ? "#dcd6be" : e.color, "left", !e.dim, cw - box - 2 * S);
+    // what is left of it, so that a chip about to lapse is visibly nearly empty
+    ctx.fillStyle = "rgba(0,0,0,.5)";
+    ctx.fillRect(cx, Math.round(y + box + S), cw, Math.max(1, Math.round(1.5 * S)));
+    ctx.fillStyle = e.color;
+    ctx.fillRect(cx, Math.round(y + box + S), Math.round(cw * clamp(e.frac, 0, 1)), Math.max(1, Math.round(1.5 * S)));
+    ctx.globalAlpha = was;
+  });
 }
 
 /** Break `str` into lines that each fit `maxW`, at spaces where possible. */
-export function wrapText(h: HudCtx, str: string, size: number, maxW: number, bold = false): string[] {
+export function wrapText(h: HudCtx, str: string, size: number, maxW: number): string[] {
   const { ctx } = h;
-  ctx.font = hudFont(size, bold);
+  ctx.font = hudFont(size);
   if (maxW <= 0 || ctx.measureText(str).width <= maxW) return [str];
   const lines: string[] = [];
   let line = "";
@@ -384,22 +422,23 @@ export function hudLines(
 export function drawGoldTP(h: HudCtx, p: Player, x: number, y: number, w: number, rowH: number, S: number): void {
   const { ctx } = h;
   const hs: HudCtx = { ...h, scale: S };
-  panel(hs, x, y, w, rowH);
-  /* Scale the coin to the ROW, not to a fixed multiple of the HUD unit. In
-   * the sidebar the row is set by the column's own ruler, so a 1.5x coin
-   * stood taller than the frame around it and clipped top and bottom. */
-  const cd = itemSprite("goldCoin");
-  const csc = Math.min(1.5 * S, (rowH - 4 * S) / iconH(cd, 1));
-  const cdw = iconW(cd, csc);
-  const cdh = iconH(cd, csc);
+  const mid = y + rowH / 2 + S;
+  /* The coin is as big as the row lets it be. */
+  const coin = itemSprite("goldCoin");
+  const sc = Math.min(1, (rowH - S) / coin.height);
+  const cw = Math.round(coin.width * sc);
+  const ch = Math.round(coin.height * sc);
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(cd, x + 5 * S, y + (rowH - cdh) / 2, cdw, cdh);
-  const goldX = x + 5 * S + cdw + 4 * S;
-  const tpX = x + w - 8 * S - 24 * S;
+  ctx.drawImage(coin, Math.round(x + S), Math.round(mid - ch / 2), cw, ch);
+  const right = x + w - 2 * S;
+  const size = 10 * S;
+  hudText(hs, `${p.taskPoints}`, right, mid, size, "#f3eedd", "right", true);
+  ctx.font = hudFont(size);
+  const tpX = right - ctx.measureText(`${p.taskPoints}`).width - 4 * S;
+  hudText(hs, "TP", tpX, mid, size, "#9ad0ff", "right", true);
   // a width budget up to the TP label: however rich, the figure stops short of it
-  hudText(hs, `${p.gold}`, goldX, y + rowH / 2, 8 * S, "#f3eedd", "left", true, tpX - 4 * S - goldX);
-  hudText(hs, "TP", tpX, y + rowH / 2, 7 * S, "#9ad0ff", "left", true);
-  hudText(hs, `${p.taskPoints}`, x + w - 6 * S, y + rowH / 2, 8 * S, "#f3eedd", "right", true);
+  const goldX = x + cw + 5 * S;
+  hudText(hs, `${p.gold}`, goldX, mid, size, "#ffe9a8", "left", true, tpX - 24 * S - goldX);
 }
 
 /** Where the player is, and whether anything can hurt them there. */
@@ -427,7 +466,7 @@ export function drawHud(h: HudCtx, game: Game, p: Player): void {
   // scaled by the user's HUD-scale preference; drawn by the sidebar on desktop)
   if (!sidebar) {
     const u = h.touch ? hudUserScale() : 1;
-    const Sv = S * u;
+    const Sv = S * u * VITALS_FLOAT;
     const pw = VITALS_W * Sv;
     const ph = VITALS_H * Sv;
     let px = pad;
@@ -443,9 +482,9 @@ export function drawHud(h: HudCtx, game: Game, p: Player): void {
     const cdw = iconW(cd, 2 * S);
     const cdh = iconH(cd, 2 * S);
     const goldStr = `${p.gold}`; // carried, as in the sidebar's row
-    ctx.font = `bold ${9 * S}px monospace`;
+    ctx.font = hudFont(9 * S);
     const goldW = ctx.measureText(goldStr).width;
-    ctx.font = `${8 * S}px monospace`;
+    ctx.font = hudFont(8 * S);
     const labelW = ctx.measureText("gold").width;
     const iw = Math.max(150 * S, 9 * S + cdw + 6 * S + goldW + 8 * S + labelW + 10 * S);
     const ih = 22 * S;
@@ -459,9 +498,9 @@ export function drawHud(h: HudCtx, game: Game, p: Player): void {
 
     // task points box, sitting just left of the gold box on the same row
     const tpStr = `${p.taskPoints}`;
-    ctx.font = `bold ${9 * S}px monospace`;
+    ctx.font = hudFont(9 * S);
     const tpNumW = ctx.measureText(tpStr).width;
-    ctx.font = `${8 * S}px monospace`;
+    ctx.font = hudFont(8 * S);
     const tpLabW = ctx.measureText("TP").width;
     const tpw = 12 * S + tpLabW + 6 * S + tpNumW + 10 * S;
     const tpx = ix - tpw - 6 * S;
@@ -493,8 +532,19 @@ export function drawHud(h: HudCtx, game: Game, p: Player): void {
   // Floating minimap top-right — the column hosts its own on desktop, as the
   // first of Tibia's fixed blocks.
   if (!sidebar) {
-    const size = 70 * S;
-    drawMinimapAt(h, game, p, screenW - size - 8 * S, 40 * S, size);
+    // round, in the rim of a ship's compass, when a pack has brought it
+    const zoom = Math.max(1, Math.round((74 * S) / 160));
+    const mx = screenW - 80 * zoom - 6 * S;
+    const my = 34 * S + 80 * zoom;
+    if (pieceInfo("ui-minimap")) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(mx, my, 66 * zoom, 0, Math.PI * 2);
+      ctx.clip();
+      drawMinimapAt(h, game, p, mx - 66 * zoom, my - 66 * zoom, 132 * zoom);
+      ctx.restore();
+      centred(ctx, "ui-minimap", mx, my, zoom);
+    } else drawMinimapAt(h, game, p, screenW - 78 * S, 40 * S, 70 * S);
   }
 
   // under way: where to, and how long it still takes
@@ -511,7 +561,11 @@ export function drawHud(h: HudCtx, game: Game, p: Player): void {
   // zone flash (centered on the visible, non-sidebar area)
   if (game.zoneFlash.t > 0) {
     ctx.globalAlpha = clamp(game.zoneFlash.t, 0, 1);
-    hudText(h, game.zoneFlash.text, cx, (h.contentTop ?? 0) + 40 * S, 16 * S, "#ffe9a8", "center", true);
+    // on its ribbon, as wide as the map lets it be
+    const zoom = h.fixedChrome ? Math.max(1, Math.floor((screenW * 0.85) / 320)) : frameZoom(S);
+    const y = (h.contentTop ?? 0) + Math.max(12 * S, 6 * zoom) + 32 * zoom;
+    const ribbon = centred(ctx, "ui-banner", cx, y, zoom);
+    hudText(h, game.zoneFlash.text, cx, y + (ribbon ? 4 * zoom : 0), ribbon ? 15 * zoom : 16 * S, "#ffe9a8", "center", true, ribbon ? 232 * zoom : undefined);
     ctx.globalAlpha = 1;
   }
 

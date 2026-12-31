@@ -16,7 +16,7 @@ section("the movable HUD", () => {
   const port = hl.placeHud("swap", 10, 10, 400, 800);
   ok(Math.abs(port.x - 100) < 1 && Math.abs(port.y - 200) < 1, "portrait move lands where dropped");
   const land = hl.placeHud("swap", 10, 10, 800, 400);
-  ok(Math.abs(land.x - 0.78 * 800) < 1, "landscape keeps its own default");
+  ok(Math.abs(land.x - 0.74 * 800) < 1, "landscape keeps its own default");
   hl.moveHudGroup("slot0", 101, 203, 400, 800);
   hl.snapHudGroup("slot0", 40, 40, 400, 800, 8, 16, 6);
   const s0 = hl.placeHud("slot0", 40, 40, 400, 800);

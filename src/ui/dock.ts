@@ -39,7 +39,7 @@ export const CONTROLS_H = BTN_ROWS * (BTN_ROW_H + GAP) + SWAP_H + GAP + SWAP_H;
 /** Narrower than this (CSS px) and the column costs more map than it saves, so there is no sidebar
  *  at all and every window floats as it did before. Phones therefore keep today's behaviour
  *  untouched. */
-export const DOCK_MIN_SCREEN = 900;
+export const DOCK_MIN_SCREEN = 760;
 
 /** Is the sidebar showing at this window size? */
 export function dockEnabled(cssW: number): boolean {

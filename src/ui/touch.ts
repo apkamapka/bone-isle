@@ -1,4 +1,5 @@
 /** Mobile touch: a left-side virtual joystick + tap passthrough for the rest. */
+import { centred } from "./chrome.ts";
 
 export interface TouchState {
   /** Normalized joystick vector (-1..1), zero when not held. */
@@ -168,6 +169,12 @@ export function initTouch(
 export function drawJoystick(ctx: CanvasRenderingContext2D): void {
   if (!touch.active) return;
   const R = touch.radius;
+  // a ship's wheel, and the compass that is pushed about in it
+  const zoom = Math.max(0.5, Math.round((R / 40) * 2) / 2);
+  if (centred(ctx, "ui-joystick", touch.baseX, touch.baseY, zoom)) {
+    centred(ctx, "ui-joystick-knob", touch.knobX, touch.knobY, zoom);
+    return;
+  }
   ctx.save();
   ctx.beginPath();
   ctx.arc(touch.baseX, touch.baseY, R, 0, 6.2832);

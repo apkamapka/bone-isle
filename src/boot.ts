@@ -101,7 +101,7 @@ async function boot(): Promise<void> {
     if (!(await enterCharacter(ui))) return;
   }
   try {
-    await import("./main.ts");
+    await (await import("./main.ts")).ready;
   } catch (err) {
     if (!ui) throw err;
     await ui.error(err instanceof Error && err.message === SAVE_UNREADABLE

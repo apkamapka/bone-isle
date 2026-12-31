@@ -95,8 +95,8 @@ export interface MapPicture {
   /** By tile: 1 when it has no see-through pixel. Worked out when it is not
    *  written down. */
   opaque?: Uint8Array;
-  /** The tile that goes on for ever past the map's edge. */
-  beyond?: number;
+  /** The tiles that go on for ever past the map's edge: a square of them, row by row. */
+  beyond?: readonly number[];
 }
 
 /** The .json file: the same, with the layers packed as base64. */
@@ -112,7 +112,7 @@ interface PictureFile {
   over?: Placed[];
   /** A bit for every tile, in base64. */
   opaque?: string;
-  beyond?: number;
+  beyond?: number[];
   /** There is a <name>-night.png. */
   night?: true;
   dark?: true;
@@ -403,13 +403,15 @@ function drawTiles(
   const tileTo = (on: CanvasRenderingContext2D, tile: number, dx: number, dy: number): void => {
     on.drawImage(sheet, (tile % p.cols) * TILE, Math.floor(tile / p.cols) * TILE, TILE, TILE, dx, dy, TILE, TILE);
   };
-  if (p.beyond !== undefined) {
-    const t = frame(p.beyond);
+  if (p.beyond) {
+    const side = Math.sqrt(p.beyond.length);
+    const tiles = p.beyond.map(frame);
+    const at = (n: number): number => ((n % side) + side) % side;
     for (let ty = Math.floor(cy / TILE); ty * TILE < cy + vh; ty++) {
       const inRow = ty >= 0 && ty < w.h;
       for (let tx = Math.floor(cx / TILE); tx * TILE < cx + vw; tx++) {
         if (inRow && tx >= 0 && tx < w.w) { tx = w.w - 1; continue; }
-        tileTo(ctx, t, tx * TILE - cx, ty * TILE - cy);
+        tileTo(ctx, tiles[at(ty) * side + at(tx)], tx * TILE - cx, ty * TILE - cy);
       }
     }
   }

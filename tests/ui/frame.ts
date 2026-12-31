@@ -35,7 +35,7 @@ section("window chrome (bevels replace the flat 1-px outlines)", () => {
     C.bevelPx(0.2) === 1 && C.bevelPx(0) === 1,
     "…and never thinner than one real pixel, however far the panel is zoomed out",
   );
-  ok(C.frameInset(2) === 4, "a window frame is the hard edge plus the bevel inside it");
+  ok(C.frameInset(2) === 7 * C.frameZoom(2), "a window frame is seven of its own pixels thick, as the painted one is");
   {
     const a = rec();
     C.raisedBox(a.ctx, 0, 0, 40, 40, "#222", "#fff", "#000", 2);

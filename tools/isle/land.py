@@ -72,6 +72,10 @@ class Land:
         for y, x in zip(*np.nonzero(cells)):
             self.d.lay(layer, x, y, self.piece(pack, file, (y % side) * side + x % side, side * TILE, side * TILE, fps, folder))
 
+    def forever(self, pack: str, file: str, side: int = 8, fps: float = 4, folder: str | None = None) -> None:
+        """The same past the edge of the map, on and on."""
+        self.d.beyond([self.piece(pack, file, n, side * TILE, side * TILE, fps, folder) for n in range(side * side)])
+
     def shapes(self, layer: str, pack: str, file: str, cells: np.ndarray, same: np.ndarray | None = None, fps: float = 4,
                folder: str | None = None) -> None:
         """A terrain with its 47 shapes. `same`: what counts as the same terrain."""

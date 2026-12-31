@@ -1,5 +1,6 @@
 /** Things that show for a moment and are gone: words drifting up, sparks where
  *  a blow told. Each belongs to a map, so none of them follows the player. */
+import { worldText } from "./ui/font.ts";
 import { rnd } from "./util.ts";
 import type { World } from "./world/types.ts";
 import { piece, pieceInfo } from "./gfx/sheets.ts";
@@ -70,17 +71,10 @@ export function drawSparks(ctx: CanvasRenderingContext2D, world: World, camX: nu
 }
 
 export function drawFloats(ctx: CanvasRenderingContext2D, world: World, camX: number, camY: number): void {
-  ctx.font = "bold 14px monospace";
-  ctx.textAlign = "center";
   for (const f of floats) {
     if (f.world !== world) continue;
-    const x = Math.floor(f.x - camX);
-    const y = Math.floor(f.y - camY);
     ctx.globalAlpha = Math.min(1, f.t * 2);
-    ctx.fillStyle = "#000";
-    ctx.fillText(f.text, x + 2, y + 2);
-    ctx.fillStyle = f.color;
-    ctx.fillText(f.text, x, y);
+    worldText(ctx, f.text, f.x - camX, f.y - camY, f.color);
   }
   ctx.globalAlpha = 1;
 }

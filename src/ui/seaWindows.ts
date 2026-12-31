@@ -23,7 +23,8 @@ import {
 import { skills } from "../systems/skills.ts";
 import { clockText } from "../util.ts";
 import { sunkenBox } from "./chrome.ts";
-import { hudFont, hudLines, hudText, wrapText, type HudCtx } from "./hud.ts";
+import { hudFont, hudLines, hudText, wrapText, write, type HudCtx } from "./hud.ts";
+import { letters } from "./font.ts";
 import { anchor, goldPanel, hovering, skillBar, textButton, type PanelInput } from "./window.ts";
 
 /* ---------------------------------------------------------------- *
@@ -257,12 +258,10 @@ function drawChart(p: PanelInput, x: number, y: number, w: number, h: number, pi
 /** Words written on the parchment. */
 function hudInk(h: HudCtx, text: string, x: number, y: number, size: number, maxW: number): void {
   const { ctx } = h;
-  ctx.textAlign = "center";
-  ctx.font = hudFont(size, true);
-  const wide = ctx.measureText(text).width;
-  if (wide > maxW) ctx.font = hudFont(Math.max(6, (size * maxW) / wide), true);
-  ctx.fillStyle = "#4a3318";
-  ctx.fillText(text, x, y);
+  let fits = size;
+  ctx.font = hudFont(fits);
+  while (fits > 6 && ctx.measureText(text).width > maxW) ctx.font = hudFont(fits *= 0.9);
+  write(ctx, text, x, y, letters(fits), "#4a3318", "center");
 }
 
 /** Your ship where it lies or on its way, and the way to what is picked. */

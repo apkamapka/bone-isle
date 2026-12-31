@@ -18,11 +18,11 @@ import type { Game } from "../game.ts";
 import { stepPanelZoom, panelCollapsed, togglePanelCollapsed, panelRows } from "../systems/panelPrefs.ts";
 import {
   CHROME, panelFrame, titleBar, tabBox, scrollTrack, scrollThumb, barBox, smallPicture, buttonBox,
-  frameInset,
+  frameInset, frameZoom,
 } from "./chrome.ts";
 import { dockScroll, type DockLayout } from "./dock.ts";
 import type { Rect } from "./mobile.ts";
-import { drawResizeArrows } from "./icons.ts";
+import { drawResizeArrows, ICON_SRC } from "./icons.ts";
 
 /** Window kinds that may take the phone's side strip. */
 export const STRIP_KINDS: ReadonlySet<string> = new Set(["bag", "container"]);
@@ -110,7 +110,7 @@ export function scrollRow(win: PanelWindow, totalRows: number, shownRows: number
 export function listView(
   p: PanelInput, total: number, rowH: number, chrome: number,
 ): { first: number; count: number } {
-  const room = p.hud.screenH * 0.88 - chrome;
+  const room = (p.hud.contentBottom ?? p.hud.screenH) * 0.88 - chrome;
   const count = Math.max(3, Math.min(total, Math.floor(room / rowH)));
   return { first: scrollRow(p.win, total, count), count };
 }
@@ -161,16 +161,18 @@ export function resizeGrip(p: PanelInput, x: number, y: number, w: number, h: nu
   if (p.sheet) { p.win.resizeBar = null; return; }
   /* One rect for both the highlight and the hit test. A strip that lights up
    * somewhere you cannot actually grab is worse than no highlight at all. */
-  const bar = RESIZE_BAR * 1.6 * S;
-  const by = y + h - bar;
-  const hot = hovering(p, x, by, w, bar);
+  // Down to the edge of the frame, and as wide as it is.
+  const out = p.win.rect ?? { x, y, w, h };
+  const top = y + h - RESIZE_BAR * 1.6 * S;
+  const bar = { x: out.x, y: top, w: out.w, h: out.y + out.h - top };
+  const hot = hovering(p, bar.x, bar.y, bar.w, bar.h);
   if (hot) {
     ctx.fillStyle = "rgba(202,162,58,.22)";
-    ctx.fillRect(Math.round(x), Math.round(by), Math.round(w), Math.round(bar));
+    ctx.fillRect(Math.round(bar.x), Math.round(bar.y), Math.round(bar.w), Math.round(bar.h));
   }
-  drawResizeArrows(ctx, x + w / 2, by + bar / 2, bar,
+  drawResizeArrows(ctx, x + w / 2, top + (RESIZE_BAR * 1.6 * S) / 2, RESIZE_BAR * 1.6 * S,
     hot ? "#ffe9a8" : "rgba(255,233,168,.45)");
-  p.win.resizeBar = { x, y: by, w, h: bar };
+  p.win.resizeBar = bar;
 }
 
 /** A sheet may grow this much over its natural size and no further. */
@@ -186,8 +188,49 @@ export function dockedW(p: PanelInput, natural: number): number {
   return isDocked(p.win, p.dock) ? p.dock.innerW : natural;
 }
 
-/** Where this window's top-left corner goes. */
+/** A window's title bar and the frame round it, for a window of this unit. The space
+ *  for the title is a strip of `BAR` units at the top of every window; the rest of
+ *  the frame reaches out around that. */
+interface Trim {
+  /** Height of the title bar, and the side of a button on it. */
+  bar: number;
+  button: number;
+  /** How far the frame is outside of what the window measures itself: above it, to
+   *  each side and below. */
+  top: number;
+  side: number;
+  foot: number;
+  /** In the column a window has no frame of its own, the column is its frame. */
+  bare: boolean;
+}
+
+/** Height of the title strip, in design units. */
+export const BAR = 14;
+
+function trim(p: PanelInput): Trim {
+  const S = p.hud.scale;
+  const zoom = frameZoom(S);
+  const button = ICON_SRC * Math.max(1, Math.round((13 * S) / ICON_SRC));
+  const strip = Math.round(BAR * S);
+  if (isDocked(p.win, p.dock) && !p.sheet) {
+    const bar = Math.max(button, strip);
+    return { bar, button, top: Math.max(0, bar - strip), side: 0, foot: 0, bare: true };
+  }
+  const bar = Math.max(16 * zoom, button + 2, strip - zoom);
+  // On a phone a window is as wide as it may be already.
+  const side = p.sheet || p.strip ? 0 : 3 * zoom;
+  return { bar, button, top: Math.max(0, frameInset(S) + bar - strip), side, foot: 5 * zoom, bare: false };
+}
+
+/** Where this window's contents begin: its frame is put in its place, and they are inside it. */
 export function anchor(p: PanelInput, w: number, h: number): { x: number; y: number } {
+  const t = trim(p);
+  const at = cornerOf(p, w + 2 * t.side, h + t.top + t.foot);
+  return { x: at.x + t.side, y: at.y + t.top };
+}
+
+/** Where this window's top-left corner goes, frame and all. */
+function cornerOf(p: PanelInput, w: number, h: number): { x: number; y: number } {
   const { screenW, screenH, scale: S } = p.hud;
   const d = p.dock;
   /* A phone has exactly one place a panel can go, so there is nothing to decide: the sheet band,
@@ -241,10 +284,18 @@ export function anchor(p: PanelInput, w: number, h: number): { x: number; y: num
   }
   // Centre on the MAP, not the whole canvas: with a sidebar open, dead centre
   // of the canvas is off-centre to everything the player is looking at.
-  return {
-    x: (screenW - d.w - w) / 2 + p.win.offset.x,
-    y: (screenH - h) / 2 + p.win.offset.y,
+  const x = (screenW - d.w - w) / 2 + p.win.offset.x;
+  const y = ((p.hud.contentBottom ?? screenH) - h) / 2 + p.win.offset.y;
+  /* Its title bar never leaves the screen, or there would be nothing to pull it back
+   * by. What is cut off the way is cut off the drag as well. */
+  const bar = 2 * BAR * S;
+  const at = {
+    x: Math.max(bar - w, Math.min(screenW - d.w - bar, x)),
+    y: Math.max(0, Math.min(screenH - bar, y)),
   };
+  p.win.offset.x += at.x - x;
+  p.win.offset.y += at.y - y;
+  return at;
 }
 
 export interface Hotspot {
@@ -439,7 +490,13 @@ export function titleBtn(
 ): void {
   const { ctx, scale: S } = p.hud;
   p.hotspots.push({ x: bx - 1.5 * S, y: by - 2 * S, w: bs + 3 * S, h: bs + 4 * S, fn });
-  if (smallPicture(ctx, art, bx, by, bs)) return;
+  if (smallPicture(ctx, art, bx, by, bs)) {
+    if (hovering(p, bx, by, bs, bs)) {
+      ctx.fillStyle = "rgba(255,233,168,.22)";
+      ctx.fillRect(Math.round(bx), Math.round(by), Math.round(bs), Math.round(bs));
+    }
+    return;
+  }
   // `border` still selects the accent so the close button stays visibly red,
   // but the box itself is a raised plate now, not an outline.
   buttonBox(ctx, bx, by, bs, bs, S, {
@@ -458,40 +515,30 @@ export function titleBtn(
     ctx.stroke();
     return;
   }
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = fg;
-  ctx.font = `bold ${Math.round(9 * S)}px 'Courier New',monospace`;
-  ctx.fillText(glyph, bx + bs / 2, by + bs / 2 + 0.5 * S);
+  hudText(p.hud, glyph, bx + bs / 2, by + bs / 2, 9 * S, fg, "center");
 }
 
-/** Panel chrome: frame, title bar with drag grip and the [−][+][▾][X] buttons. Returns TRUE when
- *  the body should be drawn; FALSE when the window is rolled up to its title bar (Tibia-style), in
- *  which case only the bar was drawn. */
+/** Panel chrome: frame, title bar and the [−][+][▾][X] buttons on it. Returns TRUE when the body
+ *  should be drawn; FALSE when the window is rolled up to its title bar (Tibia-style), in which case
+ *  only the bar was drawn. */
 export function goldPanel(p: PanelInput, x: number, y: number, w: number, h: number, title: string): boolean {
   const { ctx, scale: S } = p.hud;
   const kind = p.win.kind;
   const collapsed = panelCollapsed(kind);
-  const barH = 14 * S;
-  const ph = collapsed ? barH + 2 * S : h; // rolled up: just the bar + border
-  const inset = frameInset(S);
-  panelFrame(ctx, x, y, w, ph, S);
-  // The bar is its own raised plate INSIDE the frame, so the seam under it
-  // does the job the old flat gold line was doing — but with a direction.
-  titleBar(ctx, x + inset, y + inset, w - 2 * inset, barH - inset, S);
-  hudText(p.hud, title, x + w / 2, y + 7 * S, 9 * S, CHROME.goldText, "center", true);
-  // grip dots hinting the title bar is draggable
-  ctx.fillStyle = "rgba(255,233,168,.5)";
-  for (let i = 0; i < 3; i++) {
-    ctx.fillRect(x + 6 * S + i * 3 * S, y + 4 * S, S, S);
-    ctx.fillRect(x + 6 * S + i * 3 * S, y + 8 * S, S, S);
-  }
-  p.win.rect = { x, y, w, h: ph };
+  const t = trim(p);
+  const zoom = frameZoom(S);
+  const rim = t.bare ? 0 : frameInset(S);
+  const out = { x: x - t.side, y: y - t.top, w: w + 2 * t.side, h: h + t.top + t.foot };
+  if (collapsed) out.h = t.bar + 2 * rim; // rolled up: just the bar and the frame round it
+  if (!t.bare) panelFrame(ctx, out.x, out.y, out.w, out.h, S);
+  const bar = { x: out.x + rim, y: out.y + rim, w: out.w - 2 * rim, h: t.bar };
+  titleBar(ctx, bar.x, bar.y, bar.w, bar.h, S);
+  p.win.rect = out;
   // title-bar buttons, right to left: [X] [▾/▸] and, when expanded, [+] [−]
-  const bs = 13 * S;
-  const gap = 2 * S;
-  const by = y + (barH - bs) / 2;
-  let bx = x + w - bs - 2 * S;
+  const bs = t.button;
+  const gap = 2 * zoom;
+  const by = Math.round(bar.y + (bar.h - bs) / 2);
+  let bx = Math.round(bar.x + bar.w - bs - (t.bare ? 2 : 5) * zoom);
   titleBtn(p, bx, by, bs, "ui-close", "", "rgba(160,40,30,.9)", "#ffcabf", "#fff", () => p.act.close(kind));
   /* In the strip only the close box fits, or means anything. */
   if (!p.strip) {
@@ -508,8 +555,10 @@ export function goldPanel(p: PanelInput, x: number, y: number, w: number, h: num
       titleBtn(p, bx, by, bs, "ui-smaller", "−", "rgba(40,32,20,.9)", "#6e571f", "#cfa86a", () => stepPanelZoom(kind, -1));
     }
   }
+  const tx = bar.x + (t.bare ? 6 : 8) * zoom;
+  hudText(p.hud, title, tx, bar.y + bar.h / 2 - 2 * zoom, 9 * S, CHROME.goldText, "left", true, bx - gap - tx);
   // draggable region is the title bar minus the button cluster
-  p.win.titleBar = { x, y, w: Math.max(20 * S, bx - x - 4 * S), h: barH };
+  p.win.titleBar = { x: out.x, y: out.y, w: Math.max(20 * S, bx - out.x - 4 * S), h: rim + bar.h };
   return !collapsed;
 }
 
@@ -527,14 +576,21 @@ export function textButton(
   buttonBox(ctx, x, y, w, h, S, {
     on: opts.on, off: opts.off, hover: !opts.off && hovering(p, x, y, w, h), accent: opts.on ? color : undefined,
   });
-  hudText(p.hud, label, x + w / 2, y + h / 2, 7.5 * S, color, "center", true, w - 6 * S);
+  hudText(p.hud, label, x + w / 2, y + h / 2 + (opts.on ? frameZoom(S) : 0), 7.5 * S, color, "center", true, w - 6 * S);
   if (!opts.off) p.hotspots.push({ x, y, w, h, fn });
 }
 
-/** Draw a sprite as a UI icon. */
+/** Draw a sprite as a UI icon in the box it asks for: as near that size as whole pixels
+ *  come, in the middle of it. One that has to shrink is as small as the box says. */
 export function icon(p: PanelInput, spr: HTMLCanvasElement, x: number, y: number, sc: number): void {
+  const w = iconW(spr, sc);
+  const h = iconH(spr, sc);
+  const zoom = w / spr.width;
+  const whole = zoom < 0.9 ? zoom : Math.max(1, Math.round(zoom));
+  const dw = Math.round(spr.width * whole);
+  const dh = Math.round(spr.height * whole);
   p.hud.ctx.imageSmoothingEnabled = false;
-  p.hud.ctx.drawImage(spr, x, y, iconW(spr, sc), iconH(spr, sc));
+  p.hud.ctx.drawImage(spr, Math.round(x + (w - dw) / 2), Math.round(y + (h - dh) / 2), dw, dh);
 }
 
 export function skillBar(p: PanelInput, x: number, y: number, w: number, h: number, frac: number, fg: string): void {
@@ -564,8 +620,8 @@ export function tabRow(
     const tx = x + 4 * S + i * tw;
     const sel = t.id === active;
     tabBox(ctx, tx, y, tw - 2 * S, th, S, { on: sel, locked: !t.on });
-    hudText(p.hud, t.label, tx + (tw - 2 * S) / 2, y + 5 * S, 8 * S,
-      !t.on ? "#6d6659" : sel ? "#ffe9a8" : "#c8c0aa", "center", sel);
+    hudText(p.hud, t.label, tx + (tw - 2 * S) / 2, y + th / 2, 8 * S,
+      !t.on ? "#8a8672" : sel ? "#ffe9a8" : "#d8d2b4", "center", sel, tw - 10 * S);
     if (t.on) p.hotspots.push({ x: tx, y, w: tw - 2 * S, h: th, fn: () => pick(t.id) });
   });
   return y + th + 4 * S;

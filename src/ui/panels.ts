@@ -1,5 +1,6 @@
 /** Most of the windows. Each draws itself and pushes clickable hotspots. */
 import { buildingSprite, iconW, iconH, itemSprite, slotSprite } from "../gfx/icons.ts";
+import { piece } from "../gfx/sheets.ts";
 import { portrait } from "../gfx/actors.ts";
 import {
   skills, skillNeed, attackPower, mastery, defenseArmor, shieldBlockMax, distanceSkill,
@@ -35,7 +36,7 @@ import type { Structure } from "../world/types.ts";
 import { slotsOf, stackAt, baseOf, rootOf, type ContainerRef, type RefWorld } from "../systems/containers.ts";
 import { homeChests, homeWorld } from "../game.ts";
 import { panelZoom } from "../systems/panelPrefs.ts";
-import { CHROME, popupFrame, slotCell, buttonBox, keyline, bevelPx } from "./chrome.ts";
+import { CHROME, popupFrame, slotCell, buttonBox, keyline, bevelPx, rope, part, centred, frameZoom } from "./chrome.ts";
 import { NO_DOCK, dockScroll, dockOverflow, reportDockStack, type DockLayout } from "./dock.ts";
 import type { Rect } from "./mobile.ts";
 import { drawControlIcon } from "./icons.ts";
@@ -62,7 +63,7 @@ function sheetScrollBar(p: PanelInput, s: Rect, over: number): void {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#ffe9a8";
-    ctx.font = `bold ${Math.round(bs * 0.5)}px 'Courier New',monospace`;
+    ctx.font = hudFont(bs * 0.5);
     ctx.fillText(glyph, bx + bs / 2, by + bs / 2);
     p.hotspots.push({ x: bx, y: by, w: bs, h: bs, fn: () => { win.sheetScroll = to; } });
   };
@@ -137,16 +138,16 @@ function drawInspect(base: Omit<PanelInput, "win">): void {
   const lines: string[] = [];
   for (const l of itemInfoLines(kind)) lines.push(...wrapText(base.hud, l, fs, budget));
 
-  ctx.font = hudFont(fs, true);
+  ctx.font = hudFont(fs);
   let tw = titleIndent + ctx.measureText(title).width;
   ctx.font = hudFont(fs);
   for (const l of lines) tw = Math.max(tw, ctx.measureText(l).width);
 
   const w = Math.min(roomW, Math.max(140 * S, tw + pad * 2));
   const h = pad * 2 + 16 * S + lines.length * (fs + 3 * S) + 14 * S;
-  const x = (screenW - w) / 2;
+  const x = (screenW - (base.hud.sidebarW ?? 0) - w) / 2;
   const y = (screenH - h) / 2;
-  popupFrame(ctx, x, y, w, h, S, "rgba(22,17,10,.97)");
+  popupFrame(ctx, x, y, w, h, S);
   icon(base as PanelInput, spr, x + pad, y + pad, 2 * S);
   hudText(base.hud, title, x + pad + titleIndent, y + pad + 8 * S, fs, "#ffe9a8", "left", true);
   let ly = y + pad + 26 * S;
@@ -156,6 +157,31 @@ function drawInspect(base: Omit<PanelInput, "win">): void {
   }
   hudText(base.hud, "tap / Esc to close", x + w / 2, y + h - 8 * S, 7 * S, "rgba(220,214,190,.6)", "center");
   base.hotspots.push({ x, y, w, h, fn: () => { base.ui.inspect = null; } });
+}
+
+/** What a thing is and does, beside the mouse that rests on it. */
+export function drawTooltip(hud: HudCtx, kind: ItemKind, mx: number, my: number): void {
+  const { ctx, scale: S, screenW, screenH } = hud;
+  const zoom = frameZoom(S);
+  const size = 7.5 * S;
+  const lineH = 10.5 * S;
+  const pad = 8 * S;
+  const title = ITEMS[kind].name;
+  const lines = itemInfoLines(kind).flatMap((l) => wrapText(hud, l, size, 170 * S));
+  ctx.font = hudFont(9 * S);
+  let w = ctx.measureText(title).width;
+  ctx.font = hudFont(size);
+  for (const l of lines) w = Math.max(w, ctx.measureText(l).width);
+  w = Math.round(w + 2 * pad);
+  const h = Math.round(2 * pad + 8 * S + (lines.length ? 9 * S + lines.length * lineH : 0));
+  // to the left of the mouse when there is no room to the right of it, and never off the screen
+  const x = Math.round(mx + 18 * zoom + w > screenW ? mx - w - 8 * zoom : mx + 18 * zoom);
+  const y = Math.round(Math.max(0, Math.min(screenH - h, my + 8 * zoom)));
+  if (!part(ctx, "ui-tooltip", x, y, w, h, zoom)) popupFrame(ctx, x, y, w, h, S);
+  hudText(hud, title, x + pad, y + pad + 4 * S, 9 * S, CHROME.goldText, "left", true);
+  if (!lines.length) return;
+  rope(ctx, x + pad / 2, y + pad + 13 * S, w - pad, S);
+  lines.forEach((l, i) => hudText(hud, l, x + pad, y + pad + 17 * S + (i + 0.5) * lineH, size, "#e8dcc0"));
 }
 
 /** Quantity chooser for moving/dropping part of a stack (bag ⇄ chest / drop). */
@@ -185,16 +211,16 @@ function drawSplit(base: Omit<PanelInput, "win">): void {
   const actPad = 14 * S; // side padding inside each button, so text never touches its own border
   /* The row is sized from its own labels: "Platinum" next to "Cancel" is wider than the usual
    * verbs. */
-  ctx.font = hudFont(actFs, true);
+  ctx.font = hudFont(actFs);
   let widestAct = 0;
   for (const [lbl] of acts) widestAct = Math.max(widestAct, ctx.measureText(lbl).width);
   const neededActW = (widestAct + actPad) * acts.length + actGap * (acts.length - 1);
 
   const w = Math.min(screenW - 16 * S, Math.max(210 * S, neededActW + 20 * S));
   const h = 118 * S;
-  const x = (screenW - w) / 2;
+  const x = (screenW - (base.hud.sidebarW ?? 0) - w) / 2;
   const y = (screenH - h) / 2;
-  popupFrame(ctx, x, y, w, h, S, "rgba(22,17,10,.98)");
+  popupFrame(ctx, x, y, w, h, S);
   const spr = itemSprite(sp.kind);
   icon(base as PanelInput, spr, x + 10 * S, y + 8 * S, 2 * S);
   hudText(base.hud, ITEMS[sp.kind].name, x + 10 * S + iconW(spr, 2 * S) + 8 * S, y + 14 * S, 9 * S, "#ffe9a8", "left", true);
@@ -355,8 +381,11 @@ export function drawPanels(
         /* WIDTH decides, and height is not consulted at all. */
         win.fit = Math.max(0.35, Math.min(SHEET_MAX_GROW, sheet.w / natW));
       } else {
-        const f = Math.min(1, (hud.screenW * 0.96) / natW, (hud.screenH * 0.96) / natH);
-        win.fit = Math.max(0.35, f);
+        const f = Math.min(1, ((hud.screenW - dock.w) * 0.96) / natW, ((hud.contentBottom ?? hud.screenH) * 0.97) / natH);
+        /* A frame is a whole number of pixels thick, so a window a little smaller has a
+         * thinner one and seems to have room again. It grows only for real room, or it
+         * would flicker between the two. */
+        win.fit = f < cur || f > cur * 1.06 ? Math.max(0.35, f) : cur;
       }
     }
     if (!sheet) win.sheetY = undefined; // off a phone the memory is meaningless
@@ -453,9 +482,9 @@ function drawBuild(p: PanelInput): void {
     // Drawn buildings stand three tiles tall and would burst the row, so the
     // fit is allowed to go fractional below 1x. At or above it, whole steps
     // only — that is what keeps the small baked sprites crisp.
-    const fit = (rowH - 12 * S) / iconH(spr, 1);
+    const fit = Math.min((rowH - 12 * S) / iconH(spr, 1), (34 * S) / iconW(spr, 1));
     const isc = fit >= 1 ? Math.floor(fit) : fit;
-    icon(p, spr, x + 10 * S, ry + (rowH - iconH(spr, isc)) / 2, isc);
+    icon(p, spr, x + 27 * S - iconW(spr, isc) / 2, ry + (rowH - iconH(spr, isc)) / 2, isc);
 
     const label = many
       ? (count > 0 ? `${def.name}  x${count}` : def.name)
@@ -611,6 +640,15 @@ function drawEquip(p: PanelInput): void {
   const gx = x + (w - gridW) / 2;
   const gy = y + 20 * S;
   const ammoKind = activeArrow(player.bag, player.ammo);
+  /** What lies in a slot, or the shape of what goes there. A painted shape needs no
+   *  name under it; a drawn one leaves room for that. */
+  const inside = (spr: HTMLCanvasElement, cx: number, cy: number, shape: HTMLCanvasElement | null, name: string, full: boolean): void => {
+    const art = full ? spr : shape ?? spr;
+    if (!full && !shape) ctx.globalAlpha = 0.4;
+    icon(p, art, cx + (slot - iconW(art, 2 * S)) / 2, cy + (slot - iconH(art, 2 * S)) / 2 - (shape ? 0 : 3 * S), 2 * S);
+    ctx.globalAlpha = 1;
+    if (!shape) hudText(hud, name, cx + slot / 2, cy + slot - 5 * S, 6 * S, `rgba(220,214,190,${full ? 0.8 : 0.5})`, "center");
+  };
   EQ_LAYOUT.forEach((cell, i) => {
     if (cell === null) return;
     const cx = gx + (i % cols) * (slot + gap);
@@ -623,22 +661,17 @@ function drawEquip(p: PanelInput): void {
       const worn = player.pack;
       slotCell(ctx, cx, cy, slot, slot, S, {
         hover: hovering(p, cx, cy, slot, slot),
-        accent: worn ? CHROME.gold : undefined,
+        accent: worn ? CHROME.slotFilled : undefined,
       });
-      const spr = itemSprite("backpack");
-      ctx.globalAlpha = worn ? 1 : 0.35;
-      icon(p, spr, cx + (slot - iconW(spr, 2 * S)) / 2, cy + (slot - iconH(spr, 2 * S)) / 2 - 3 * S, 2 * S);
-      ctx.globalAlpha = 1;
+      inside(itemSprite("backpack"), cx, cy, piece("slot-pack"), "Bag", !!worn);
       /* Registered as a drop target EVEN WHEN EMPTY. */
       p.itemSlots.push({ x: cx, y: cy, w: slot, h: slot, index: 0, kind: "backpack", n: worn ? 1 : 0, eqSlot: "pack" });
       if (worn) {
         const used = (worn.items ?? []).filter((q) => q !== null).length;
-        hudText(hud, `${used}/${worn.items?.length ?? 0}`, cx + slot - 3 * S, cy + 9 * S, 6 * S, "#ffe9a8", "right");
+        hudText(hud, `${used}/${worn.items?.length ?? 0}`, cx + slot - 3 * S, cy + slot - 5 * S, 6 * S, "#ffe9a8", "right", true);
         p.hotspots.push({ x: cx, y: cy, w: slot, h: slot,
           fn: () => (p.ui.lookMode ? p.act.look(worn.kind) : p.act.openBag()) });
       }
-      hudText(hud, "Bag", cx + slot / 2, cy + slot - 5 * S, 6 * S,
-        worn ? "rgba(220,214,190,.85)" : "rgba(220,214,190,.45)", "center");
       return;
     }
 
@@ -647,13 +680,14 @@ function drawEquip(p: PanelInput): void {
         hover: hovering(p, cx, cy, slot, slot),
         accent: ammoKind ? CHROME.slotFilled : undefined,
       });
-      const spr = ammoKind ? itemSprite(ammoKind) : itemSprite("arrow");
-      ctx.globalAlpha = ammoKind ? 1 : 0.4;
-      icon(p, spr, cx + (slot - iconW(spr, 2 * S)) / 2, cy + (slot - iconH(spr, 2 * S)) / 2 - 3 * S, 2 * S);
-      ctx.globalAlpha = 1;
+      // An explicit pick is worth showing: "auto" and "I chose these" behave
+      // differently the moment the stack runs out.
+      const chosen = player.ammo !== null && ammoKind === player.ammo;
+      inside(itemSprite(ammoKind ?? "arrow"), cx, cy, piece("slot-ammo"), chosen ? "Ammo *" : "Ammo", !!ammoKind);
+      if (chosen && piece("slot-ammo")) hudText(hud, "*", cx + 5 * S, cy + 6 * S, 8 * S, "#ffe9a8", "center", true);
       if (ammoKind) {
         const n = bagCount(player.bag, ammoKind);
-        hudText(hud, `${n}`, cx + slot - 3 * S, cy + slot - 6 * S, 7 * S, "#ffe9a8", "right");
+        hudText(hud, `${n}`, cx + slot - 3 * S, cy + slot - 5 * S, 7 * S, "#ffe9a8", "right", true);
         // Registered so the long-press/right-click context menu can find it — without this the Ammo
         // cell was the one paperdoll slot "Look" could never reach, even though the same arrows in
         // the bag work fine. lookOnly keeps it out of probeSlotDrag: this stack is chosen by
@@ -667,10 +701,6 @@ function drawEquip(p: PanelInput): void {
         x: cx, y: cy, w: slot, h: slot,
         fn: () => (p.ui.lookMode && k ? p.act.look(k) : p.act.cycleAmmo()),
       });
-      // An explicit pick is worth showing: "auto" and "I chose these" behave
-      // differently the moment the stack runs out.
-      const label = player.ammo && ammoKind === player.ammo ? "Ammo *" : "Ammo";
-      hudText(hud, label, cx + slot / 2, cy + slot - 5 * S, 6 * S, "rgba(220,214,190,.7)", "center");
       return;
     }
 
@@ -680,29 +710,22 @@ function drawEquip(p: PanelInput): void {
       hover: hovering(p, cx, cy, slot, slot),
       accent: equipped ? CHROME.slotFilled : undefined,
     });
+    inside(equipped ? itemSprite(equipped) : slotSprite(key), cx, cy, piece(`slot-${key}`), SLOT_LABEL[key], !!equipped);
     if (equipped) {
-      const spr = itemSprite(equipped);
-      icon(p, spr, cx + (slot - iconW(spr, 2 * S)) / 2, cy + (slot - iconH(spr, 2 * S)) / 2 - 3 * S, 2 * S);
       const eqk = equipped;
       // register as a draggable item cell so worn gear can be dragged straight
       // to the ground / bag / storage chest, exactly like a backpack item
       p.itemSlots.push({ x: cx, y: cy, w: slot, h: slot, index: 0, kind: eqk, n: 1, eqSlot: key });
       p.hotspots.push({ x: cx, y: cy, w: slot, h: slot, fn: () => (p.ui.lookMode ? p.act.look(eqk) : p.act.unequip(key)) });
     } else {
-      const spr = slotSprite(key);
-      ctx.globalAlpha = 0.4;
-      icon(p, spr, cx + (slot - iconW(spr, 2 * S)) / 2, cy + (slot - iconH(spr, 2 * S)) / 2 - 3 * S, 2 * S);
-      ctx.globalAlpha = 1;
       // an empty cell takes a drop too
       p.itemSlots.push({ x: cx, y: cy, w: slot, h: slot, index: 0, kind: "backpack", n: 0, eqSlot: key });
     }
-    hudText(hud, SLOT_LABEL[key], cx + slot / 2, cy + slot - 5 * S, 6 * S, "rgba(220,214,190,.7)", "center");
   });
 
   let sy = gy + slot * rows + gap * (rows - 1) + 10 * S;
-  ctx.fillStyle = "#6e571f";
-  ctx.fillRect(x + 8 * S, sy, w - 16 * S, S);
-  sy += 9 * S;
+  rope(ctx, x + 6 * S, sy, w - 12 * S, S);
+  sy += 10 * S;
   const cap = carryCap(player);
   const used = Math.round(carriedWeight(player));
   const stats: ReadonlyArray<readonly [string, string]> = [
@@ -774,8 +797,8 @@ function drawBag(p: PanelInput): void {
       const spr = itemSprite(stackSlot.kind);
       const dw = iconW(spr, 2 * S);
       const dh = iconH(spr, 2 * S);
-      icon(p, spr, cx + (cell - dw) / 2, cy + (cell - dh) / 2 - 2 * S, 2 * S);
-      if (stackSlot.n > 1) hudText(hud, `${stackSlot.n}`, cx + cell - 3 * S, cy + cell - 4 * S, 7 * S, "#ffe9a8", "right");
+      icon(p, spr, cx + (cell - dw) / 2, cy + (cell - dh) / 2, 2 * S);
+      if (stackSlot.n > 1) hudText(hud, `${stackSlot.n}`, cx + cell - 3 * S, cy + cell - 5 * S, 7 * S, "#ffe9a8", "right", true);
       if (stackSlot.items) {
         const used = stackSlot.items.filter((q) => q !== null).length;
         hudText(hud, `${used}/${stackSlot.items.length}`, cx + cell / 2, cy + cell - 4 * S, 6 * S,
@@ -817,6 +840,31 @@ function drawBag(p: PanelInput): void {
   resizeGrip(p, x, y, w, h);
 }
 
+/** A thing for sale or to be made, in a slot at the left end of its row: as big as whole
+ *  pixels allow. */
+function rowItem(p: PanelInput, spr: HTMLCanvasElement, x: number, ry: number, rowH: number): void {
+  const { ctx, scale: S } = p.hud;
+  const zoom = Math.max(1, Math.floor(rowH / 36));
+  const side = 36 * zoom;
+  const cx = Math.round(x + 24 * S - side / 2);
+  const cy = Math.round(ry + (rowH - side) / 2);
+  slotCell(ctx, cx, cy, side, side, S);
+  const big = Math.max(1, Math.floor((32 * zoom) / Math.max(spr.width, spr.height)));
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(spr, Math.round(cx + (side - spr.width * big) / 2), Math.round(cy + (side - spr.height * big) / 2), spr.width * big, spr.height * big);
+}
+
+/** A sum of gold ending at `right`: the number, and the coin before it. */
+function price(p: PanelInput, gold: number, right: number, y: number, size: number, color: string): void {
+  const { ctx } = p.hud;
+  hudText(p.hud, `${gold}`, right, y, size, color, "right", true);
+  ctx.font = hudFont(size);
+  const spr = itemSprite("goldCoin");
+  const side = size * 1.5;
+  const sc = side / iconW(spr, 1);
+  icon(p, spr, right - ctx.measureText(`${gold}`).width - side - size * 0.3, y - iconH(spr, sc) / 2, sc);
+}
+
 function drawForge(p: PanelInput): void {
   const { hud, player, ui, game } = p;
   const { scale: S } = hud;
@@ -826,7 +874,7 @@ function drawForge(p: PanelInput): void {
   if (ui.forgeTab === "gems" && tier < 3) ui.forgeTab = "smelt";
 
   const smeltables = smeltableRows(player, homeChests(game));
-  const rowH = 26 * S;
+  const rowH = 28 * S;
   /* The GEMS tab counts two rows more than it has trophies: the coal line and the Cut button, both
    * of which live in the body rather than the footer. */
   const bodyRows = ui.forgeTab === "craft" ? RECIPES.length
@@ -868,9 +916,9 @@ function forgeCraft(p: PanelInput, x: number, ry: number, w: number, rowH: numbe
       hud.ctx.fillRect(x + 4 * S, ry, w - 8 * S, rowH - 2 * S);
     }
     const spr = itemSprite(r.out);
-    icon(p, spr, x + 10 * S, ry + (rowH - iconH(spr, 2 * S)) / 2, 2 * S);
-    hudText(hud, ITEMS[r.out].name, x + 34 * S, ry + 8 * S, 9 * S, ok ? "#f3eedd" : "#8a8070", "left", true);
-    hudText(hud, recipeCostText(r), x + 34 * S, ry + 18 * S, 7 * S, ok ? "#b9e07f" : "#d96a5a");
+    rowItem(p, spr, x, ry, rowH - 2 * S);
+    hudText(hud, ITEMS[r.out].name, x + 42 * S, ry + 8 * S, 9 * S, ok ? "#f3eedd" : "#8a8070", "left", true);
+    hudText(hud, recipeCostText(r), x + 42 * S, ry + 18 * S, 7 * S, ok ? "#b9e07f" : "#d96a5a");
     if (ok) {
       const rr = r; const ryy = ry;
       p.hotspots.push({ x: x + 4 * S, y: ryy, w: w - 8 * S, h: rowH - 2 * S, fn: () => p.act.craft(rr) });
@@ -932,11 +980,11 @@ function forgeSmelt(
       hud.ctx.fillRect(x + 4 * S, ry, rowW, rowH - 2 * S);
     }
     const spr = itemSprite(row.kind);
-    icon(p, spr, x + 10 * S, ry + (rowH - iconH(spr, 2 * S)) / 2, 2 * S);
+    rowItem(p, spr, x, ry, rowH - 2 * S);
     const label = row.n > 1 ? `${ITEMS[row.kind].name}  x${row.n}` : ITEMS[row.kind].name;
-    hudText(hud, label, x + 34 * S, ry + 8 * S, 9 * S, ok ? "#f3eedd" : "#8a8070", "left", true);
+    hudText(hud, label, x + 42 * S, ry + 8 * S, 9 * S, ok ? "#f3eedd" : "#8a8070", "left", true);
     const parts = [y.iron > 0 ? `${y.iron} iron` : "", y.steel > 0 ? `${y.steel} steel` : ""].filter(Boolean);
-    hudText(hud, `-> ${parts.join(" + ")}`, x + 34 * S, ry + 18 * S, 7 * S, ok ? "#b9e07f" : "#8a8070");
+    hudText(hud, `-> ${parts.join(" + ")}`, x + 42 * S, ry + 18 * S, 7 * S, ok ? "#b9e07f" : "#8a8070");
     // What a shop actually pays for it: the number the melt is weighed against.
     const buyer = bestBuyer(row.kind);
     if (buyer) {
@@ -978,9 +1026,9 @@ function forgeGems(p: PanelInput, x: number, ry: number, w: number, rowH: number
     ));
     icon(p, spr, x + 12 * S + (22 * S - iconW(spr, sc)) / 2,
       ry + (rowH - 2 * S - iconH(spr, sc)) / 2, sc);
-    hudText(hud, ITEMS[kind].name, x + 40 * S, ry + (rowH - 2 * S) / 2 - 4 * S, 8 * S,
+    hudText(hud, ITEMS[kind].name, x + 40 * S, ry + (rowH - 2 * S) / 2, 8 * S,
       n > 0 ? "#f3eedd" : "#6d6659", "left");
-    hudText(hud, String(n), x - 14 * S + w, ry + (rowH - 2 * S) / 2 - 4 * S, 8 * S,
+    hudText(hud, String(n), x - 14 * S + w, ry + (rowH - 2 * S) / 2, 8 * S,
       enough ? "#b9e07f" : n > 0 ? "#e8dcc0" : "#6d6659", "right");
     ry += rowH;
   };
@@ -1003,7 +1051,7 @@ function forgeGems(p: PanelInput, x: number, ry: number, w: number, rowH: number
   const gsc = Math.max(1, Math.floor((bh - 6 * S) / iconH(gemSpr, 1)));
   icon(p, gemSpr, bx + 8 * S, by + (bh - iconH(gemSpr, gsc)) / 2, gsc);
   hudText(hud, ready ? "CUT GEM" : `${kinds}/${GEM_TROPHY_KINDS} kinds · ${coal}/${GEM_COAL} coal`,
-    bx + bw / 2 + 6 * S, by + bh / 2 - 4 * S, 8.5 * S,
+    bx + bw / 2 + 6 * S, by + bh / 2, 8.5 * S,
     ready ? "#e0ccff" : "#9a9a9a", "center", true);
   if (ready) p.hotspots.push({ x: bx, y: by, w: bw, h: bh, fn: () => p.act.makeGem() });
   ry += bh + 4 * S;
@@ -1060,8 +1108,8 @@ function drawTower(p: PanelInput): void {
   };
 
   /* Every line in a row gets a width budget, or a long description runs out over the world. */
-  const lineW = w - 46 * S;
-  const nameW = w - 110 * S;
+  const lineW = w - 54 * S;
+  const nameW = w - 118 * S;
 
   if (asleep) {
     hudText(hud, `${ELEMENT_LABEL[el]} is asleep in you`, x + 12 * S, ry + 9 * S, 9 * S, "#c98a5a", "left", true);
@@ -1081,11 +1129,11 @@ function drawTower(p: PanelInput): void {
       && walletAcross([player.bag, ...homeChests(game)]) >= o.gold;
     row(hovering(p, x + 4 * S, ry, w - 8 * S, rowH - 2 * S) && affordable);
     const spr = itemSprite(o.crystal);
-    icon(p, spr, x + 10 * S, ry + (rowH - iconH(spr, 2 * S)) / 2, 2 * S);
-    hudText(hud, ITEMS[o.crystal].name, x + 34 * S, ry + 8 * S, 9 * S, "#f3eedd", "left", true, nameW);
+    rowItem(p, spr, x, ry, rowH - 2 * S);
+    hudText(hud, ITEMS[o.crystal].name, x + 42 * S, ry + 8 * S, 9 * S, "#f3eedd", "left", true, nameW);
     hudText(hud, `owned: ${bagCount(player.bag, o.crystal)}`, x + w - 12 * S, ry + 8 * S, 7 * S, "#e8dcc0", "right");
-    hudText(hud, `Buy x${o.buyN}:  ${priceText(o.cost, o.gold)}`, x + 34 * S, ry + 19 * S, 7 * S, affordable ? "#b9e07f" : "#d96a5a", "left", false, lineW);
-    hudText(hud, o.desc, x + 34 * S, ry + 28 * S, 6.5 * S, "rgba(220,214,190,.5)", "left", false, lineW);
+    hudText(hud, `Buy x${o.buyN}:  ${priceText(o.cost, o.gold)}`, x + 42 * S, ry + 19 * S, 7 * S, affordable ? "#b9e07f" : "#d96a5a", "left", false, lineW);
+    hudText(hud, o.desc, x + 42 * S, ry + 28 * S, 6.5 * S, "rgba(220,214,190,.5)", "left", false, lineW);
     if (affordable) {
       const id = o.id;
       const ryy = ry;
@@ -1108,19 +1156,19 @@ function drawTower(p: PanelInput): void {
     const clickable = !tooLow && affordable && (researched || towerTierOk(r, tt));
     row(hovering(p, x + 4 * S, ry, w - 8 * S, rowH - 2 * S) && clickable);
     const spr = itemSprite(r.crystal);
-    icon(p, spr, x + 10 * S, ry + (rowH - iconH(spr, 2 * S)) / 2, 2 * S);
-    hudText(hud, r.name, x + 34 * S, ry + 8 * S, 9 * S, tooLow ? "rgba(243,238,221,.45)" : "#f3eedd", "left", true, nameW);
+    rowItem(p, spr, x, ry, rowH - 2 * S);
+    hudText(hud, r.name, x + 42 * S, ry + 8 * S, 9 * S, tooLow ? "rgba(243,238,221,.45)" : "#f3eedd", "left", true, nameW);
     if (tooLow) {
       hudText(hud, `level ${r.minLevel}`, x + w - 12 * S, ry + 8 * S, 7 * S, "#c98a5a", "right");
-      hudText(hud, `Needs level ${r.minLevel} — you are ${player.level}`, x + 34 * S, ry + 19 * S, 7 * S, "#c98a5a", "left", false, lineW);
+      hudText(hud, `Needs level ${r.minLevel} — you are ${player.level}`, x + 42 * S, ry + 19 * S, 7 * S, "#c98a5a", "left", false, lineW);
     } else if (researched) {
       hudText(hud, `owned: ${bagCount(player.bag, r.crystal)}`, x + w - 12 * S, ry + 8 * S, 7 * S, "#e8dcc0", "right");
-      hudText(hud, `Buy x${r.buyN}:  ${priceText(r.buyCost, r.buyGold)}`, x + 34 * S, ry + 19 * S, 7 * S, affordable ? "#b9e07f" : "#d96a5a", "left", false, lineW);
+      hudText(hud, `Buy x${r.buyN}:  ${priceText(r.buyCost, r.buyGold)}`, x + 42 * S, ry + 19 * S, 7 * S, affordable ? "#b9e07f" : "#d96a5a", "left", false, lineW);
     } else {
       hudText(hud, "LOCKED", x + w - 12 * S, ry + 8 * S, 7 * S, "#c98a5a", "right");
-      hudText(hud, `Research:  ${priceText(r.researchCost, r.researchGold)}`, x + 34 * S, ry + 19 * S, 7 * S, affordable ? "#c9a6ff" : "#d96a5a", "left", false, lineW);
+      hudText(hud, `Research:  ${priceText(r.researchCost, r.researchGold)}`, x + 42 * S, ry + 19 * S, 7 * S, affordable ? "#c9a6ff" : "#d96a5a", "left", false, lineW);
     }
-    hudText(hud, r.desc, x + 34 * S, ry + 28 * S, 6.5 * S, "rgba(220,214,190,.5)", "left", false, lineW);
+    hudText(hud, r.desc, x + 42 * S, ry + 28 * S, 6.5 * S, "rgba(220,214,190,.5)", "left", false, lineW);
     if (clickable) {
       const id = r.id;
       const ryy = ry;
@@ -1246,31 +1294,22 @@ function drawShop(p: PanelInput): void {
   if (!shop) return;
   const { ctx, scale: S } = hud;
   const w = 300 * S;
-  const rowH = 24 * S;
+  const rowH = 28 * S;
   const rows = shop.entries.filter((e) => (ui.shopTab === "buy" ? e.buy > 0 : e.sell > 0));
-  const chrome = 58 * S;
+  const chrome = 70 * S;
   const { first, count } = listView(p, Math.max(1, rows.length), rowH, chrome);
-  const h = 34 * S + count * rowH + 24 * S;
+  const h = 36 * S + count * rowH + 22 * S;
   const { x, y } = anchor(p, w, h);
   if (!goldPanel(p, x, y, w, h, npc.name)) return;
-  const tabW = 60 * S;
-  (["buy", "sell"] as const).forEach((tab, i) => {
-    const tx = x + 12 * S + i * (tabW + 6 * S);
-    const ty = y + 16 * S;
-    const on = ui.shopTab === tab;
-    buttonBox(ctx, tx, ty, tabW, 12 * S, S, {
-      on, face: on ? "rgba(202,162,58,.3)" : undefined,
-      hover: hovering(p, tx, ty, tabW, 12 * S), accent: on ? CHROME.gold : undefined,
-    });
-    hudText(hud, tab === "buy" ? "Buy" : "Sell", tx + tabW / 2, ty + 6 * S, 8 * S, on ? "#ffe9a8" : "#cfa86a", "center", true);
-    // Switching tab shows a different list; keeping the old offset would open
-    // it part-way down, or past its end.
-    p.hotspots.push({ x: tx, y: ty, w: tabW, h: 12 * S, fn: () => { ui.shopTab = tab; p.win.scroll = 0; } });
-  });
+  // Switching tab shows a different list; keeping the old offset would open
+  // it part-way down, or past its end.
+  tabRow(p, x, y + 16 * S, 140 * S, [{ id: "buy", label: "Buy", on: true }, { id: "sell", label: "Sell", on: true }],
+    ui.shopTab, (id) => { ui.shopTab = id as "buy" | "sell"; p.win.scroll = 0; });
   /* Labelled "carried" on purpose: the HUD counts your chests too, and a shop
    * does not. Without the word, the two numbers disagreeing looks like a bug. */
-  hudText(hud, `Your gold (carried): ${player.gold}`, x + w - 12 * S, y + 22 * S, 8 * S, "#ffe9a8", "right");
-  const listY = y + 32 * S;
+  price(p, player.gold, x + w - 12 * S, y + 24 * S, 8 * S, "#ffe9a8");
+  hudText(hud, "carried", x + w - 70 * S, y + 24 * S, 7 * S, "rgba(220,214,190,.6)", "right");
+  const listY = y + 34 * S;
   let ry = listY;
   if (rows.length === 0) {
     hudText(hud, ui.shopTab === "buy" ? "Nothing for sale." : "You have nothing to sell here.", x + w / 2, ry + 8 * S, 8 * S, "rgba(220,214,190,.5)", "center");
@@ -1279,18 +1318,19 @@ function drawShop(p: PanelInput): void {
     scrollBar(p, x + w - (SCROLLBAR_W + 4) * S, listY, count * rowH, rows.length, count, first);
   }
   for (const e of rows.slice(first, first + count)) {
-    const price = ui.shopTab === "buy" ? e.buy : e.sell;
+    const cost = ui.shopTab === "buy" ? e.buy : e.sell;
     const have = bagCount(player.bag, e.kind);
-    const canDo = ui.shopTab === "buy" ? player.gold >= price : have > 0;
+    const canDo = ui.shopTab === "buy" ? player.gold >= cost : have > 0;
     if (hovering(p, x + 4 * S, ry, w - 8 * S, rowH - 2 * S) && canDo) {
       ctx.fillStyle = "rgba(202,162,58,.15)";
       ctx.fillRect(x + 4 * S, ry, w - 8 * S, rowH - 2 * S);
     }
     const spr = itemSprite(e.kind);
-    icon(p, spr, x + 10 * S, ry + (rowH - iconH(spr, 2 * S)) / 2, 2 * S);
-    hudText(hud, ITEMS[e.kind].name, x + 34 * S, ry + 8 * S, 8 * S, canDo ? "#f3eedd" : "#8a8070", "left", true);
-    if (ui.shopTab === "sell") hudText(hud, `you have ${have}`, x + 34 * S, ry + 18 * S, 7 * S, "rgba(220,214,190,.55)");
-    hudText(hud, `${price}g`, x + w - 14 * S, ry + rowH / 2, 9 * S, canDo ? "#ffe9a8" : "#d96a5a", "right");
+    rowItem(p, spr, x, ry, rowH - 2 * S);
+    const sells = ui.shopTab === "sell";
+    hudText(hud, ITEMS[e.kind].name, x + 42 * S, ry + (sells ? 8 : 13) * S, 8.5 * S, canDo ? "#f3eedd" : "#9c9682", "left", true);
+    if (sells) hudText(hud, `you have ${have}`, x + 42 * S, ry + 19 * S, 7 * S, "rgba(220,214,190,.65)");
+    price(p, cost, x + w - (rows.length > count ? SCROLLBAR_W + 10 : 14) * S, ry + 13 * S, 9 * S, canDo ? "#ffe9a8" : "#e07a6a");
     if (canDo) {
       const kind = e.kind;
       const ryy = ry;
@@ -1310,7 +1350,7 @@ function drawShop(p: PanelInput): void {
  *  board; pack 10 brings the quests of the isles. */
 function drawQuests(p: PanelInput): void {
   const { hud } = p;
-  const { ctx, scale: S } = hud;
+  const { scale: S } = hud;
   const taken = activeTasks();
   const w = 280 * S;
   const rowH = 34 * S;
@@ -1331,10 +1371,7 @@ function drawQuests(p: PanelInput): void {
     hudText(hud, done ? "hand it in" : `${n} / ${def.goal.need}`, x + w - 12 * S, ry + 7 * S, 8 * S,
       done ? "#9fe8a8" : "#ffe9a8", "right");
     hudText(hud, def.desc, x + 12 * S, ry + 17 * S, 7 * S, "rgba(220,214,190,.6)", "left", false, w - 24 * S);
-    ctx.fillStyle = "#241d12";
-    ctx.fillRect(x + 12 * S, ry + 23 * S, w - 24 * S, 3 * S);
-    ctx.fillStyle = done ? "#9fe8a8" : "#caa15a";
-    ctx.fillRect(x + 12 * S, ry + 23 * S, (w - 24 * S) * (n / def.goal.need), 3 * S);
+    skillBar(p, x + 12 * S, ry + 23 * S, w - 24 * S, 5 * S, n / def.goal.need, done ? "#9fe8a8" : "#caa15a");
     ry += rowH;
   }
 }
@@ -1435,10 +1472,7 @@ function drawTasks(p: PanelInput): void {
     hudText(hud, t.title, x + 14 * S, ry + 9 * S, 8.5 * S, complete ? "#9fe8a8" : "#ffe9a8", "left", true,
       w - 120 * S);
     hudText(hud, t.desc, x + 14 * S, ry + 19 * S, 6 * S, "rgba(220,214,190,.6)", "left", false, w - 120 * S);
-    ctx.fillStyle = "#2a3a30";
-    ctx.fillRect(x + 14 * S, ry + 25 * S, w - 118 * S, 3 * S);
-    ctx.fillStyle = complete ? "#9fe8a8" : "#caa15a";
-    ctx.fillRect(x + 14 * S, ry + 25 * S, (w - 118 * S) * (prog / need), 3 * S);
+    skillBar(p, x + 14 * S, ry + 24 * S, w - 118 * S, 5 * S, prog / need, complete ? "#9fe8a8" : "#caa15a");
     hudText(hud, `${prog}/${need}`, x + 14 * S, ry + 34 * S, 7 * S, complete ? "#9fe8a8" : "#e8dcc0");
     hudText(hud, "[drop]", x + 62 * S, ry + 34 * S, 6.5 * S, "rgba(230,130,110,.85)", "left");
     const did = t.id;
@@ -1634,8 +1668,8 @@ function drawGrid(
       const spr = itemSprite(slot.kind);
       const dw = iconW(spr, 2 * S);
       const dh = iconH(spr, 2 * S);
-      icon(p, spr, cx + (cell - dw) / 2, cy + (cell - dh) / 2 - 2 * S, 2 * S);
-      if (slot.n > 1) hudText(hud, `${slot.n}`, cx + cell - 3 * S, cy + cell - 4 * S, 7 * S, "#ffe9a8", "right");
+      icon(p, spr, cx + (cell - dw) / 2, cy + (cell - dh) / 2, 2 * S);
+      if (slot.n > 1) hudText(hud, `${slot.n}`, cx + cell - 3 * S, cy + cell - 5 * S, 7 * S, "#ffe9a8", "right", true);
       // a pack shows how full it is, so you can tell your loot bag from your
       // spare without opening either
       if (slot.items) {
@@ -1740,8 +1774,7 @@ function drawStash(p: PanelInput): void {
   drawGrid(p, shown, gx, gy, cols, cell, gap, (i) => p.act.moveStack(stashRef, i), stashRef);
   gy += stashRows * (cell + gap) + 8 * S;
 
-  ctx.fillStyle = "#6e571f";
-  ctx.fillRect(x + 8 * S, gy, w - 16 * S, S);
+  rope(ctx, x + 6 * S, gy, w - 12 * S, S);
   gy += 8 * S;
 
   hudText(hud, "Backpack — click to store", x + 12 * S, gy + 5 * S, 8 * S, "#cfe8d2", "left", true);
@@ -1921,10 +1954,15 @@ function drawOptions(p: PanelInput): void {
     step(bx0, "-", Math.max(0, Math.round(v * 10 - 1) / 10));
     const sx0 = bx0 + bw + 4 * S;
     const lit = Math.round(v * segs);
+    const zoom = frameZoom(S);
+    const painted = part(ctx, "ui-slider", sx0, by + bh / 2 - 6 * zoom, barW, 12 * zoom, zoom);
+    if (painted) centred(ctx, "ui-slider-handle", sx0 + 8 * zoom + (barW - 16 * zoom) * v, by + bh / 2, zoom);
     for (let i = 0; i < segs; i++) {
       const sx = sx0 + i * (segW + segGap);
-      ctx.fillStyle = i < lit ? "#caa15a" : "rgba(255,255,255,.12)";
-      ctx.fillRect(Math.round(sx), Math.round(by + 3 * S), Math.max(1, Math.round(segW)), Math.round(bh - 6 * S));
+      if (!painted) {
+        ctx.fillStyle = i < lit ? "#caa15a" : "rgba(255,255,255,.12)";
+        ctx.fillRect(Math.round(sx), Math.round(by + 3 * S), Math.max(1, Math.round(segW)), Math.round(bh - 6 * S));
+      }
       const level = (i + 1) / segs;
       p.hotspots.push({ x: sx, y: by, w: segW + segGap, h: bh, fn: () => set(level) });
     }
@@ -1940,11 +1978,11 @@ function drawOptions(p: PanelInput): void {
   hudText(hud, "Vibration", x + 10 * S, py + rowH / 2, 7.5 * S, can ? "#f3eedd" : "#8a8070", "left", true);
   const on = can && st.vibration;
   buttonBox(ctx, tx, ty, tw, bh, S, {
-    on, face: on ? "rgba(202,162,58,.92)" : can ? "rgba(30,44,30,.95)" : undefined, off: !can,
+    on, face: can ? "rgba(30,44,30,.95)" : undefined, off: !can,
     accent: can ? "#caa15a" : undefined, hover: can && hovering(p, tx, ty, tw, bh),
   });
   hudText(hud, can ? (st.vibration ? "ON" : "OFF") : "n/a", tx + tw / 2, ty + bh / 2, 7 * S,
-    on ? "#201a10" : can ? "#ffe9a8" : "#8a8070", "center", true);
+    can ? "#ffe9a8" : "#8a8070", "center", true);
   if (can) {
     p.hotspots.push({ x: tx, y: ty, w: tw, h: bh, fn: () => {
       const next = !st.vibration;

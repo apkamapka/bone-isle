@@ -6,7 +6,8 @@
  * `ui-slot`, `ui-scroll`, `ui-thumb`, `ui-bar` and their states (`ui-button-over`,
  * the whole list is in the README). Such a picture is nine equal squares, 48x48
  * for a window: the corners stay as they are, the sides and the middle repeat,
- * so it fits a window of any size.
+ * so it fits a window of any size. Its pixels are always a whole number of the
+ * screen's, so every size here is counted in `frameZoom`.
  */
 import { piece } from "../gfx/sheets.ts";
 import { painted } from "../gfx/pixels.ts";
@@ -22,20 +23,22 @@ function px(v: number): number {
 
 /** The one palette. Panels, popups, slots and HUD buttons all read from it. */
 export const CHROME = {
-  /** Panel body. Kept semi-transparent so the map still breathes behind it. */
-  panelFace: "rgba(44,34,21,.95)",
+  /** Panel body: the green of the painted windows. */
+  panelFace: "rgba(38,48,24,.97)",
   panelLight: "#7a6330",
   panelDark: "#0d0906",
   /** Hard outer ring, so a window separates from bright grass. */
   panelEdge: "#050403",
-  /** Title bar sits a shade warmer than the body it caps. */
-  barFace: "#40311a",
-  barLight: "#6b5526",
-  barDark: "#140f07",
+  /** Title bar sits a shade lighter than the body it caps. */
+  barFace: "#3c4a1c",
+  barLight: "#6b7a2e",
+  barDark: "#141a09",
+  /** What lies under controls at the edge of the screen. */
+  plate: "rgba(20,25,13,.97)",
   /** Inventory cell: darker than the panel, because it is a hole in it. The
    *  gap between these two values IS the depth — too close and the bevel is
    *  doing all the work on its own, which at 2 px it cannot. */
-  slotFace: "rgba(16,12,8,.94)",
+  slotFace: "rgba(20,24,12,.94)",
   slotHover: "rgba(202,162,58,.22)",
   slotDark: "#0a0704",
   slotLight: "#5a4718",
@@ -49,9 +52,9 @@ export const CHROME = {
   goldText: "#ffe9a8",
   dimText: "#cfa86a",
   /** Buttons, which are small raised plates rather than outlined rectangles. */
-  btnFace: "rgba(52,41,24,.95)",
-  btnLight: "#6b5526",
-  btnDark: "#140f07",
+  btnFace: "rgba(62,78,30,.95)",
+  btnLight: "#8a7a34",
+  btnDark: "#141a09",
 } as const;
 
 /** A `t`-thick rectangular ring. The building block for edges and keylines. */
@@ -175,7 +178,10 @@ export function part(
   if (!art) return false;
   const X = px(x), Y = px(y), W = px(w), H = px(h);
   if (W <= 0 || H <= 0) return true;
-  const edge = Math.max(1, Math.min(Math.round((art.width / 3) * zoom), Math.floor(Math.min(W, H) / 2)));
+  // Two corners have to fit side by side. Smaller than that they are cut, not squeezed.
+  const cell = art.width / 3;
+  const whole = Math.max(1, Math.min(Math.round(zoom), Math.floor(Math.min(W, H) / (2 * cell))));
+  const edge = Math.min(cell * whole, Math.floor(Math.min(W, H) / 2));
   const key = `${name}:${W}x${H}:${edge}`;
   let c = built.get(key);
   if (c) built.delete(key);
@@ -191,14 +197,20 @@ export function part(
   return true;
 }
 
-/** Window frames are shown at half the interface's unit, so their corners stay
- *  finer than the text; always a whole number, so their pixels stay square. */
-const frameZoom = (S: number): number => Math.max(1, Math.round(S / 2));
+/** Screen pixels to one of a frame's own, for a unit of the interface this big:
+ *  always a whole number, so its pixels stay square. */
+export const frameZoom = (S: number): number => Math.max(1, Math.round(S * 0.72));
+
+/** How big a slot, a bar or a small button shows its own pixels in a box this size. */
+function boxZoom(name: string, w: number, h: number): number {
+  const art = piece(name);
+  return art ? Math.max(1, Math.round(Math.min(w, h) / art.width)) : 0;
+}
 
 /** A slot or a small button: as big as the box asks for. */
 function boxed(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, w: number, h: number): boolean {
-  const art = piece(name);
-  return !!art && part(ctx, name, x, y, w, h, Math.max(1, Math.round(Math.min(w, h) / art.width)));
+  const zoom = boxZoom(name, w, h);
+  return zoom > 0 && part(ctx, name, x, y, w, h, zoom);
 }
 
 /** The first of these names that has a picture. */
@@ -217,9 +229,22 @@ export function smallPicture(ctx: CanvasRenderingContext2D, name: string, x: num
   return true;
 }
 
-/** Total thickness of a window frame: the hard edge plus the bevel inside it. */
+/** A picture of any size with its middle at a point, `zoom` screen pixels to one of its own. */
+export function centred(
+  ctx: CanvasRenderingContext2D, name: string, cx: number, cy: number, zoom: number, frame = 0,
+): boolean {
+  const art = piece(name, frame);
+  if (!art) return false;
+  const was = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(art, px(cx - (art.width * zoom) / 2), px(cy - (art.height * zoom) / 2), px(art.width * zoom), px(art.height * zoom));
+  ctx.imageSmoothingEnabled = was;
+  return true;
+}
+
+/** How thick a window's frame is: its title bar and what is in it begin there. */
 export function frameInset(S: number): number {
-  return 2 * bevelPx(S);
+  return 7 * frameZoom(S);
 }
 
 /** A window's outer frame: hard edge ring, raised bevel, corner rivets. Everything is drawn INSIDE
@@ -246,6 +271,14 @@ export function titleBar(
   raisedBox(ctx, x, y, w, h, CHROME.barFace, CHROME.barLight, CHROME.barDark, S);
 }
 
+/** A line across a window, between one part of it and the next, its middle at `y`. */
+export function rope(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, S: number): void {
+  const zoom = frameZoom(S);
+  if (part(ctx, "ui-separator", x, y - 12 * zoom, w, 24 * zoom, zoom)) return;
+  ctx.fillStyle = "#6e571f";
+  ctx.fillRect(px(x), px(y), px(w), bevelPx(S));
+}
+
 /** One tab of a window. `locked`: it is there to be seen, not to be opened. */
 export function tabBox(
   ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, S: number,
@@ -267,21 +300,22 @@ export function scrollThumb(ctx: CanvasRenderingContext2D, x: number, y: number,
 }
 
 /** What a bar measures; each has a full bar of its own, `ui-bar-life` and so on,
- *  laid over the empty `ui-bar`. */
-export type BarKind = "life" | "exp" | "load" | "skill";
+ *  laid two of its pixels inside the empty `ui-bar`. */
+export type BarKind = "life" | "exp" | "load" | "skill" | "boss";
 
 /** A bar filled up to `frac`. `draw` is how it looks without pictures. */
 export function barBox(
   ctx: CanvasRenderingContext2D, kind: BarKind, x: number, y: number, w: number, h: number, frac: number, draw: () => void,
 ): void {
   if (!boxed(ctx, "ui-bar", x, y, w, h)) { draw(); return; }
-  const full = px(w * Math.max(0, Math.min(1, frac)));
+  const rim = 2 * boxZoom("ui-bar", w, h);
+  const full = px((w - 2 * rim) * Math.max(0, Math.min(1, frac)));
   if (full <= 0) return;
   ctx.save();
   ctx.beginPath();
-  ctx.rect(px(x), px(y), full, px(h));
+  ctx.rect(px(x) + rim, px(y) + rim, full, px(h) - 2 * rim);
   ctx.clip();
-  boxed(ctx, `ui-bar-${kind}`, x, y, w, h);
+  part(ctx, `ui-bar-${kind}`, px(x) + rim, px(y) + rim, px(w) - 2 * rim, px(h) - 2 * rim, rim / 2);
   ctx.restore();
 }
 
@@ -297,11 +331,16 @@ export function popupFrame(
     face ?? CHROME.panelFace, CHROME.panelLight, CHROME.panelDark, S);
 }
 
+/** Frames that say how good a thing is, or that a slot stands out for another reason. */
+export type Rarity = "gray" | "green" | "blue" | "purple" | "gold";
+
 export interface SlotOpts {
   /** Cursor is over the cell: the well lights up. */
   hover?: boolean;
   /** Draw a coloured keyline — occupied, equipped, or a container. */
   accent?: string;
+  /** The same with a painted frame, when there is one. */
+  rarity?: Rarity;
   /** Override the well colour (used by the mobile action bar). */
   face?: string;
   /** Chosen, and shut: a diamond socket nobody has opened yet. */
@@ -315,15 +354,34 @@ export function slotCell(
   x: number, y: number, w: number, h: number, S: number, opts: SlotOpts = {},
 ): void {
   const art = firstPart(opts.locked && "ui-slot-locked", opts.on && "ui-slot-on", opts.hover && "ui-slot-over", "ui-slot");
-  if (!boxed(ctx, art, x, y, w, h)) {
+  const painted = boxed(ctx, art, x, y, w, h);
+  if (painted && opts.rarity && boxed(ctx, `ui-rarity-${opts.rarity}`, x, y, w, h)) return;
+  if (!painted) {
     const face = opts.face ?? (opts.hover ? CHROME.slotHover : opts.locked ? "rgba(6,5,4,.94)" : CHROME.slotFace);
     sunkenBox(ctx, x, y, w, h, face, CHROME.slotDark, CHROME.slotLight, S);
   }
-  if (opts.accent) keyline(ctx, x, y, w, h, opts.accent, S);
+  // A painted slot says by itself that it is there.
+  if (opts.accent && !(painted && opts.accent === CHROME.slotFilled)) keyline(ctx, x, y, w, h, opts.accent, S);
+}
+
+/** The shade over a slot whose crystal is not ready yet; `frac` is what is left of
+ *  the wait. False when no pack has brought it. */
+export function cooldownShade(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, frac: number): boolean {
+  const zoom = boxZoom("ui-cooldown", w, h);
+  if (!zoom) return false;
+  const frame = Math.min(7, Math.floor(8 * (1 - Math.max(0, Math.min(1, frac)))));
+  const art = piece("ui-cooldown", frame)!;
+  const was = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = false;
+  const rim = zoom * 2;
+  ctx.drawImage(art, 2, 2, art.width - 4, art.height - 4, px(x) + rim, px(y) + rim, px(w) - 2 * rim, px(h) - 2 * rim);
+  ctx.imageSmoothingEnabled = was;
+  return true;
 }
 
 /** A clickable plate. Raised when idle, and genuinely SUNKEN when it is on or held — the same box,
- *  bevels flipped, which is how a physical button reads. */
+ *  bevels flipped, which is how a physical button reads. `accent` is for a drawn one only:
+ *  a painted button has its rim already. */
 export function buttonBox(
   ctx: CanvasRenderingContext2D,
   x: number, y: number, w: number, h: number, S: number,
@@ -334,6 +392,6 @@ export function buttonBox(
     const face = opts.face ?? (opts.off ? "rgba(48,48,48,.7)" : opts.hover && !opts.on ? "rgba(78,62,34,.95)" : CHROME.btnFace);
     if (opts.on) sunkenBox(ctx, x, y, w, h, face, CHROME.btnDark, CHROME.btnLight, S);
     else raisedBox(ctx, x, y, w, h, face, CHROME.btnLight, CHROME.btnDark, S);
+    if (opts.accent) keyline(ctx, x, y, w, h, opts.accent, S);
   }
-  if (opts.accent) keyline(ctx, x, y, w, h, opts.accent, S);
 }

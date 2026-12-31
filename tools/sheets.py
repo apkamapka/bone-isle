@@ -7,11 +7,13 @@ Which picture of a pack goes where is written down below, under the names the ga
 looks for (README). Without a sheet's name all of them are made anew.
 """
 import argparse
+import json
 from pathlib import Path
 
 from PIL import Image
 
 from glue import lay_out
+from names import dashed
 from packs import Packs, Pic
 
 Pictures = dict[str, tuple[Image.Image, tuple[int, int]]]
@@ -33,6 +35,33 @@ def both(name: str, p: Pic) -> Pictures:
 
 def deck(packs: Packs, file: str, night: bool = False) -> Image.Image:
     return packs.sheet("sh", f"deck/sh_{file}.png", night)
+
+
+def book(packs: Packs, file: str, pack: str) -> tuple[Path, dict]:
+    """A pack that lists its pictures in a file of its own, by the name inside it."""
+    for f in sorted(packs.root.rglob(file)):
+        known = json.loads(f.read_text())
+        if known.get("pack") == pack:
+            return f.parent, known
+    raise SystemExit(f"{pack} is not in {packs.root}")
+
+
+#: What the interface pack calls the empty slots.
+EMPTY = {"helmet": "head", "armor": "body", "legs": "legs", "boots": "boots", "weapon": "weapon", "shield": "shield",
+         "ring": "ring", "amulet": "amulet", "backpack": "pack", "arrows": "ammo"}
+
+
+def ui(packs: Packs) -> Pictures:
+    """Windows, buttons, slots, bars, icons, cursors and the picture behind the list of
+    characters, every one under its own name."""
+    root, known = book(packs, "ui.json", "Seafarer UI Pack")
+    out: Pictures = {}
+    for item in known["items"]:
+        name = item["name"]
+        if name.startswith("ui_empty_"):
+            name = f"slot_{EMPTY[name[9:]]}"
+        out[dashed(name)] = Image.open(root / item["file"]).convert("RGBA"), tuple(item["size"])
+    return out
 
 
 def harbour(packs: Packs) -> Pictures:
@@ -65,7 +94,7 @@ def voyage(packs: Packs) -> Pictures:
     return out
 
 
-SHEETS = {"harbour": harbour, "voyage": voyage}
+SHEETS = {"harbour": harbour, "voyage": voyage, "ui": ui}
 
 
 def main() -> None:

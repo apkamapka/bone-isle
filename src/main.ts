@@ -8,8 +8,9 @@ import { unstick } from "./world/collision.ts";
 import { carryCap, carriedWeight } from "./entities/player.ts";
 import { toTile } from "./world/grid.ts";
 import { nearestHit, footprintHit } from "./world/pick.ts";
-import { itemSprite, iconW, iconH } from "./gfx/icons.ts";
-import { loadSheets } from "./gfx/sheets.ts";
+import { dashed, itemSprite, iconW, iconH } from "./gfx/icons.ts";
+import { loadSheets, piece, pieceInfo } from "./gfx/sheets.ts";
+import { pictureOf } from "./gfx/ground.ts";
 import { hitBox } from "./gfx/actors.ts";
 import { drawWorld, type Marks } from "./gfx/worldView.ts";
 import { MONSTER_DEFS } from "./content/monsters.ts";
@@ -69,8 +70,12 @@ import { initTouch, drawJoystick, isTouchDevice } from "./ui/touch.ts";
 import { createGame, travelTo, homeChests, homeWorld, onHome, type Game } from "./game.ts";
 import { saveGame, loadGame } from "./save.ts";
 import { push as pushSave, sendOnLeave, checkIn, startAutosave } from "./net/cloudSave.ts";
-import { drawHud, drawVitals, drawGoldTP, drawMinimapAt, hudText, hudFont, zoneLine, whereText, minimapPart, revealMinimap, type HudCtx } from "./ui/hud.ts";
-import { buttonBox, slotCell, popupFrame, titleBar, scrollThumb, barBox, sunkenBox, CHROME, type BarKind } from "./ui/chrome.ts";
+import { VITALS_FLOAT, VITALS_H, VITALS_W, drawHud, drawVitals, drawGoldTP, drawMinimapAt, hudText, hudFont, write, zoneLine, whereText, minimapPart, revealMinimap, type HudCtx } from "./ui/hud.ts";
+import {
+  buttonBox, centred, slotCell, popupFrame, titleBar, scrollThumb, barBox, sunkenBox, smallPicture, cooldownShade, part, frameZoom,
+  CHROME, type BarKind,
+} from "./ui/chrome.ts";
+import { letters, loadFonts } from "./ui/font.ts";
 import { deckEnabled, mobileLayout, noDeck, overDeck, zoneEnd, TOUCH_MIN_CSS, mapFocusFrac, mapFocusFracX, sheetSlots, sheetBand, stripRect, stripHandle, stripClaim, DECK_TABS, MAX_SHEETS, type MobileLayout } from "./ui/mobile.ts";
 import { drawControlIcon, ICON_SRC, type ControlIcon } from "./ui/icons.ts";
 import {
@@ -79,7 +84,7 @@ import {
   VITALS_FIT, GOLD_ROW_H, BTN_COLS, BTN_ROWS, BTN_ROW_H, SWAP_H, BLOCK_BAR,
   type DockLayout, type DockBlock,
 } from "./ui/dock.ts";
-import { drawPanels, setLogoutHandler } from "./ui/panels.ts";
+import { drawPanels, drawTooltip, setLogoutHandler } from "./ui/panels.ts";
 import {
   isDocked, visibleRows, stripCandidate, STRIP_KINDS, DOCKABLE_PANELS,
   type UiState, type Hotspot, type ItemSlot, type PanelActions, type PanelKind, type PanelWindow,
@@ -119,7 +124,7 @@ import type { StructKey } from "./systems/building.ts";
 /* The rules report what should be seen and heard as events; this turns them
  * into sounds, numbers and animations. Before anything else, so none is lost. */
 installFxClient();
-loadSheets();
+const painted = Promise.all([loadSheets(), loadFonts()]);
 
 const screen = document.createElement("canvas");
 screen.style.imageRendering = "pixelated";
@@ -439,10 +444,59 @@ function openContainer(ref: ContainerRef): void {
   beep(380, 0.05, "sine", 0.04, 40);
 }
 
+/** The painted cursors, and the pixel of each that points. */
+const CURSORS = {
+  "": [1, 1], attack: [1, 1], talk: [1, 1], pick: [16, 14], use: [11, 1], aim: [16, 16],
+} as const;
+type CursorName = keyof typeof CURSORS;
+const cursorCss = new Map<CursorName, string>();
+
+/** A cursor for the style sheet; "" until its sheet is here, and then the browser's own shows. */
+function paintedCursor(name: CursorName): string {
+  let css = cursorCss.get(name);
+  if (css === undefined) {
+    const art = piece(name ? `ui-cursor-${name}` : "ui-cursor");
+    if (!art) return "";
+    css = `url(${art.toDataURL()}) ${CURSORS[name].join(" ")}, auto`;
+    cursorCss.set(name, css);
+  }
+  return css;
+}
+
+/** What a click where the mouse is would do. */
+function cursorOver(): CursorName {
+  const { sx, sy } = mouse;
+  const over = (r: { x: number; y: number; w: number; h: number }): boolean => sx >= r.x && sx < r.x + r.w && sy >= r.y && sy < r.y + r.h;
+  if (dialogueOpen()) return "";
+  if (overChrome(sx, sy) || pointInOpenPanel(sx, sy) || assignSlot !== null || ui.split || ui.inspect) {
+    // the whole-screen ones only close what is open
+    return hotspots.some((r) => over(r) && r.w * r.h < (screen.width * screen.height) / 8) ? "use" : "";
+  }
+  if (aimPending || throwPending) return "aim";
+  if (P.dead) return "";
+  const world = cw();
+  const w = { x: sx / vScale + cam.x, y: sy / vScale + cam.y };
+  if (world.monsters.some((m) => onBody(w, m, MONSTER_DEFS[m.kind].look))) return "attack";
+  if (world.npcs.some((n) => onBody(w, n, NPC_DEFS[n.key].look))) return "talk";
+  if (world.ground.some((gi) => Math.abs(w.x - gi.x) < 18 && w.y > gi.y - 28 && w.y < gi.y + 8)) return "pick";
+  if (world.corpses.some((c) => Math.abs(w.x - c.x) < 20 && Math.abs(w.y - c.y) < 16)) return "pick";
+  const tx = toTile(w.x), ty = toTile(w.y);
+  const structure = world.structures.some((s) => {
+    const c = structCenter(s);
+    return Math.abs(w.x - c.x) < (footprint(s.key) * TILE) / 2 && w.y > c.baseY - Math.max(TILE, solidRows(s.key) * TILE) && w.y < c.baseY + 8;
+  });
+  if (structure || barrierAt(world, tx, ty)) return "use";
+  if (world.passage?.drift.some((q) => Math.abs(q.x - w.x) < 22 && Math.abs(q.y - w.y) < 22)) return "pick";
+  if (world.trees.some((t) => t.tx === tx && !t.stump && w.y > t.ty * TILE - 22 && w.y < t.ty * TILE + 36)) return "use";
+  if (world.rocks.some((r) => r.tx === tx && r.ty === ty && !r.depleted)) return "use";
+  return "";
+}
+
 /** Point the mouse cursor at what it is over. */
 let cursorNow = "";
 function updateCursor(): void {
-  let want = "";
+  if (isTouchDevice()) return;
+  let want = paintedCursor(cursorOver());
   if (sizing) want = "ns-resize";
   else {
     for (let i = ui.windows.length - 1; i >= 0; i--) {
@@ -2114,6 +2168,7 @@ function render(): void {
     // the phone's top strip draws vitals, purse, location and minimap itself
     fixedChrome: deck.on,
     contentTop: deck.mapTop,
+    contentBottom: sidebarW ? hotbarTop() : screen.height,
   };
   const dock = dockLayout(screen.width, screen.height, dockUnit, sidebarW > 0);
   lastDock = dock;
@@ -2131,6 +2186,9 @@ function render(): void {
   itemSlots = [];
   drawChatLog();
   if (dock.w > 0) drawSidebar(hud, dock);
+  /* On a big screen the windows lie over the buttons. A phone's deck is the edge of
+   * its screen, and comes after them. */
+  if (!deck.on) drawControls();
   for (const win of ui.windows) { win.rect = null; win.titleBar = null; win.resizeBar = null; }
   const sideStrip = activeStrip();
   const sheeted = ui.windows.length - (sideStrip ? 1 : 0);
@@ -2139,6 +2197,14 @@ function render(): void {
     sheets: deck.on ? sheetSlots(deck, sheeted, stripWidth()) : null,
     sheetBand: deck.on ? sheetBand(deck) : null,
   });
+  if (!isTouchDevice() && !itemDrag?.active && !ctxMenu && !ui.split && !ui.inspect && assignSlot === null && !dialogueOpen()) {
+    const over = (r: { x: number; y: number; w: number; h: number }): boolean => hoverAt(r.x, r.y, r.w, r.h);
+    const slot = [...itemSlots].reverse().find((r) => r.n > 0 && over(r));
+    const bound = !pointInOpenPanel(mouse.sx, mouse.sy) && actionSlotRects.find(over);
+    const key = bound ? actionSlots[bound.i] : null;
+    const kind = slot?.kind ?? (key?.type === "crystal" ? key.item : null);
+    if (kind) drawTooltip(hud, kind, mouse.sx, mouse.sy);
+  }
   drawContextMenu();
   updateCursor();
   // ghost of the item being dragged, following the cursor
@@ -2152,45 +2218,43 @@ function render(): void {
     sctx.globalAlpha = 1;
     if (itemDrag.n > 1 && itemDrag.ref) {
       const dn = currentN(itemDrag.ref, itemDrag.index);
-      sctx.font = `bold ${7 * scale}px monospace`;
-      sctx.textAlign = "right";
-      sctx.fillStyle = "#000";
-      sctx.fillText(`${dn}`, Math.round(mouse.sx + gw / 2) + 1, Math.round(mouse.sy + gh / 2) + 1);
-      sctx.fillStyle = "#ffe9a8";
-      sctx.fillText(`${dn}`, Math.round(mouse.sx + gw / 2), Math.round(mouse.sy + gh / 2));
+      ink(`${dn}`, mouse.sx + gw / 2, mouse.sy + gh / 2 - 3 * scale, 7 * scale, "#ffe9a8", "right", "#000");
     }
   }
-  /* Everything the edit toolbar registers is marked, so the picker's scrim cannot swallow it. */
-  if (touchUI) {
-    const firstHudSpot = hotspots.length;
-    drawTouchControls();
-    if (hudEditing()) {
-      for (let i = firstHudSpot; i < hotspots.length; i++) hotspots[i].editBar = true;
-    }
-  }
+  if (deck.on) drawControls();
   drawJoystick(sctx);
   drawAssignPicker();
   /* Last, so it lies over everything. */
   drawDialogue(hud, deck.on ? sheetBand(deck) : null, mouse);
 }
 
+/** The buttons and shortcuts. Everything the edit toolbar registers is marked, so the
+ *  picker's scrim cannot swallow it. */
+function drawControls(): void {
+  const first = hotspots.length;
+  drawTouchControls();
+  if (hudEditing()) for (let i = first; i < hotspots.length; i++) hotspots[i].editBar = true;
+}
+
 /** On-screen buttons (panel toggles + action crystals) for touch. */
 let touchButtons: { x: number; y: number; w: number; h: number }[] = [];
 
-function tButton(x: number, y: number, s: number, label: string, glyph: string, on: boolean, fn: () => void): void {
-  const ctx = sctx;
-  buttonBox(ctx, x, y, s, s, scale, {
-    on,
-    face: on ? "rgba(202,162,58,.92)" : "rgba(16,26,24,.82)",
-    accent: on ? CHROME.goldText : undefined,
-  });
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = on ? "#201a10" : "#e9e2c8";
-  ctx.font = `bold ${Math.round(s * 0.42)}px 'Courier New',monospace`;
-  ctx.fillText(glyph, x + s / 2, y + s * 0.4);
-  ctx.font = `${Math.round(s * 0.2)}px 'Courier New',monospace`;
-  ctx.fillText(label, x + s / 2, y + s * 0.82);
+/** Writing on a control, its capitals centred on the point. */
+function ink(
+  str: string, x: number, y: number, size: number, color: string,
+  align: CanvasTextAlign = "center", shade = "rgba(0,0,0,.6)",
+): void {
+  sctx.font = hudFont(size);
+  write(sctx, str, x, y, letters(size), color, align, shade);
+}
+
+/** The colour of what is written on a button. */
+const inkOf = (on: boolean): string => (on ? CHROME.goldText : "#e9e2c8");
+
+function tButton(x: number, y: number, s: number, label: string, icon: ControlIcon, on: boolean, fn: () => void): void {
+  buttonBox(sctx, x, y, s, s, scale, { on });
+  drawSquareIcon(sctx, icon, x, y, s, s * 0.86, on, undefined, 0.8);
+  ink(label, x + s / 2, y + s * 0.8, s * 0.2, inkOf(on));
   hotspots.push({ x, y, w: s, h: s, fn });
   touchButtons.push({ x, y, w: s, h: s });
 }
@@ -2207,17 +2271,31 @@ function hudBtn(
   /** Drawn dim, still pressable, and its handler is expected to say WHY. */
   dim = false,
 ): void {
-  const ctx = sctx;
-  buttonBox(ctx, x, y, w, h, scale, {
-    on,
-    face: on ? "rgba(202,162,58,.92)" : "rgba(16,26,24,.85)",
-    accent: on ? CHROME.goldText : undefined,
-  });
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = on ? "#201a10" : dim ? "rgba(233,226,200,.3)" : "#e9e2c8";
-  ctx.font = `bold ${Math.round(h * 0.42)}px 'Courier New',monospace`;
-  ctx.fillText(label, x + w / 2, y + h / 2);
+  buttonBox(sctx, x, y, w, h, scale, { on, off: dim });
+  ink(label, x + w / 2, y + h / 2, h * 0.42, dim ? "rgba(233,226,200,.4)" : inkOf(on));
+  hotspots.push({ x, y, w, h, fn });
+  touchButtons.push({ x, y, w, h });
+}
+
+/** Bow in hand, or the blade: what the quick swap puts there next. */
+const swapsTo = (): "sword" | "bow" => (P.eq.weapon && ITEMS[P.eq.weapon].bow ? "sword" : "bow");
+
+/** The quick swap: the weapon it brings, and its name where there is room for one. */
+function drawSwap(x: number, y: number, w: number, h: number, S: number, fn: () => void): void {
+  const to = swapsTo();
+  buttonBox(sctx, x, y, w, h, S, {});
+  const size = h * 0.42;
+  sctx.font = hudFont(size);
+  const word = to === "bow" ? "BOW" : "MELEE";
+  const wide = sctx.measureText(word).width;
+  const icon = Math.max(ICON_SRC, Math.floor((h * 0.86) / ICON_SRC) * ICON_SRC);
+  const gap = Math.round(icon * 0.3);
+  const both = icon + gap + wide;
+  if (both < w - 4 * S) {
+    const left = Math.round(x + (w - both) / 2);
+    drawControlIcon(sctx, to, left, Math.round(y + (h - icon) / 2), icon, false);
+    ink(word, left + icon + gap, y + h / 2, size, "#e9e2c8", "left");
+  } else drawControlIcon(sctx, to, Math.round(x + (w - icon) / 2), Math.round(y + (h - icon) / 2), icon, false);
   hotspots.push({ x, y, w, h, fn });
   touchButtons.push({ x, y, w, h });
 }
@@ -2226,72 +2304,59 @@ function hudBtn(
 function drawActionSlot(i: number, x: number, y: number, w: number, h: number): void {
   const slot = actionSlots[i];
   const ctx = sctx;
+  const editing = hudEditing();
   /* The slot is captioned with the KEY that fires it, not its ordinal. */
   const key = spellKeyLabel(i);
-  let label = "", sub = "", usable = false;
-  if (slot?.type === "crystal") {
-    const charges = bagCount(P.bag, slot.item);
-    usable = charges > 0;
-    label = ITEMS[slot.item].name.split(" ")[0];
-    sub = `${key}·${charges}`;
-  } else if (slot?.type === "swap") {
-    usable = true;
-    label = "SWAP";
-    sub = key;
-  } else {
-    label = hudEditing() ? "+" : "";
-    sub = hudEditing() ? "bind" : key;
-  }
+  const charges = slot?.type === "crystal" ? bagCount(P.bag, slot.item) : 0;
+  const usable = slot?.type === "swap" || charges > 0;
   /* An UNBOUND slot is drawn down to a shadow, not merely darker. */
-  const empty = !slot;
   const was = ctx.globalAlpha;
-  if (empty && !hudEditing()) ctx.globalAlpha = was * 0.42;
+  if (!slot && !editing) ctx.globalAlpha = was * 0.5;
   slotCell(ctx, x, y, w, h, scale, {
-    face: usable ? "rgba(46,58,54,.92)" : empty ? "rgba(18,20,24,.55)" : "rgba(24,26,30,.8)",
-    accent: hudEditing() ? "#8ab6ff" : usable ? "#caa15a" : undefined,
+    accent: editing ? "#8ab6ff" : undefined, rarity: editing ? "blue" : undefined,
+    hover: !editing && !!slot && mouse.sx >= x && mouse.sx < x + w && mouse.sy >= y && mouse.sy < y + h,
   });
-  ctx.globalAlpha = was;
-  /* The bound rune's own picture, above its name. */
-  if (slot?.type === "crystal") {
-    const spr = itemSprite(slot.item);
-    if (spr) {
-      const box = h * 0.40;
-      const sc = Math.min(box / spr.width, box / spr.height);
-      const iw = Math.round(spr.width * sc);
-      const ih = Math.round(spr.height * sc);
-      const was = ctx.globalAlpha;
-      if (!usable) ctx.globalAlpha = 0.35; // out of charges: dimmed, not hidden
-      ctx.drawImage(spr, Math.round(x + (w - iw) / 2), Math.round(y + h * 0.07), iw, ih);
-      ctx.globalAlpha = was;
+  const small = h * 0.2;
+  const inset = Math.round(h * 0.1);
+  if (slot) {
+    ctx.globalAlpha = was * (usable ? 1 : 0.4); // out of charges: dimmed, not hidden
+    if (slot.type === "crystal") {
+      const spr = itemSprite(slot.item);
+      const painted = !!pieceInfo(`item-${dashed(slot.item)}`);
+      /* Its own picture speaks for itself; under a drawn one stands a name. */
+      const room = Math.min(w, h) * (painted ? 0.9 : 0.5);
+      const zoom = Math.max(room < spr.width ? room / spr.width : 1, Math.floor(room / Math.max(spr.width, spr.height)));
+      const iw = Math.round(spr.width * zoom);
+      const ih = Math.round(spr.height * zoom);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(spr, Math.round(x + (w - iw) / 2), Math.round(y + (painted ? (h - ih) / 2 : h * 0.16)), iw, ih);
+      if (!painted) ink(ITEMS[slot.item].name.split(" ")[0], x + w / 2, y + h * 0.72, small, "#e9e2c8");
+    } else {
+      const size = Math.max(ICON_SRC, Math.floor((Math.min(w, h) * 0.7) / ICON_SRC) * ICON_SRC);
+      drawControlIcon(ctx, swapsTo(), Math.round(x + (w - size) / 2), Math.round(y + (h - size) / 2), size, false);
     }
-  }
-  const iconY = slot?.type === "crystal" ? h * 0.63 : h * 0.38;
-  const subY = slot?.type === "crystal" ? h * 0.86 : h * 0.74;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  if (empty && !hudEditing()) ctx.globalAlpha = was * 0.42;
-  ctx.fillStyle = usable ? "#e9e2c8" : hudEditing() ? "#8ab6ff" : "#7a808a";
-  ctx.font = `bold ${Math.round(h * (slot?.type === "crystal" ? 0.2 : 0.26))}px 'Courier New',monospace`;
-  ctx.fillText(label, x + w / 2, y + iconY);
-  ctx.font = `${Math.round(h * 0.17)}px 'Courier New',monospace`;
-  ctx.fillStyle = usable ? "#ffe9a8" : "#7a808a";
-  ctx.fillText(sub, x + w / 2, y + subY);
-  /* The cooldown: a shade that drains from the bottom up, so you can see which slots are ready. */
+    ctx.globalAlpha = was;
+  } else if (editing) ink("+", x + w / 2, y + h / 2, h * 0.36, "#8ab6ff");
+  /* The cooldown: a shade that lifts by eighths, so you can see which slots are ready. */
   if (slot?.type === "crystal") {
     const frac = cooldownFrac(slot.item);
     if (frac > 0) {
-      ctx.fillStyle = "rgba(10,14,22,.62)";
-      ctx.fillRect(x + 1, y + 1, w - 2, Math.round((h - 2) * frac));
+      if (!cooldownShade(ctx, x, y, w, h, frac)) {
+        ctx.fillStyle = "rgba(10,14,22,.62)";
+        ctx.fillRect(x + 1, y + 1, w - 2, Math.round((h - 2) * frac));
+      }
       const left = crystalCooldownLeft(slot.item);
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = "#cfe8d2";
-      ctx.font = `bold ${Math.round(h * 0.26)}px 'Courier New',monospace`;
-      ctx.fillText(left >= 1 ? `${Math.ceil(left)}` : left.toFixed(1), x + w / 2, y + h * 0.42);
+      ink(left >= 1 ? `${Math.ceil(left)}` : left.toFixed(1), x + w / 2, y + h / 2, h * 0.3, "#fff3c8", "center", "#000");
     }
   }
-  ctx.globalAlpha = was; // …but the HOTSPOT is full strength: an empty slot is
-  const idx = i;         // still bindable, it just does not shout about it
+  if (!slot && !editing) ctx.globalAlpha = was * 0.6;
+  if (isTouchDevice()) { /* a finger has no F-keys */ }
+  else ink(key, x + inset, y + inset + small * 0.36, small, usable ? "#cfd3a8" : "#8a8f7c", "left");
+  ctx.globalAlpha = was; // …but the HOTSPOT is full strength: an empty slot is still bindable
+  if (slot?.type === "crystal") {
+    ink(`${charges}`, x + w - inset, y + h - inset - small * 0.36, small, charges ? "#ffe9a8" : "#a89a86", "right", "#000");
+  }
+  const idx = i;
   hotspots.push({ x, y, w, h, fn: () => slotTap(idx) });
   touchButtons.push({ x, y, w, h });
   actionSlotRects.push({ i: idx, x, y, w, h });
@@ -2304,18 +2369,21 @@ function drawSidebar(h: HudCtx, d: DockLayout): void {
   const S = d.s;
   const bar = Math.round(BLOCK_BAR * S);
 
-  // The column's own back plate, so windows in it sit ON something.
-  ctx.fillStyle = "rgba(10,8,5,.94)";
-  ctx.fillRect(d.x, 0, d.w, h.screenH);
-  ctx.fillStyle = CHROME.panelEdge;
-  ctx.fillRect(d.x, 0, Math.max(1, Math.round(S)), h.screenH);
+  // The column is one long window, and its blocks are what is in it.
+  if (!part(ctx, "ui-window", d.x, 0, d.w, h.screenH, frameZoom(S))) {
+    ctx.fillStyle = CHROME.plate;
+    ctx.fillRect(d.x, 0, d.w, h.screenH);
+    ctx.fillStyle = CHROME.panelEdge;
+    ctx.fillRect(d.x, 0, Math.max(1, Math.round(S)), h.screenH);
+  }
 
   const header = (b: DockBlock, label: string): void => {
     const r = d.blocks[b];
     titleBar(ctx, d.innerX, r.y, d.innerW, bar, S);
-    hudText(h, label, d.innerX + 5 * S, r.y + bar / 2, 7 * S, CHROME.goldText, "left", true);
-    hudText(h, r.collapsed ? "\u25B8" : "\u25BE", d.innerX + d.innerW - 5 * S, r.y + bar / 2,
-      7 * S, CHROME.gold, "right", true);
+    hudText(h, label, d.innerX + 6 * S, r.y + bar / 2 - 1, 9 * S, CHROME.goldText, "left", true);
+    if (!smallPicture(ctx, r.collapsed ? "ui-unfold" : "ui-fold", d.innerX + d.innerW - bar - 1, r.y, bar)) {
+      hudText(h, r.collapsed ? "\u25B8" : "\u25BE", d.innerX + d.innerW - 5 * S, r.y + bar / 2, 7 * S, CHROME.gold, "right", true);
+    }
     hotspots.push({ x: d.innerX, y: r.y, w: d.innerW, h: bar, fn: () => toggleBlock(b) });
     touchButtons.push({ x: d.innerX, y: r.y, w: d.innerW, h: bar });
   };
@@ -2326,20 +2394,16 @@ function drawSidebar(h: HudCtx, d: DockLayout): void {
    * options too. Pushed after the bar's hotspot, so it wins inside its box. */
   {
     const r = d.blocks.minimap;
-    const gw = bar + Math.round(6 * S);
-    const gx = d.innerX + d.innerW - Math.round(16 * S) - gw;
-    const on = hasWindow("options");
-    buttonBox(ctx, gx, r.y, gw, bar, S, {
-      on, face: on ? "rgba(202,162,58,.92)" : undefined, accent: on ? CHROME.goldText : undefined,
-    });
-    drawSquareIcon(ctx, "options", gx, r.y, gw, bar, on, undefined, 0.9);
+    const gw = bar;
+    const gx = d.innerX + d.innerW - 2 * bar - Math.round(4 * S);
+    drawSquareIcon(ctx, "options", gx, r.y, gw, bar, hasWindow("options"), undefined, 1);
     hotspots.push({ x: gx, y: r.y, w: gw, h: bar, fn: () => togglePanel("options") });
     touchButtons.push({ x: gx, y: r.y, w: gw, h: bar });
   }
   {
     const r = d.blocks.minimap;
     if (!r.collapsed) {
-      drawMinimapAt(h, game, P, d.innerX, r.bodyY, d.innerW, r.bodyH);
+      drawMinimapAt({ ...h, scale: S }, game, P, d.innerX, r.bodyY, d.innerW, r.bodyH);
       hotspots.push({
         x: d.innerX, y: r.bodyY, w: d.innerW, h: r.bodyH,
         fn: (sx, sy) => walkToMinimapPoint(sx, sy, d.innerX, r.bodyY, d.innerW, r.bodyH),
@@ -2350,7 +2414,7 @@ function drawSidebar(h: HudCtx, d: DockLayout): void {
   header("status", "STATUS");
   /* The battle mark sits left of the fold arrow, so a folded STATUS still shows it. */
   if (logoutBlocked(P.dead)) {
-    drawSquareIcon(ctx, "battle", d.innerX + d.innerW - Math.round(16 * S) - bar, d.blocks.status.y,
+    drawSquareIcon(ctx, "battle", d.innerX + d.innerW - 2 * bar - Math.round(4 * S), d.blocks.status.y,
       bar, bar, false, undefined, 1);
   }
   {
@@ -2358,7 +2422,7 @@ function drawSidebar(h: HudCtx, d: DockLayout): void {
     if (!r.collapsed) {
       const goldH = Math.round(GOLD_ROW_H * S);
       drawGoldTP(h, P, d.innerX, r.bodyY, d.innerW, goldH, S);
-      drawVitals(h, P, d.innerX, r.bodyY + goldH + Math.round(4 * S), S * VITALS_FIT);
+      drawVitals(h, P, d.innerX, r.bodyY + goldH, S * VITALS_FIT, false);
     }
   }
 
@@ -2367,6 +2431,10 @@ function drawSidebar(h: HudCtx, d: DockLayout): void {
   // slots register into lists that it clears, so drawing them here would have
   // them wiped in the same frame.
 }
+
+/** Is the mouse over this? A finger is never over anything. */
+const hoverAt = (x: number, y: number, w: number, h: number): boolean =>
+  !isTouchDevice() && mouse.sx >= x && mouse.sx < x + w && mouse.sy >= y && mouse.sy < y + h;
 
 /** The panel buttons, action slots and weapon swap, living in the column. */
 function drawDockControls(d: DockLayout, top: number): void {
@@ -2381,11 +2449,9 @@ function drawDockControls(d: DockLayout, top: number): void {
     const by = top + Math.floor(i / BTN_COLS) * (bh + gap);
     const on = panelOn(panel);
     if (panel === "bag") bagButtons.push({ x: bx, y: by, w: bw, h: bh });
-    buttonBox(sctx, bx, by, bw, bh, S, {
-      on, face: on ? "rgba(202,162,58,.92)" : undefined, accent: on ? CHROME.goldText : undefined,
-    });
+    buttonBox(sctx, bx, by, bw, bh, S, { on, hover: hoverAt(bx, by, bw, bh) });
     /* Snapped to a whole multiple of the 16px source grid — see `drawSquareIcon`. */
-    drawSquareIcon(sctx, panel, bx, by, bw, bh, on, undefined, 0.86);
+    drawSquareIcon(sctx, panel, bx, by, bw, bh, on, undefined, 0.86, on ? 1 : 0);
     hotspots.push({ x: bx, y: by, w: bw, h: bh, fn: () => togglePanel(panel) });
     touchButtons.push({ x: bx, y: by, w: bw, h: bh });
   });
@@ -2398,34 +2464,21 @@ function drawDockControls(d: DockLayout, top: number): void {
    * of proportion if SWAP_H ever moves. */
   const sq = wh;
   const swapW = Math.max(1, d.innerW - 2 * (sq + gap));
-  const bowOn = P.eq.weapon ? !!ITEMS[P.eq.weapon].bow : false;
-  sctx.textAlign = "center";
-  sctx.textBaseline = "middle";
-  sctx.font = `bold ${Math.round(wh * 0.42)}px 'Courier New',monospace`;
-
-  buttonBox(sctx, d.innerX, wy, swapW, wh, S, {});
-  sctx.fillStyle = "#e9e2c8";
-  sctx.fillText(bowOn ? "\u2192MELEE" : "\u2192BOW", d.innerX + swapW / 2, wy + wh / 2);
-  hotspots.push({ x: d.innerX, y: wy, w: swapW, h: wh, fn: () => swapWeapon(game) });
-  touchButtons.push({ x: d.innerX, y: wy, w: swapW, h: wh });
+  drawSwap(d.innerX, wy, swapW, wh, S, () => swapWeapon(game));
 
   /* Chase is a STATE, not an action, so unlike the swap it stays lit while on — the player has to
    * be able to answer "am I following?" without pressing anything. */
   const cx = d.innerX + swapW + gap;
   const chase = chasing();
-  buttonBox(sctx, cx, wy, sq, wh, S, {
-    on: chase, face: chase ? "rgba(150,58,48,.92)" : undefined,
-  });
-  drawSquareIcon(sctx, chase ? "chase" : "stand", cx, wy, sq, wh, chase, chaseTint(chase));
+  buttonBox(sctx, cx, wy, sq, wh, S, { on: chase, hover: hoverAt(cx, wy, sq, wh) });
+  drawSquareIcon(sctx, chase ? "chase" : "stand", cx, wy, sq, wh, chase);
   hotspots.push({ x: cx, y: wy, w: sq, h: wh, fn: () => toggleChase() });
   touchButtons.push({ x: cx, y: wy, w: sq, h: wh });
 
   /* …and the white skull: do I mean to fight other people? */
   const px = cx + sq + gap;
   const armed = pvpArmed();
-  buttonBox(sctx, px, wy, sq, wh, S, {
-    on: armed, face: armed ? "rgba(150,58,48,.92)" : undefined,
-  });
+  buttonBox(sctx, px, wy, sq, wh, S, { on: armed, hover: hoverAt(px, wy, sq, wh) });
   skullButtonIcon(sctx, px, wy, sq, wh, armed);
   hotspots.push({ x: px, y: wy, w: sq, h: wh, fn: () => togglePvpSwitch() });
   touchButtons.push({ x: px, y: wy, w: sq, h: wh });
@@ -2436,22 +2489,15 @@ function drawDockControls(d: DockLayout, top: number): void {
   const ry = wy + wh + gap;
   const third = Math.round((d.innerW - gap * 2) / 3);
   const marked = P.target?.kind === "mob";
-  buttonBox(sctx, d.innerX, ry, third, wh, S, {
-    on: marked, face: marked ? "rgba(150,58,48,.92)" : undefined,
-  });
-  drawSquareIcon(sctx, "atk", d.innerX, ry, third, wh, marked, undefined, 0.7);
+  buttonBox(sctx, d.innerX, ry, third, wh, S, { on: marked, hover: hoverAt(d.innerX, ry, third, wh) });
+  drawSquareIcon(sctx, "battle", d.innerX, ry, third, wh, marked, undefined, 0.7);
   hotspots.push({ x: d.innerX, y: ry, w: third, h: wh, fn: () => attackNearest() });
   touchButtons.push({ x: d.innerX, y: ry, w: third, h: wh });
 
-  sctx.font = `bold ${Math.round(wh * 0.42)}px 'Courier New',monospace`;
   const chx = d.innerX + third + gap;
   const chatOn = chatInput().isOpen();
-  buttonBox(sctx, chx, ry, third, wh, S, {
-    on: chatOn, face: chatOn ? "rgba(202,162,58,.92)" : undefined,
-    accent: chatOn ? CHROME.goldText : undefined,
-  });
-  sctx.fillStyle = chatOn ? "#201a10" : "#e9e2c8";
-  sctx.fillText("CHAT", chx + third / 2, ry + wh / 2);
+  buttonBox(sctx, chx, ry, third, wh, S, { on: chatOn, hover: hoverAt(chx, ry, third, wh) });
+  ink("CHAT", chx + third / 2, ry + wh / 2, wh * 0.42, inkOf(chatOn));
   /* Unread rides here on the desktop, where there is no reveal button to hang
    * it on — same pip, same rule: only a person speaking lights it. */
   unreadPip(sctx, chx + third, ry, wh);
@@ -2461,12 +2507,8 @@ function drawDockControls(d: DockLayout, top: number): void {
 
   const ex = chx + third + gap;
   const editing = hudEditing();
-  buttonBox(sctx, ex, ry, third, wh, S, {
-    on: editing, face: editing ? "rgba(202,162,58,.92)" : undefined,
-    accent: editing ? CHROME.goldText : undefined,
-  });
-  sctx.fillStyle = editing ? "#201a10" : "#e9e2c8";
-  sctx.fillText(editing ? "DONE" : "EDIT", ex + third / 2, ry + wh / 2);
+  buttonBox(sctx, ex, ry, third, wh, S, { on: editing, hover: hoverAt(ex, ry, third, wh) });
+  ink(editing ? "DONE" : "EDIT", ex + third / 2, ry + wh / 2, wh * 0.42, inkOf(editing));
   hotspots.push({ x: ex, y: ry, w: third, h: wh, fn: () => {
     toggleHudLock();
     flash(hudLocked() ? "slots locked" : "click a slot to bind it", "#8ab6ff");
@@ -2480,6 +2522,14 @@ const HOTBAR_SLOT = 30;
 /** Slots per row on a desktop hotbar. */
 const HOTBAR_ROW_MAX = 12;
 
+/** Rows of shortcuts on a big screen. */
+const hotbarRows = (): number => Math.max(1, Math.ceil(actionSlotCount() / HOTBAR_ROW_MAX));
+
+/** Where the row of shortcuts begins, on a big screen. */
+function hotbarTop(): number {
+  return Math.round(screen.height - (hotbarRows() * (HOTBAR_SLOT + 4) + 8) * scale);
+}
+
 /** The action bar, across the foot of the map. */
 function drawHotbar(): void {
   const S = scale;
@@ -2487,7 +2537,7 @@ function drawHotbar(): void {
   const gap = 4 * S;
   const n = actionSlotCount();
   /* Split into EVEN rows rather than filling twelve and leaving a stub. */
-  const rows = Math.max(1, Math.ceil(n / HOTBAR_ROW_MAX));
+  const rows = hotbarRows();
   const perRow = Math.ceil(n / rows);
   const mapW = screen.width - sidebarW;
   const bottom = Math.round(screen.height - slot - 8 * S);
@@ -2555,6 +2605,9 @@ function deckBar(kind: BarKind, x: number, y: number, w: number, h: number, frac
   });
 }
 
+/** The unit the phone's own buttons are drawn in: a fingertip is 32 of a frame's pixels. */
+const deckUnit = (d: MobileLayout): number => d.u / 44;
+
 /** The portrait-phone deck. See ui/mobile.ts for why it is shaped like this. */
 function drawDeck(): void {
   const ctx = sctx;
@@ -2567,9 +2620,9 @@ function drawDeck(): void {
   const hair = Math.max(1, Math.round(u * 0.025));
 
   // --- plates. Opaque, because a translucent one still reads as world -------
-  ctx.fillStyle = "rgba(10,8,5,.96)";
+  ctx.fillStyle = CHROME.plate;
   ctx.fillRect(0, 0, screen.width, d.topH);
-  const edge = "rgba(202,162,58,.32)";
+  const edge = "#8a6a26";
   if (d.landscape) {
     /* Sideways the chrome runs down the sides, so the map keeps the full height
      * it has — the axis this orientation is short of. */
@@ -2596,14 +2649,14 @@ function drawDeck(): void {
   const zoneW = Math.max(1, zoneEnd(d) - d.info.x - markBox - d.gap);
   hudText(h, zone, d.info.x, d.info.y + d.info.h / 2, u * 0.27, "#cfe8d2", "left", true, zoneW);
   if (logoutBlocked(P.dead)) {
-    ctx.font = hudFont(u * 0.27, true);
+    ctx.font = hudFont(u * 0.27);
     const shown = Math.min(ctx.measureText(zone).width, zoneW);
     drawSquareIcon(ctx, "battle", d.info.x + shown + d.gap, d.info.y + (d.info.h - markBox) / 2,
       markBox, markBox, false, undefined, 1);
   }
   const tp = `TP ${P.taskPoints}`;
   hudText(h, tp, d.purse.x + d.purse.w, d.purse.y + d.purse.h / 2, u * 0.25, "#9ad0ff", "right", true);
-  ctx.font = `bold ${Math.round(u * 0.25)}px 'Courier New',monospace`;
+  ctx.font = hudFont(u * 0.25);
   const tpW = ctx.measureText(tp).width + u * 0.4;
   const coin = itemSprite("goldCoin");
   const cs = Math.max(1, Math.round(u * 0.3));
@@ -2658,14 +2711,17 @@ function drawDeck(): void {
   const editing = hudEditing();
   const anyOpen = DECK_TABS.some((k) => hasWindow(k as PanelKind));
   const mOn = deckMenu || anyOpen;
-  buttonBox(ctx, d.menu.x, d.menu.y, d.menu.w, d.menu.h, scale, {
-    on: mOn, face: mOn ? "rgba(202,162,58,.92)" : undefined, accent: mOn ? CHROME.goldText : undefined,
-  });
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = mOn ? "#201a10" : "#e9e2c8";
-  ctx.font = `bold ${Math.round(d.menu.h * 0.5)}px 'Courier New',monospace`;
-  ctx.fillText(deckMenu ? "\u00d7" : "\u2261", d.menu.x + d.menu.w / 2, d.menu.y + d.menu.h / 2);
+  const S = deckUnit(d);
+  buttonBox(ctx, d.menu.x, d.menu.y, d.menu.w, d.menu.h, S, { on: mOn });
+  if (deckMenu) ink("\u00d7", d.menu.x + d.menu.w / 2, d.menu.y + d.menu.h / 2, u * 0.5, CHROME.goldText);
+  else {
+    // three bars: the same sign on every phone
+    const bw = Math.round(u * 0.42), bh = Math.max(2, Math.round(u * 0.07));
+    ctx.fillStyle = inkOf(mOn);
+    for (let i = -1; i <= 1; i++) {
+      ctx.fillRect(Math.round(d.menu.x + (d.menu.w - bw) / 2), Math.round(d.menu.y + d.menu.h / 2 + i * bh * 2 - bh / 2), bw, bh);
+    }
+  }
   /* Unread chat rides on the reveal button rather than on a chat button of its
    * own. There is no permanent chat button — the log is the way in — so this
    * is the only control that is always on screen and can carry the count. */
@@ -2676,11 +2732,8 @@ function drawDeck(): void {
   /* Chase, drawn as a lit STATE rather than a press. Red for pursuit and blue for holding ground,
    * the same language the stance chip uses: red is committed, blue is careful. */
   const onChase = chasing();
-  buttonBox(ctx, d.chase.x, d.chase.y, d.chase.w, d.chase.h, scale, {
-    on: onChase, face: onChase ? "rgba(150,58,48,.92)" : undefined,
-  });
-  drawSquareIcon(ctx, onChase ? "chase" : "stand", d.chase.x, d.chase.y, d.chase.w, d.chase.h,
-    onChase, chaseTint(onChase), 0.66);
+  buttonBox(ctx, d.chase.x, d.chase.y, d.chase.w, d.chase.h, S, { on: onChase });
+  drawSquareIcon(ctx, onChase ? "chase" : "stand", d.chase.x, d.chase.y, d.chase.w, d.chase.h, onChase, undefined, 0.66);
   hotspots.push({ ...d.chase, fn: () => { if (!editing) toggleChase(); } });
   touchButtons.push({ ...d.chase });
 
@@ -2688,26 +2741,22 @@ function drawDeck(): void {
    * word for "attack the nearest thing" that reads at this size, and the glyph is the one every
    * Tibia client already uses. */
   const marked = P.target?.kind === "mob";
-  buttonBox(ctx, d.atk.x, d.atk.y, d.atk.w, d.atk.h, scale, {
-    on: marked, face: marked ? "rgba(150,58,48,.92)" : undefined,
-  });
-  drawSquareIcon(ctx, "atk", d.atk.x, d.atk.y, d.atk.w, d.atk.h, marked, undefined, 0.66);
+  if (!centred(ctx, marked ? "ui-attack-button-down" : "ui-attack-button", d.atk.x + d.atk.w / 2, d.atk.y + d.atk.h / 2,
+    Math.max(1, Math.floor(Math.min(d.atk.w, d.atk.h) / 48)) / 2)) {
+    buttonBox(ctx, d.atk.x, d.atk.y, d.atk.w, d.atk.h, S, { on: marked });
+    drawSquareIcon(ctx, "atk", d.atk.x, d.atk.y, d.atk.w, d.atk.h, marked, undefined, 0.66);
+  }
   hotspots.push({ ...d.atk, fn: () => { if (!editing) attackNearest(); } });
   touchButtons.push({ ...d.atk });
 
   /* The white skull: do I mean to fight other PLAYERS? */
   const armed = pvpArmed();
-  buttonBox(ctx, d.skull.x, d.skull.y, d.skull.w, d.skull.h, scale, {
-    on: armed, face: armed ? "rgba(150,58,48,.92)" : undefined,
-  });
+  buttonBox(ctx, d.skull.x, d.skull.y, d.skull.w, d.skull.h, S, { on: armed });
   skullButtonIcon(ctx, d.skull.x, d.skull.y, d.skull.w, d.skull.h, armed);
   hotspots.push({ ...d.skull, fn: () => { if (!editing) togglePvpSwitch(); } });
   touchButtons.push({ ...d.skull });
 
-  const bowOn = P.eq.weapon ? !!ITEMS[P.eq.weapon].bow : false;
-  hudBtn(d.swap.x, d.swap.y, d.swap.w, d.swap.h, bowOn ? "\u2192MELEE" : "\u2192BOW", false, () => {
-    if (!editing) swapWeapon(game);
-  });
+  drawSwap(d.swap.x, d.swap.y, d.swap.w, d.swap.h, S, () => { if (!editing) swapWeapon(game); });
   drawMinimapAt(h, game, P, d.minimap.x, d.minimap.y, d.minimap.w);
   touchButtons.push({ ...d.minimap });
   hotspots.push({
@@ -2722,21 +2771,21 @@ function drawDeck(): void {
      * from the lowest cell rather than assumed, so the plate cannot drift out
      * of step with the layout the way a hard-coded `2 *` would. */
     const lowest = Math.max(d.edit.y + d.edit.h, d.chat.y + d.chat.h, r0.y + r0.h);
-    ctx.fillStyle = "rgba(10,8,5,.92)";
+    ctx.fillStyle = CHROME.plate;
     ctx.fillRect(d.mapLeft, d.topH, Math.max(1, d.mapRight - d.mapLeft), lowest - d.topH + d.gap);
+    ctx.fillStyle = edge;
+    ctx.fillRect(d.mapLeft, lowest + d.gap, Math.max(1, d.mapRight - d.mapLeft), hair);
     d.tabs.forEach((r, i) => {
       const kind = DECK_TABS[i] as PanelKind;
       const on = panelOn(kind);
       if (kind === "bag") bagButtons.push({ ...r });
-      buttonBox(ctx, r.x, r.y, r.w, r.h, scale, {
-        on, face: on ? "rgba(202,162,58,.92)" : undefined, accent: on ? CHROME.goldText : undefined,
-      });
+      buttonBox(ctx, r.x, r.y, r.w, r.h, S, { on });
       /* Nudged up by a hair: these are the only glyphs with a word underneath
        * them, so centring on the box would centre the PAIR too low. */
       drawSquareIcon(ctx, DECK_TABS[i], r.x, r.y, r.w, r.h, on,
         undefined, 0.7, -u * 0.09);
       hudText(h, DECK_TABS[i] === "companion" ? "friend" : DECK_TABS[i], r.x + r.w / 2, r.y + r.h - u * 0.13, u * 0.17,
-        on ? "#201a10" : "rgba(233,226,200,.75)", "center", false, r.w - u * 0.08);
+        inkOf(on), "center", false, r.w - u * 0.08);
       hotspots.push({ x: r.x, y: r.y, w: r.w, h: r.h, fn: () => { togglePanel(kind); deckMenu = false; } });
       touchButtons.push({ ...r });
     });
@@ -2745,12 +2794,8 @@ function drawDeck(): void {
      * cannot: a quiet world with no log to tap. */
     const cr = d.chat;
     const chatOpen = chatInput().isOpen();
-    buttonBox(ctx, cr.x, cr.y, cr.w, cr.h, scale, {
-      on: chatOpen, face: chatOpen ? "rgba(202,162,58,.92)" : undefined,
-      accent: chatOpen ? CHROME.goldText : undefined,
-    });
-    hudText(h, "CHAT", cr.x + cr.w / 2, cr.y + cr.h / 2, u * 0.24,
-      chatOpen ? "#201a10" : "rgba(233,226,200,.85)", "center", true, cr.w - u * 0.08);
+    buttonBox(ctx, cr.x, cr.y, cr.w, cr.h, S, { on: chatOpen });
+    hudText(h, "CHAT", cr.x + cr.w / 2, cr.y + cr.h / 2, u * 0.24, inkOf(chatOpen), "center", true, cr.w - u * 0.08);
     hotspots.push({ x: cr.x, y: cr.y, w: cr.w, h: cr.h, fn: () => {
       deckMenu = false;
       if (chatInput().isOpen()) closeChat(); else openChat();
@@ -2761,12 +2806,8 @@ function drawDeck(): void {
      * the combat controls: you bind a slot once, and you toggle pursuit
      * mid-fight, so the rare control is the one that moves. */
     const er = d.edit;
-    buttonBox(ctx, er.x, er.y, er.w, er.h, scale, {
-      on: editing, face: editing ? "rgba(202,162,58,.92)" : undefined,
-      accent: editing ? CHROME.goldText : undefined,
-    });
-    hudText(h, editing ? "DONE" : "EDIT", er.x + er.w / 2, er.y + er.h / 2, u * 0.24,
-      editing ? "#201a10" : "rgba(233,226,200,.85)", "center", true, er.w - u * 0.08);
+    buttonBox(ctx, er.x, er.y, er.w, er.h, S, { on: editing });
+    hudText(h, editing ? "DONE" : "EDIT", er.x + er.w / 2, er.y + er.h / 2, u * 0.24, inkOf(editing), "center", true, er.w - u * 0.08);
     hotspots.push({ x: er.x, y: er.y, w: er.w, h: er.h, fn: () => {
       toggleHudLock();
       flash(hudLocked() ? "slots locked" : "tap a slot to bind it", "#8ab6ff");
@@ -2776,12 +2817,8 @@ function drawDeck(): void {
     /* And LOOK, the third mode on this row. */
     const lr = d.look;
     const looking = ui.lookMode;
-    buttonBox(ctx, lr.x, lr.y, lr.w, lr.h, scale, {
-      on: looking, face: looking ? "rgba(90,161,232,.85)" : undefined,
-      accent: looking ? "#cfe8ff" : undefined,
-    });
-    hudText(h, "LOOK", lr.x + lr.w / 2, lr.y + lr.h / 2, u * 0.24,
-      looking ? "#0b2036" : "rgba(233,226,200,.85)", "center", true, lr.w - u * 0.08);
+    buttonBox(ctx, lr.x, lr.y, lr.w, lr.h, S, { on: looking });
+    hudText(h, "LOOK", lr.x + lr.w / 2, lr.y + lr.h / 2, u * 0.24, looking ? "#8fd0ff" : inkOf(false), "center", true, lr.w - u * 0.08);
     hotspots.push({ x: lr.x, y: lr.y, w: lr.w, h: lr.h, fn: () => {
       deckMenu = false;
       ui.lookMode = !ui.lookMode;
@@ -2794,10 +2831,7 @@ function drawDeck(): void {
      * A gear rather than a word — the row has spent its words already. */
     const orr = d.opts;
     const optOpen = hasWindow("options");
-    buttonBox(ctx, orr.x, orr.y, orr.w, orr.h, scale, {
-      on: optOpen, face: optOpen ? "rgba(202,162,58,.92)" : undefined,
-      accent: optOpen ? CHROME.goldText : undefined,
-    });
+    buttonBox(ctx, orr.x, orr.y, orr.w, orr.h, S, { on: optOpen });
     drawSquareIcon(ctx, "options", orr.x, orr.y, orr.w, orr.h, optOpen, undefined, 0.6);
     hotspots.push({ x: orr.x, y: orr.y, w: orr.w, h: orr.h, fn: () => {
       deckMenu = false;
@@ -2821,8 +2855,7 @@ function drawDeck(): void {
     for (const [i, c] of cells.entries()) {
       const mid = i === 1;
       const can = i === 0 ? n > ACTION_SLOTS_MIN : n < ACTION_SLOTS_MAX;
-      buttonBox(ctx, c.x, kb.y, c.w, kb.h, scale,
-        mid ? { face: "rgba(16,26,24,.9)" } : {});
+      buttonBox(ctx, c.x, kb.y, c.w, kb.h, S, mid ? { on: true } : { off: !can });
       hudText(h, mid ? `${n} HOTKEYS` : i === 0 ? `\u2212${ACTION_SLOT_STEP}` : `+${ACTION_SLOT_STEP}`,
         c.x + c.w / 2, kb.y + kb.h / 2, u * 0.26,
         mid ? "#e9e2c8" : can ? "#e9e2c8" : "rgba(233,226,200,.3)",
@@ -2839,19 +2872,14 @@ function drawDeck(): void {
   const side = activeStrip();
   if (side) {
     const gr = stripHandle(d, side);
-    buttonBox(ctx, gr.x, gr.y, gr.w, gr.h, scale, { face: "rgba(28,22,12,.96)", accent: CHROME.gold });
+    buttonBox(ctx, gr.x, gr.y, gr.w, gr.h, S, { accent: CHROME.gold });
     ctx.fillStyle = "#e8c06a";
     const dot = Math.max(1, Math.round(u * 0.045));
     for (let i = -1; i <= 1; i++) {
       ctx.fillRect(Math.round(gr.x + gr.w / 2 - dot / 2),
         Math.round(gr.y + gr.h / 2 + i * dot * 3), dot, dot);
     }
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = "#ffe9a8";
-    ctx.font = `bold ${Math.round(u * 0.3)}px 'Courier New',monospace`;
-    ctx.fillText(stripAway ? "\u25c0" : "\u25b6", gr.x + gr.w / 2, gr.y + gr.h * (stripAway ? 0.2 : 0.2));
-    ctx.fillText(stripAway ? "\u25c0" : "\u25b6", gr.x + gr.w / 2, gr.y + gr.h * 0.8);
+    for (const at of [0.2, 0.8]) ink(stripAway ? "\u25c0" : "\u25b6", gr.x + gr.w / 2, gr.y + gr.h * at, u * 0.3, CHROME.goldText);
     hotspots.push({ ...gr, fn: () => { stripAway = !stripAway; } });
     touchButtons.push({ x: gr.x, y: gr.y, w: gr.w, h: gr.h });
   }
@@ -2880,31 +2908,19 @@ function drawChatLog(): void {
   const typing = chatInput().isOpen();
   const bottom = typing
     ? Math.min(deck.on ? deck.deckY : screen.height, chatInput().topCss() * dpr) - pad
-    : (deck.on ? deck.deckY : screen.height - Math.round(HOTBAR_SLOT * S * 1.6)) - pad;
-
-  vctx.save();
-  vctx.setTransform(1, 0, 0, 1, 0, 0);
-  sctx.font = `bold ${size}px 'Courier New',monospace`;
-  sctx.textAlign = "left";
-  sctx.textBaseline = "alphabetic";
+    : (deck.on ? deck.deckY : hotbarTop()) - pad;
 
   let y = bottom - (lines.length - 1) * lh;
   const top = y - lh;
   for (const l of lines) {
     const a = lineAlpha(l);
     if (a > 0) {
-      const text = fitLine(formatLine(l), maxW, size);
-      sctx.globalAlpha = a * 0.85;
-      sctx.fillStyle = "#000";
-      sctx.fillText(text, left + 1, y + 1);
       sctx.globalAlpha = a;
-      sctx.fillStyle = l.color;
-      sctx.fillText(text, left, y);
+      ink(fitLine(formatLine(l), maxW, size), left, y - size * 0.36, size, l.color, "left", "rgba(0,0,0,.85)");
     }
     y += lh;
   }
   sctx.globalAlpha = 1;
-  vctx.restore();
 
   // The block itself is the affordance — see the comment above.
   if (!typing) {
@@ -2917,9 +2933,11 @@ function drawChatLog(): void {
 
 /** Trim a line to the width available, with an ellipsis when it will not fit. */
 function fitLine(text: string, maxW: number, size: number): string {
-  const perChar = size * 0.6; // monospace: one measure would do, but this is a hot path
-  const fits = Math.max(4, Math.floor(maxW / perChar));
-  return text.length <= fits ? text : text.slice(0, fits - 1) + "\u2026";
+  sctx.font = hudFont(size);
+  if (sctx.measureText(text).width <= maxW) return text;
+  let n = text.length;
+  while (n > 4 && sctx.measureText(`${text.slice(0, n)}\u2026`).width > maxW) n--;
+  return `${text.slice(0, n)}\u2026`;
 }
 
 /** CSS height of the canvas, for turning device px back into layout px. */
@@ -2942,11 +2960,6 @@ function drawSquareIcon(
   const gs = Math.max(ICON_SRC, Math.floor((Math.min(bw, bh) * fill) / ICON_SRC) * ICON_SRC);
   drawControlIcon(ctx, icon, Math.round(bx + (bw - gs) / 2), Math.round(by + (bh - gs) / 2 + dy),
     gs, on, tint);
-}
-
-/** What colour the chase figure is drawn in. */
-function chaseTint(on: boolean): string {
-  return on ? "#ffe9e4" : "#8ab6ff";
 }
 
 /** The white-skull switch, drawn the same way on the column and on the deck. */
@@ -2978,11 +2991,7 @@ function unreadPip(ctx: CanvasRenderingContext2D, rx: number, ry: number, u: num
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.fillStyle = "#e1483b";
   ctx.fill();
-  ctx.fillStyle = "#fff";
-  ctx.font = `bold ${Math.round(r * 1.3)}px 'Courier New',monospace`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(n > 9 ? "9+" : String(n), cx, cy + 1);
+  ink(n > 9 ? "9+" : String(n), cx, cy, r * 1.3, "#fff", "center", "");
 }
 
 /** The long-press menu, hanging off the finger on whichever side has room. */
@@ -2993,7 +3002,7 @@ function drawContextMenu(): void {
   const rowH = Math.round((deck.on ? deck.u : 22 * S) * 0.9);
   const pad = Math.round(rowH * 0.34);
   const font = Math.round(rowH * 0.4);
-  sctx.font = `bold ${font}px 'Courier New',monospace`;
+  sctx.font = hudFont(font);
   let wid = 0;
   for (const e of cm.entries) wid = Math.max(wid, sctx.measureText(e.label).width);
   const w = Math.round(wid + pad * 2);
@@ -3010,8 +3019,6 @@ function drawContextMenu(): void {
   popupFrame(sctx, x, y, w, h, S);
 
   cm.rects = [];
-  sctx.textAlign = "left";
-  sctx.textBaseline = "middle";
   cm.entries.forEach((e, i) => {
     const ry = y + i * rowH;
     if (i > 0) {
@@ -3020,9 +3027,11 @@ function drawContextMenu(): void {
     }
     // A disabled entry is dim, not hidden: it teaches the shape of the menu
     // the player will eventually have, and says why when pressed.
-    sctx.fillStyle = e.enabled ? "#e9e2c8" : "rgba(233,226,200,.32)";
-    sctx.font = `bold ${font}px 'Courier New',monospace`;
-    sctx.fillText(e.label, x + pad, ry + rowH / 2);
+    if (e.enabled && hoverAt(x, ry, w, rowH)) {
+      sctx.fillStyle = "rgba(255,233,168,.14)";
+      sctx.fillRect(x + pad / 2, ry, w - pad, rowH);
+    }
+    ink(e.label, x + pad, ry + rowH / 2, font, e.enabled ? "#ffe9a8" : "rgba(233,226,200,.4)", "left");
     cm.rects.push({ x, y: ry, w, h: rowH, i });
     touchButtons.push({ x, y: ry, w, h: rowH });
   });
@@ -3055,9 +3064,9 @@ function drawTouchControls(): void {
   }
 
   // --- panel-button column (group "panels"), collapsible behind a ≡ button ---
-  const pbtns: [string, string, PanelKind][] = [
-    ["Build", "B", "build"], ["Skills", "K", "skills"], ["Equip", "E", "equip"], ["Bag", "I", "bag"], ["Quest", "Q", "quest"],
-    ["Map", "M", "map"], ["Ship", "H", "ship"], ["Friend", "P", "companion"], ["Options", "O", "options"],
+  const pbtns: [string, PanelKind & ControlIcon][] = [
+    ["Build", "build"], ["Skills", "skills"], ["Equip", "equip"], ["Bag", "bag"], ["Quest", "quest"],
+    ["Map", "map"], ["Ship", "ship"], ["Friend", "companion"], ["Options", "options"],
   ];
   const menuOpen = !docked && (hudMenuOpen() || editing);
   const togH = bs * 0.5;
@@ -3067,16 +3076,16 @@ function drawTouchControls(): void {
   const colW = menuOpen ? 2 * bs + gap : bs;
   if (!docked) {
     const panelPos = placeHud("panels", colW, colH, sw, sh);
-    const anyOpen = pbtns.some(([, , k]) => hasWindow(k));
+    const anyOpen = pbtns.some(([, k]) => hasWindow(k));
     hudBtn(panelPos.x, panelPos.y, bs, togH, menuOpen ? "≡ ×" : "≡", !menuOpen && anyOpen, () => {
       if (!editing) toggleHudMenu();
     });
     if (menuOpen) {
-      pbtns.forEach(([label, glyph, panel], i) => {
+      pbtns.forEach(([label, panel], i) => {
         const bx = panelPos.x + Math.floor(i / perCol) * (bs + gap);
         const by = panelPos.y + togH + gap + (i % perCol) * (bs + gap);
         if (panel === "bag") bagButtons.push({ x: bx, y: by, w: bs, h: bs });
-        tButton(bx, by, bs, label, glyph, panelOn(panel), () => togglePanel(panel));
+        tButton(bx, by, bs, label, panel, panelOn(panel), () => togglePanel(panel));
       });
     }
     if (editing) drawGroupGrip("panels", panelPos.x, panelPos.y, colW, colH);
@@ -3098,13 +3107,12 @@ function drawTouchControls(): void {
   if (!docked) {
     const swW = bs * 1.15, swH = bs * 0.62;
     const swapPos = placeHud("swap", swW, swH, sw, sh);
-    const bowOn = P.eq.weapon ? !!ITEMS[P.eq.weapon].bow : false;
-    hudBtn(swapPos.x, swapPos.y, swW, swH, bowOn ? "→MELEE" : "→BOW", false, () => { if (!editing) swapWeapon(game); });
+    drawSwap(swapPos.x, swapPos.y, swW, swH, scale, () => { if (!editing) swapWeapon(game); });
     if (editing) drawGroupGrip("swap", swapPos.x, swapPos.y, swW, swH);
   }
 
-  // --- lock / edit toggle: sits just above the vitals (HP) frame ---
-  const vw = 190 * scale * u, vh = 54 * scale * u;
+  // --- lock / edit toggle: sits beside the vitals (HP) frame ---
+  const vw = VITALS_W * VITALS_FLOAT * scale * u, vh = VITALS_H * VITALS_FLOAT * scale * u;
   const vp = docked
     ? { x: m, y: sh - vh - m }   // no floating vitals with a column; anchor LOCK HUD bottom-left
     : placeHud("vitals", vw, vh, sw, sh);
@@ -3116,7 +3124,8 @@ function drawTouchControls(): void {
     const lockW = bs * 1.6, lockH = bs * 0.5;
     const gripClear = bs * 0.34 + 6 * scale; // leave room for the vitals drag grip in edit mode
     const lockX = clamp(vp.x, m, sw - lockW - m);
-    const lockY = clamp(vp.y - lockH - gripClear, m, sh - lockH - m);
+    // on the side of the panel that has room: under one at the top, over one at the foot
+    const lockY = clamp(vp.y < sh / 2 ? vp.y + vh + 4 * scale : vp.y - lockH - gripClear, m, sh - lockH - m);
     hudBtn(lockX, lockY, lockW, lockH, editing ? "LOCK HUD" : "EDIT HUD", editing, () => {
       toggleHudLock();
       flash(hudLocked() ? "HUD locked" : "HUD unlocked — drag handles, tap slots", "#8ab6ff");
@@ -3136,11 +3145,7 @@ function drawTouchControls(): void {
       hudBtn(ex, rowY, sq, btnH, "\u2212", false, () => { stepHudUserScale(-1); saveHudLayout(); });
       ex += sq + gap;
       slotCell(sctx, ex, rowY, pctW, btnH, scale, { face: "rgba(16,26,24,.85)" });
-      sctx.textAlign = "center";
-      sctx.textBaseline = "middle";
-      sctx.fillStyle = "#e9e2c8";
-      sctx.font = `bold ${Math.round(btnH * 0.42)}px 'Courier New',monospace`;
-      sctx.fillText(`${Math.round(u * 100)}%`, ex + pctW / 2, rowY + btnH / 2);
+      ink(`${Math.round(u * 100)}%`, ex + pctW / 2, rowY + btnH / 2, btnH * 0.42, "#e9e2c8");
       ex += pctW + gap;
       hudBtn(ex, rowY, sq, btnH, "+", false, () => { stepHudUserScale(1); saveHudLayout(); });
       ex += sq + gap;
@@ -3174,25 +3179,17 @@ function drawTouchControls(): void {
     hudBtn(px3, rowY, sq, btnH, "\u2212", false, () => stepHotkeyRows(-1), n <= ACTION_SLOTS_MIN);
     px3 += sq + gap;
     slotCell(sctx, px3, rowY, countW, btnH, scale, { face: "rgba(16,26,24,.85)" });
-    sctx.textAlign = "center";
-    sctx.textBaseline = "middle";
-    sctx.fillStyle = "#e9e2c8";
-    sctx.font = `bold ${Math.round(btnH * 0.42)}px 'Courier New',monospace`;
-    sctx.fillText(`${n} KEYS`, px3 + countW / 2, rowY + btnH / 2);
+    ink(`${n} KEYS`, px3 + countW / 2, rowY + btnH / 2, btnH * 0.42, "#e9e2c8");
     px3 += countW + gap;
     hudBtn(px3, rowY, sq, btnH, "+", false, () => stepHotkeyRows(1), n >= ACTION_SLOTS_MAX);
 
     /* The hint names only what is actually on screen. "Drag handles" with the
      * column up would be pointing at handles that are not there. */
     const hy = clamp(rowY + btnH + gap, m, sh - m);
-    sctx.textAlign = "center";
-    sctx.textBaseline = "middle";
-    sctx.fillStyle = "rgba(207,232,210,.85)";
-    sctx.font = `${Math.round(9 * scale)}px 'Courier New',monospace`;
-    sctx.fillText(docked
+    ink(docked
       ? `click a slot to bind \u00b7 \u00b1${ACTION_SLOT_STEP} hotkeys`
       : `drag handles \u00b7 click a slot to bind \u00b7 \u00b1${ACTION_SLOT_STEP} hotkeys`,
-      sw / 2, hy);
+      sw / 2, hy, 9 * scale, "#dfeadb", "center", "rgba(0,0,0,.85)");
   }
 }
 
@@ -3259,11 +3256,7 @@ function drawAssignPicker(): void {
   const h = 26 * S + shown * rowH + 10 * S;
   const x = (mapW - w) / 2, y = (sh - h) / 2;
   popupFrame(ctx, x, y, w, h, S, "rgba(16,20,24,.97)");
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = "#ffe9a8";
-  ctx.font = `bold ${Math.round(11 * S)}px 'Courier New',monospace`;
-  ctx.fillText(`Bind slot ${slotIdx + 1}`, x + w / 2, y + 14 * S);
+  ink(`Bind slot ${slotIdx + 1}`, x + w / 2, y + 14 * S, 11 * S, CHROME.goldText);
   let ry = y + 26 * S;
   /* Published for the pointer handlers, which run long before this does. The
    * body is the row area only — the title is not draggable, so a press there
@@ -3281,12 +3274,8 @@ function drawAssignPicker(): void {
       : 9 * S;
     const sx = x + w - sbw - 4 * S;
     const arrow = (dir: -1 | 1, ay: number, can: boolean): void => {
-      buttonBox(ctx, sx, ay, sbw, sbw, S, { accent: can ? CHROME.gold : undefined });
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = can ? "#ffe9a8" : "rgba(255,233,168,.25)";
-      ctx.font = `bold ${Math.round(6 * S)}px 'Courier New',monospace`;
-      ctx.fillText(dir < 0 ? "\u25B2" : "\u25BC", sx + sbw / 2, ay + sbw / 2);
+      buttonBox(ctx, sx, ay, sbw, sbw, S, { off: !can });
+      ink(dir < 0 ? "\u25B2" : "\u25BC", sx + sbw / 2, ay + sbw / 2, 6 * S, can ? "#ffe9a8" : "rgba(255,233,168,.25)");
       if (can) hotspots.push({ x: sx, y: ay, w: sbw, h: sbw, fn: () => { assignScroll += dir; } });
     };
     const trackH = shown * rowH;
@@ -3323,16 +3312,10 @@ function drawAssignPicker(): void {
       tx0 = rx + 6 * S + box + 8 * S;
     }
 
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = live ? "#f3eedd" : "rgba(243,238,221,.45)";
-    ctx.font = `bold ${Math.round(9 * S)}px 'Courier New',monospace`;
-    ctx.fillText(r.label, tx0, ry + rowH * 0.4);
+    ink(r.label, tx0, ry + rowH * 0.38, 9 * S, live ? "#f3eedd" : "rgba(243,238,221,.45)", "left");
     /* Charges in green when there are some. The number is the whole reason
      * this line exists and it was the same grey as the word "none". */
-    ctx.fillStyle = live ? "#9fe8a8" : "rgba(220,214,190,.35)";
-    ctx.font = `${Math.round(7 * S)}px 'Courier New',monospace`;
-    ctx.fillText(r.sub, tx0, ry + rowH * 0.72);
+    ink(r.sub, tx0, ry + rowH * 0.7, 7 * S, live ? "#9fe8a8" : "rgba(220,214,190,.35)", "left");
     const yy = ry, fn = r.fn;
     hotspots.push({ x: rx, y: yy + 2 * S, w: rw, h: rh, fn });
     ry += rowH;
@@ -3356,6 +3339,8 @@ function overTouchButton(sx: number, sy: number): boolean {
 
 /* ---------------- main loop ---------------- */
 
+const READY_WAIT_MS = 8000;
+
 function frame(now: number): void {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
@@ -3365,7 +3350,16 @@ function frame(now: number): void {
   render();
   requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
+
+/** The map the player stands on, the painted interface and the letters: the game begins
+ *  when they are all here, or after a few seconds without what is missing. */
+export const ready: Promise<void> = (async () => {
+  const until = performance.now() + READY_WAIT_MS;
+  await Promise.race([painted, new Promise((late) => setTimeout(late, READY_WAIT_MS))]);
+  while (!pictureOf(game.current) && performance.now() < until) await new Promise((soon) => setTimeout(soon, 30));
+  last = performance.now();
+  requestAnimationFrame(frame);
+})();
 
 /** Shown when Ctrl+L cannot get the save to the database; the save stays kept in the browser. */
 const SAVE_FAILED = "Could not save to the server. Try again in a moment.";

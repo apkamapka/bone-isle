@@ -26,6 +26,7 @@ import { fogSight, leadsTo, placeOf, shipAboard } from "../systems/sea.ts";
 import { sinceLightning, skyOver } from "../systems/sky.ts";
 import { isAttuned } from "../systems/tower.ts";
 import { gatherPoint, targetPoint } from "../tick/targets.ts";
+import { worldText } from "../ui/font.ts";
 import { drawControlIcon, ICON_SRC } from "../ui/icons.ts";
 import { clamp, dist } from "../util.ts";
 import { groundBlocked, lineOfSight } from "../world/collision.ts";
@@ -275,7 +276,10 @@ export function drawWorld(v: View, g: Game, marks: Marks): void {
   drawSparks(ctx, world, cam.x, cam.y);
   if (marks.aiming) drawAim(v, g, marks.aiming);
   drawTargetMarks(v, g);
-  if (marks.walk) {
+  if (marks.walk && pieceInfo("ui-click")) {
+    const frame = Math.floor((0.5 - marks.walk.t) * 12);
+    if (frame < 5) mark(v, "ui-click", marks.walk.x - cam.x - 16, marks.walk.y - cam.y - 16, frame);
+  } else if (marks.walk) {
     const a = marks.walk.t / 0.5;
     ctx.strokeStyle = `rgba(255,255,255,${a})`;
     ctx.lineWidth = 2;
@@ -398,19 +402,23 @@ function bubble(v: View, id: number, x: number, y: number): void {
   const sx = Math.round(x - v.cam.x);
   const sy = Math.round(y - v.cam.y);
   ctx.globalAlpha = Math.min(1, b.t / 0.5);
-  ctx.font = "bold 12px 'Courier New',monospace";
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#000";
-  ctx.fillText(b.text, sx + 1, sy + 1);
-  ctx.fillStyle = b.color;
-  ctx.fillText(b.text, sx, sy);
+  worldText(ctx, b.text, sx, sy, b.color);
   ctx.globalAlpha = 1;
+}
+
+/** One of the painted marks on a square; false when no pack has brought them. */
+function mark(v: View, name: string, x: number, y: number, frame = 0): boolean {
+  const at = pieceInfo(name);
+  if (!at) return false;
+  v.ctx.drawImage(piece(name, frame % (at.frames ?? 1))!, Math.round(x), Math.round(y));
+  return true;
 }
 
 /** Brackets around the tile of whoever is being fought. */
 function targetBox(v: View, x: number, y: number): void {
   const left = Math.round(x - v.cam.x - TILE / 2);
   const top = Math.round(y - v.cam.y - TILE / 2);
+  if (mark(v, "ui-target", left, top, Math.floor(v.now * 6))) return;
   const brackets = (pad: number, t: number, color: string): void => {
     v.ctx.fillStyle = color;
     const l = left - pad;
@@ -612,14 +620,7 @@ function drawLoot(v: View, world: World, stand: Stand): void {
       const x = Math.round(gi.x - v.cam.x - spr.width / 2);
       const y = Math.round(gi.y - v.cam.y - spr.height + 4);
       ctx.drawImage(spr, x, y);
-      if (gi.n > 1) {
-        ctx.font = "bold 12px monospace";
-        ctx.textAlign = "right";
-        ctx.fillStyle = "#000";
-        ctx.fillText(`${gi.n}`, x + spr.width + 2, y + spr.height + 2);
-        ctx.fillStyle = "#ffe9a8";
-        ctx.fillText(`${gi.n}`, x + spr.width, y + spr.height);
-      }
+      if (gi.n > 1) worldText(ctx, `${gi.n}`, x + spr.width, y + spr.height, "#ffe9a8", "right");
       ctx.globalAlpha = 1;
     });
   }
@@ -668,6 +669,7 @@ function drawAim(v: View, g: Game, aim: NonNullable<Marks["aiming"]>): void {
   ctx.globalAlpha = 0.75;
   for (const [dx, dy] of BURST_TILES) {
     if (groundBlocked(g.current, ox + dx, oy + dy)) continue;
+    if (mark(v, legal ? "ui-range-good" : "ui-range-bad", (ox + dx) * TILE - v.cam.x, (oy + dy) * TILE - v.cam.y)) continue;
     ctx.strokeRect((ox + dx) * TILE - v.cam.x + 0.5, (oy + dy) * TILE - v.cam.y + 0.5, TILE - 1, TILE - 1);
   }
   ctx.lineWidth = 2;
@@ -679,8 +681,11 @@ function drawAim(v: View, g: Game, aim: NonNullable<Marks["aiming"]>): void {
 function drawTargetMarks(v: View, g: Game): void {
   const { ctx } = v;
   const P = g.player;
-  const tp = P.target?.kind === "mob" || P.target?.kind === "dummy" ? targetPoint(g) : null;
-  if (tp) {
+  // a creature has its mark at its feet already
+  const painted = !!pieceInfo("ui-target");
+  const tp = (P.target?.kind === "mob" && !painted) || P.target?.kind === "dummy" ? targetPoint(g) : null;
+  if (tp && painted) targetBox(v, tp.x, tp.y - TILE / 2);
+  else if (tp) {
     const sx = Math.round(tp.x - v.cam.x);
     const sy = Math.round(tp.y - v.cam.y);
     ctx.strokeStyle = "#ff5a4a";
@@ -696,7 +701,7 @@ function drawTargetMarks(v: View, g: Game): void {
     }
   }
   const gp = P.gather ? gatherPoint(g) : null;
-  if (gp) {
+  if (gp && !mark(v, "ui-selected", gp.x - v.cam.x - 16, gp.y - v.cam.y - 16)) {
     ctx.strokeStyle = "#8ce06a";
     ctx.lineWidth = 2;
     ctx.strokeRect(Math.round(gp.x - v.cam.x) - 16, Math.round(gp.y - v.cam.y) - 16, TILE, TILE);
@@ -712,12 +717,16 @@ function drawPlacing(v: View, g: Game, at: NonNullable<Marks["placing"]>): void 
   const ok = canPlaceAt(home, at.key, at.tx, at.ty);
   const x = at.tx * TILE - v.cam.x;
   const y = at.ty * TILE - v.cam.y;
-  const a = 0.3 + 0.15 * Math.sin(v.now * 4);
-  ctx.fillStyle = ok ? `rgba(120,230,140,${a})` : `rgba(230,90,70,${a})`;
-  ctx.fillRect(x, y, TILE * n, TILE * n);
-  ctx.strokeStyle = ok ? "rgba(180,255,190,.9)" : "rgba(255,140,120,.9)";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(x + 1, y + 1, TILE * n - 2, TILE * n - 2);
+  if (pieceInfo("ui-range-good")) {
+    for (let i = 0; i < n * n; i++) mark(v, ok ? "ui-range-good" : "ui-range-bad", x + (i % n) * TILE, y + Math.floor(i / n) * TILE);
+  } else {
+    const a = 0.3 + 0.15 * Math.sin(v.now * 4);
+    ctx.fillStyle = ok ? `rgba(120,230,140,${a})` : `rgba(230,90,70,${a})`;
+    ctx.fillRect(x, y, TILE * n, TILE * n);
+    ctx.strokeStyle = ok ? "rgba(180,255,190,.9)" : "rgba(255,140,120,.9)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x + 1, y + 1, TILE * n - 2, TILE * n - 2);
+  }
   const spr = buildingSprite(at.key);
   ctx.globalAlpha = 0.6;
   ctx.drawImage(spr, Math.round(x + (TILE * n - spr.width) / 2), Math.round(y + TILE * n - spr.height));
