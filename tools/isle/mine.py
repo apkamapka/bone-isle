@@ -16,7 +16,6 @@ from mapdraw import TILE
 from nature import WW, cliff
 from packs import Packs
 from paint import Paint
-from rules import STAND_INS
 from shapes import grow, tidy
 
 W, H = 80, 50
@@ -171,7 +170,7 @@ def creatures(m: Land, p: Paint, floor: np.ndarray) -> None:
         if len(spots) < how_many:
             print(f"only {len(spots)} of {how_many} {kind} fit (number {n})")
         for x, y in spots:
-            m.thing(x, y, **{"is": "monster", "kind": STAND_INS.get(kind, kind)})
+            m.thing(x, y, **{"is": "monster", "kind": kind})
             free[y, x] = False
 
 

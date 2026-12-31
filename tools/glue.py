@@ -24,12 +24,17 @@ from names import dashed
 
 ROOT = Path(__file__).resolve().parent.parent
 WIDTH = 1024
+#: Some phones cannot take a taller picture than this.
+HEIGHT = 4096
 
 
 def lay_out(sheet_name: str, pictures: dict[str, tuple[Image.Image, tuple[int, int]]]) -> None:
     """Write a sheet and its index. Every picture comes with the size of one frame."""
-    # Shelves, tallest first.
-    width = max(WIDTH, max(i.width for i, _ in pictures.values()))
+    # Shelves, tallest first; wide enough for a sheet not much taller than broad.
+    widest = max(i.width for i, _ in pictures.values())
+    width = max(WIDTH, widest)
+    while sum(i.width * i.height for i, _ in pictures.values()) > 2 * width * width:
+        width += widest
     pieces: dict[str, dict[str, int]] = {}
     x = y = shelf = 0
     for name, (img, (w, h)) in sorted(pictures.items(), key=lambda p: (-p[1][0].height, p[0])):
@@ -44,6 +49,8 @@ def lay_out(sheet_name: str, pictures: dict[str, tuple[Image.Image, tuple[int, i
             pieces[name]["rows"] = img.height // h
         x += img.width
         shelf = max(shelf, img.height)
+    if y + shelf > HEIGHT:
+        raise SystemExit(f"{sheet_name} would be {y + shelf} px tall, too much for one sheet")
     used = max(p["x"] + p["w"] * p.get("frames", 1) for p in pieces.values())
     sheet = Image.new("RGBA", (used, y + shelf))
     for name, p in pieces.items():

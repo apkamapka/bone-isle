@@ -36,26 +36,35 @@ PLACES = [
     ["Wreck Beach", 138, 156, 194, 188],
 ]
 
-#: Until pack 3 is in the game these stand in for its creatures.
-STAND_INS = {
-    "rat": "rat", "bat": "rat", "slime": "rat", "crab": "rat", "hornet": "rat",
-    "toad": "rat", "snake": "rat", "boar": "wolf", "wolf": "wolf", "spider": "spider",
-    "darkRat": "wolf", "darkBat": "wolf", "darkSpider": "spider", "ratKing": "shaman",
-}
+#: Who stands where and looks which way, and how far they stroll. They are in
+#: src/content/npcs.ts.
+FOLK = (
+    # ---- the harbour
+    ("oldSailor", 104, 136, "down", dict(left=1, right=1)), ("shipwright", 108, 135, "down", dict(left=1)),
+    ("deckhand", 99, 136, "down", dict(left=1, up=1)), ("harbourMaster", 119, 150, "right", dict(left=1, right=1)), ("fisherman", 102, 154, "right", {}),
+    # ---- the market and the streets round it
+    ("mayor", 98, 94, "down", dict(left=1, down=1)), ("merchant", 85, 96, "down", dict(right=1)), ("baker", 102, 102, "down", dict(right=1)),
+    ("priest", 105, 93, "down", dict(left=1, right=1)), ("armourer", 72, 92, "down", dict(left=1, right=1)), ("tailor", 82, 92, "down", dict(right=1)),
+    ("blacksmith", 73, 104, "down", dict(left=1)), ("runeSeller", 78, 104, "down", dict(right=1)), ("herbalist", 83, 115, "down", dict(left=1)),
+    ("sewerKeeper", 81, 83, "left", {}),
+    # ---- over the canal
+    ("innkeeper", 120, 92, "down", dict(right=1)), ("bard", 123, 93, "down", dict(left=1)), ("banker", 118, 105, "down", dict(left=1, right=1)),
+    # ---- the gates
+    ("guardNorth", 97, 73, "down", {}), ("guardEast", 130, 91, "down", {}), ("guardSouth", 93, 113, "down", {}), ("guardWest", 70, 91, "down", {}),
+    # ---- outside the walls
+    ("lumberjack", 64, 104, "down", dict(left=1, right=1)), ("hunter", 63, 58, "right", dict(right=1)), ("miner", 95, 53, "right", dict(down=1)),
+    ("farmer", 147, 86, "down", dict(left=1, right=1, down=1)), ("cartographer", 163, 177, "down", dict(left=1, right=1)),
+)
 
 
 def townsfolk(m: Land) -> None:
-    def stand(who: str, x: int, y: int, faces: str = "down", **beat: int) -> None:
-        if not m.walkable()[y, x]:
+    walk = m.walkable()
+    for t in m.things:
+        walk[t["y"], t["x"]] = False
+    for who, x, y, faces, beat in FOLK:
+        if not walk[y, x]:
             raise ValueError(f"{who} cannot stand at {x},{y}")
         m.thing(x, y, **{"is": "npc", "who": who, "beat": {"up": 0, "right": 0, "down": 0, "left": 0, **beat}, "faces": faces})
-
-    stand("armourer", 72, 92, left=1, right=1)
-    stand("tailor", 82, 92, right=1)
-    stand("clerk", 98, 94, left=1, down=1)
-    stand("banker", 118, 105, left=1, right=1)
-    stand("herbalist", 83, 115, left=1)
-    stand("sailor", 104, 136, left=1, right=1)
 
 
 def town(m: Land) -> None:
@@ -133,7 +142,7 @@ def creatures(m: Land, g: dict[str, np.ndarray]) -> None:
         if len(spots) < how_many:
             print(f"only {len(spots)} of {how_many} {kind} fit (number {n})")
         for x, y in spots:
-            m.thing(x, y, **{"is": "monster", "kind": STAND_INS[kind]})
+            m.thing(x, y, **{"is": "monster", "kind": kind})
 
     corn = grow(farms.grounds()["field"], 1.5)
     marsh = P.poly([(18, 122), (30, 117), (46, 116), (60, 122), (60, 142), (58, 158), (50, 163), (34, 164), (24, 156), (18, 142)])

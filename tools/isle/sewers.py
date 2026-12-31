@@ -21,7 +21,6 @@ from land import Land
 from packs import Packs
 from shapes import big, grow
 from under import SMALL, Under
-from rules import STAND_INS
 
 WALLS = {
     "brick": dict(niche=2, vent=1.6, signs=1.2, chalk_marks=1.6, chains=1.2, wall_hole=1.4, outlet_dry=0.7, valve=0.8, pipe_leaking=0.8, lever=0.5, buttress=1.4, wall_moss=1),
@@ -56,7 +55,7 @@ def live(u: Under, kind: str, where: np.ndarray, how_many: int, apart: float, n:
     if len(spots) < how_many:
         print(f"only {len(spots)} of {how_many} {kind} fit (number {n})")
     for x, y in spots:
-        m.thing(x, y, **{"is": "monster", "kind": STAND_INS.get(kind, kind)})
+        m.thing(x, y, **{"is": "monster", "kind": kind})
 
 
 def way(u: Under, x: int, y: int, to: str, label: str, link: str, span: int = 1) -> None:
@@ -217,9 +216,9 @@ def depths(packs: Packs) -> Land:
     u.stand("lost_adventurers", 48.4, 28.6, 0, solid=None); u.stand("campfire", 50.6, 28.4); u.stand("mushrooms_five", 41.6, 36.6, solid=None); u.stand("mushrooms_three", 34.4, 30.6, solid=None)
     m.chest(53, 35, [["healCrystal", 15], ["platinumCoin", 4]]); m.chest(78, 14, [["healRune", 2], ["platinumCoin", 4]]); m.chest(87, 62, [["hasteRune", 1], ["platinumCoin", 5]])
     finish(u, "flooded", 0.6, 3.3)
-    live(u, "toad", grow(u.channel, 3) & u.p.box(20, 14, 68, 49), 15, 5.0, 60)
-    live(u, "slime", u.p.box(24, 0, 68, 12) | u.p.box(70, 0, 91, 25), 13, 4.6, 61)
-    live(u, "snake", u.p.box(0, 0, 21, 50) | u.p.box(0, 51, 30, 67), 14, 5.0, 62)
+    live(u, "darkToad", grow(u.channel, 3) & u.p.box(20, 14, 68, 49), 15, 5.0, 60)
+    live(u, "darkSlime", u.p.box(24, 0, 68, 12) | u.p.box(70, 0, 91, 25), 13, 4.6, 61)
+    live(u, "darkSnake", u.p.box(0, 0, 21, 50) | u.p.box(0, 51, 30, 67), 14, 5.0, 62)
     live(u, "bat", u.p.box(70, 26, 91, 45), 7, 4.0, 63)
     live(u, "spider", u.p.box(32, 51, 69, 67) | u.p.box(70, 48, 91, 67), 15, 4.4, 64)
     return m
@@ -322,7 +321,9 @@ def throne(packs: Packs) -> Land:
     for x in (9.5, 23.5):
         u.over("chandelier", x, 16.9 + SMALL)
     way(u, 15, 31, "kingdom", "back to the village", "throne", 3)
-    m.thing(16, 10, **{"is": "monster", "kind": STAND_INS.get("ratKing", "ratKing")})
+    m.thing(16, 10, **{"is": "monster", "kind": "ratKing"})
+    # What the first island gives everybody once.
+    m.chest(13, 8, [{"companion": True}, ["healRune", 1], ["platinumCoin", 5]], guarded="ratKing")
     live(u, "darkRat", u.p.box(5, 10, 27, 22), 6, 5.0, 60)
     return m
 

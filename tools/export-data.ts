@@ -297,7 +297,7 @@ function sheetOf(look: LookKey, speed: number): ExportSheet | null {
     idleY: (top.idle ?? 0) + down,
     walkY: (top.walk ?? top.idle ?? 0) + down,
     walkFrames: framesOf(def, walks ? "walk" : "idle"),
-    cycleS: Math.round((WALK_CYCLE_PX / speed) * 100) / 100,
+    cycleS: Math.round(((def.stride ?? WALK_CYCLE_PX) / speed) * 100) / 100,
   };
 }
 

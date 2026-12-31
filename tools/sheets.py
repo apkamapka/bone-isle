@@ -15,6 +15,7 @@ from PIL import Image
 from glue import lay_out
 from names import dashed
 from packs import Packs, Pic
+from stopgap import stopgap
 
 Pictures = dict[str, tuple[Image.Image, tuple[int, int]]]
 
@@ -44,6 +45,24 @@ def book(packs: Packs, file: str, pack: str) -> tuple[Path, dict]:
         if known.get("pack") == pack:
             return f.parent, known
     raise SystemExit(f"{pack} is not in {packs.root}")
+
+
+def with_book(packs: Packs, file: str) -> tuple[Path, dict]:
+    """The folder of the pack that has this description in it, and what it says."""
+    for f in sorted(packs.root.rglob(file)):
+        return f.parent, json.loads(f.read_text())
+    raise SystemExit(f"no pack with a {file} in {packs.root}")
+
+
+def opened(f: Path) -> Image.Image:
+    return Image.open(f).convert("RGBA")
+
+
+def tinted(img: Image.Image, colour: str) -> Image.Image:
+    """A white picture in a colour."""
+    r, g, b = (int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    bands = img.split()
+    return Image.merge("RGBA", [bands[i].point(lambda v, k=k: round(v * k)) for i, k in enumerate((r, g, b))] + [bands[3]])
 
 
 #: What the interface pack calls the empty slots.
@@ -94,7 +113,77 @@ def voyage(packs: Packs) -> Pictures:
     return out
 
 
-SHEETS = {"harbour": harbour, "voyage": voyage, "ui": ui}
+#: What the pack of spells calls an element, what the game does, and the words its
+#: runes are named by there, one for each tier (TIER_CODE in src/systems/elements.ts).
+ELEMENTS = {
+    "fire": ("fire", ("Ember", "Flame", "Pyre")),
+    "ice": ("ice", ("Frost", "Rime", "Glacier")),
+    "earth": ("earth", ("Loam", "Stone", "Bedrock")),
+    "storm": ("storm", ("Spark", "Bolt", "Tempest")),
+    "wind": ("shadow", ("Gloom", "Umbra", "Eclipse")),
+}
+FORMS = {"shard": "Shard", "burst": "Burst", "nova": "Nova", "wave": "Wave", "knell": "Rune"}
+UTILITY = {"life": "healCrystal", "grand_life": "healRune", "recall": "recallCrystal", "haste": "hasteRune", "slow": "mireRune",
+           "protection": "aegisRune", "fury": "furyRune"}
+AURAS = {"life": "mend", "haste": "speed", "slow": "slow", "protection": "guard", "fury": "fury", "recall": "recall"}
+
+
+def items(packs: Packs) -> Pictures:
+    """The runes, what creatures leave behind, the outfits on the shelf, and for the rest
+    what will do until a pack has it."""
+    out: Pictures = {}
+    icon = lambda name, f: out.__setitem__(dashed(name), (opened(f), (32, 32)))
+    root, known = with_book(packs, "spells.json")
+    for theirs, (ours, words) in ELEMENTS.items():
+        for tier, word in enumerate(words, 1):
+            for form, last in FORMS.items():
+                icon(f"item-{ours}{word}{last}", root / known["runes"]["file"].format(element=theirs, tier=tier, form=form))
+    for theirs, ours in UTILITY.items():
+        icon(f"item-{ours}", root / known["runes"]["utility"][theirs])
+    root, known = with_book(packs, "monsters.json")
+    for f in known["loot"]["files"]:
+        icon(f"item-{Path(f).stem}", root / f)
+    root, known = with_book(packs, "heroes.json")
+    for f in sorted((root / "icons").glob("outfit_*.png")):
+        icon(f.stem, f)
+    for name, img in stopgap(packs).items():
+        out[dashed(f"item-{name}")] = img, img.size
+    return out
+
+
+def fx(packs: Packs) -> Pictures:
+    """Spells, auras, whatever flies, and the puff where a blow tells."""
+    out: Pictures = {}
+    root, known = with_book(packs, "spells.json")
+    for theirs, (ours, _) in ELEMENTS.items():
+        for tier in known["tiers"]:
+            for part, last in (("bolt", "bolt"), ("burst", "burst"), ("field", "field"), ("knell", "rune")):
+                m = known["spells"][part]
+                out[f"fx-{ours}-{tier}-{last}"] = opened(root / m["file"].format(element=theirs, tier=tier)), (m["frame"], m["frame"])
+    for theirs, ours in AURAS.items():
+        m = known["auras"][theirs]
+        out[f"fx-aura-{ours}"] = opened(root / m["file"]), (m["frame"], m["frame"])
+    out["fx-hit"] = opened(root / known["hit"]["file"]), (known["hit"]["frame"],) * 2
+    root, known = with_book(packs, "monsters.json")
+    m = known["elite_aura"]
+    out["fx-elite"] = tinted(opened(root / m["file"]), "#ffd23a"), (m["frame"], m["frame"])
+    out["shot-web"] = opened(root / known["web"]["file"]), (known["web"]["frame"],) * 2
+    root, known = with_book(packs, "heroes.json")
+    out["shot-arrow"] = opened(root / known["projectiles"]["arrow"]["file"]), (known["projectiles"]["arrow"]["frame"],) * 2
+    # What the Rat King throws, and the jaws where it lands.
+    out["shot-rat"] = opened(next(packs.root.rglob("ratking_rat.png"))), (32, 32)
+    out["fx-chomp"] = opened(next(packs.root.rglob("ratking_chomp.png"))), (64, 64)
+    return out
+
+
+def portraits(packs: Packs) -> Pictures:
+    """The faces of the townsfolk, for when they talk."""
+    root, known = with_book(packs, "folk.json")
+    size = known["portrait"]["size"]
+    return {dashed(f"portrait_{who}"): (opened(root / known["portrait"]["file"].format(person=who)), (size, size)) for who in known["folk"]}
+
+
+SHEETS = {"harbour": harbour, "voyage": voyage, "ui": ui, "items": items, "fx": fx, "portraits": portraits}
 
 
 def main() -> None:

@@ -2,7 +2,7 @@
 
 Gra (`xebeka.com/play/`) i strona (`xebeka.com`) w jednym repo. Vercel buduje obie przy każdym commicie na `main`.
 
-W grze jest pierwsza wyspa (Lantern Isle, 200x200: miasto, port i expowiska dookoła), pokład statku i rejs, wszystko z paczek. Trzy dalsze wyspy i jaskinia to nadal małe mapy próbne, żeby dało się sprawdzić każdą zasadę.
+W grze jest pierwsza wyspa (Lantern Isle, 200x200: miasto, port i expowiska dookoła), kanały z Królem Szczurów, kopalnia, pokład statku i rejs, a na nich potwory i mieszkańcy, wszystko z paczek. Trzy dalsze wyspy i jaskinia to nadal małe mapy próbne, żeby dało się sprawdzić każdą zasadę. Próbny jest też sprzęt (Test Sword i reszta) i kompani.
 
 ## Komendy
 
@@ -38,7 +38,7 @@ Narzędzia potrzebują Pythona z Pillow. Czyste pliki paczki leżą poza repo, d
 python3 tools/pack_actors.py folder_paczki
 ```
 
-Powstaje `public/actors/rat.png`, a na ekranie linia do wklejenia w `src/content/looks.ts`.
+Powstaje `public/actors/rat.png`, a na ekranie linia do wklejenia w `src/content/looks.ts`. Potwór w dwóch kolorach (`rat_light`, `rat_dark`) to w grze `rat` i `darkRat`. Boss może mieć w różnych atakach klatki różnej wielkości i więcej ich niż zwykle. W `looks.ts` można mu też wpisać tempo (`fps`), klatkę trafienia (`hits`) i długość kroku (`stride`).
 
 **Ikony, efekty, części okien, portrety.** `tools/sheets.py` ma zapisane, który obrazek z której paczki trafia na który arkusz i pod jaką nazwą. Folder to rozpakowane paczki, każda w swoim podfolderze:
 
@@ -47,19 +47,20 @@ python3 tools/sheets.py folder_z_paczkami            wszystkie arkusze
 python3 tools/sheets.py folder_z_paczkami harbour    tylko jeden
 ```
 
-Powstaje arkusz w `public/sheets/` i jego spis w `src/content/sheets/`. Nowy arkusz to jeszcze jedna linia w `src/content/sheets.ts`. Pojedynczy folder z małymi obrazkami skleja `tools/glue.py`. Gra szuka obrazków po nazwach:
+Powstaje arkusz w `public/sheets/` i jego spis w `src/content/sheets/`. Nowy arkusz to jeszcze jedna linia w `src/content/sheets.ts`. Pojedynczy folder z małymi obrazkami skleja `tools/glue.py`. Czego nie ma jeszcze żadna paczka (monety, strzały, materiały, pierścienie), to składa z drobiazgów z map albo rysuje `tools/stopgap.py`. Zniknie razem z paczką 5. Gra szuka obrazków po nazwach:
 
 | Nazwa | Co to jest |
 |---|---|
 | `item-health-ring` | ikona przedmiotu `healthRing` z `items.ts` |
 | `slot-head` | pusty slot: head, body, legs, boots, weapon, shield, ring, amulet, pack, ammo |
 | `build-chest-1` | budowla i jej poziom: forge, tower, dummy, range, chest, treasure (1 zamknięta, 2 otwarta) |
-| `fx-fire-1-bolt`, `-burst`, `-rune` | pocisk, wybuch na kratce, potężny cios; poziom 1-3 albo bez numeru, gdy wspólny |
-| `fx-fire-field` | pole na ziemi |
+| `outfit-knight` | strój w sklepie za punkty zadań |
+| `fx-fire-1-bolt`, `-burst`, `-field`, `-rune` | pocisk, wybuch na kratce, pole na ziemi, potężny cios; poziom 1-3 albo bez numeru, gdy wspólny |
 | `fx-aura-guard` | runy użytkowe: guard, fury, mend, speed, slow, recall |
 | `fx-hit`, `fx-elite` | trafienie, aura elity |
+| `fx-chomp` | to, co widać, gdy pocisk potwora doleci: ma on w swoim wpisie `lands: "chomp"` |
 | `shot-arrow` | strzała w locie; `shot-web` to pocisk potwora, który ma w swoim wpisie `shot: "web"`. Rząd na kierunek |
-| `portrait-sailor` | portret w rozmowie |
+| `portrait-old-sailor` | portret w rozmowie, po nazwie wyglądu z `looks.ts` |
 | `sky-rain`, `sky-snow`, `sky-leaves`, `sky-fog` | pogoda: pętla 256x256, która łączy się sama ze sobą |
 
 Żywioły w nazwach: `fire` ogień, `ice` woda, `storm` błyskawica, `earth` ziemia, `shadow` wiatr. Czego nie ma na arkuszach, to rysuje kod.
@@ -74,7 +75,7 @@ Okna (paczka 4, Seafarer UI). Nazwy na arkuszu są takie jak w paczce. Ramka, pr
 | `ui-slot`, `-over`, `-on`, `-locked`, `ui-rarity-blue` | slot 36x36: pusty, najechany, zaznaczony, zablokowany; ramka rzadkości |
 | `ui-cooldown` | cień na slocie, zanim kryształ znów działa: 8 klatek |
 | `ui-scroll`, `ui-thumb`, `ui-slider`, `ui-separator` | przewijanie, suwak, lina między częściami okna |
-| `ui-bar`, `ui-bar-life`, `-exp`, `-load`, `-skill` | pusty pasek i to, co go wypełnia |
+| `ui-bar`, `ui-bar-life`, `-exp`, `-load`, `-skill`, `-boss` | pusty pasek i to, co go wypełnia. Pasek bossa jest u góry ekranu, dopóki boss walczy |
 | `ui-close`, `ui-fold`, `ui-unfold`, `ui-bigger`, `ui-smaller` | małe przyciski 16x16 |
 | `ui-build` | ikony przycisków: build, skills, equip, bag, quest, map, ship, companion, options, chase, stand, sword, bow, balance, defence, skull-white, skull-red, battle |
 | `ui-state-haste` | co na ciebie działa: burning, frozen, shocked, slowed, haste, protected, fury, healing |
@@ -123,7 +124,7 @@ python3 tools/isle/deck.py folder_z_paczkami                     pokład statku
 | `town.py`, `houses.py` | miasto: ulice, domy, mury, targ |
 | `port.py` | nabrzeże, molo z latarnią, pomosty, statki |
 | `farms.py`, `wilds.py` | pola i sad, a dalej lasy, bagno, ruiny, plaże i legowiska |
-| `rules.py` | mieszkańcy, potwory i ile ich jest, skrzynie, zejścia pod ziemię, bezpieczne miejsca, nazwy okolic |
+| `rules.py` | kto gdzie stoi, potwory i ile ich jest, skrzynie, zejścia pod ziemię, bezpieczne miejsca, nazwy okolic |
 | `under.py` | wspólne dla podziemi miasta: wycinanie sal z litej skały, ściany, kanały, mostki, lampy |
 | `sewers.py`, `mine.py` | same podziemia: sale, przejścia, co gdzie stoi i kto tam mieszka |
 | `land.py`, `nature.py`, `paint.py`, `shapes.py` | wspólne: kafelki, klify, kształty |
@@ -139,7 +140,7 @@ python3 tools/isle/deck.py folder_z_paczkami                     pokład statku
 | `own` | loch: osobna kopia dla każdej ekipy |
 | `pier` | koniec pomostu, przy którym staje statek |
 | `barrier` | przeszkoda na jeden żywioł (`barriers.ts`). Mechanizm otwiera bramy z tym samym `id`, wiatr niesie do wiru z tym samym `id` |
-| `treasure` | skrzynia, raz na postać: przedmioty, część mapy (`chart`), kompan, diament, gniazdo. `locked` to klucz, którego wymaga |
+| `treasure` | skrzynia, raz na postać: przedmioty, część mapy (`chart`), kompan, diament, gniazdo. `locked` to klucz, którego wymaga, a `guarded` to potwór, za którego życia się nie otworzy |
 
 **Wyspa.** Mapa w `maps.ts` i jedna linia w `src/content/sea.ts`: gdzie leży na mapie morskiej, jaki ma obrazek, poziomy i exp za odkrycie. Wyspa ukryta ma tam też `scraps`: przedmiot, który jest jej fragmentem, i ile ich trzeba. Gra nigdzie nie pokazuje, ile jest wysp.
 
@@ -160,6 +161,7 @@ Wpisuje się je w czacie gry. Znikną przed otwarciem gry (`src/testCommands.ts`
 | `/land` | koniec rejsu |
 | `/awake` | budzi wszystkie żywioły |
 | `/pet` | kompan do wyboru albo z powrotem, ze wszystkimi diamentami |
+| `/dress` | wszystkie stroje do garderoby u krawca |
 | `/hour 22` | godzina stoi; samo `/hour` puszcza czas |
 | `/weather storm` | pogoda: rain, storm, fog, snow, leaves, clear; samo `/weather` wraca do zwykłej |
 
