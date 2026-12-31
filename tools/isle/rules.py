@@ -20,7 +20,7 @@ HAVENS = [[68, 68, 132, 120], [66, 121, 134, 138], [69, 139, 131, 161]]
 PLACES = [
     ["Old Town", 68, 68, 132, 120],
     ["Harbour", 66, 121, 134, 161],
-    ["Sewer Outlet", 56, 112, 67, 123],
+    ["The Old Drain", 56, 112, 67, 123],
     ["Wolf Wood", 14, 26, 58, 80],
     ["Boar Oaks", 10, 81, 40, 119],
     ["Drowned Marsh", 14, 117, 66, 163],
@@ -40,6 +40,7 @@ PLACES = [
 STAND_INS = {
     "rat": "rat", "bat": "rat", "slime": "rat", "crab": "rat", "hornet": "rat",
     "toad": "rat", "snake": "rat", "boar": "wolf", "wolf": "wolf", "spider": "spider",
+    "darkRat": "wolf", "darkBat": "wolf", "darkSpider": "spider", "ratKing": "shaman",
 }
 
 
@@ -81,10 +82,35 @@ CHESTS = (
 )
 
 
+#: The ways down: what is drawn there and where its middle and its lower edge are,
+#: the square one goes in by (of two by two the upper left one), and where it leads.
+#: The squares of the outlets are drawn with the harbour and the marsh.
+WAYS = (
+    ("sw:manhole_open", 0, 79.5, 84, (79, 83, 1), "sewers", "down into the sewers", "manhole"),
+    ("sw:street_grate", 1, 119, 82, (118, 81, 1), "sewers", "down into the sewers", "grate"),
+    ("sw:cellar_hatch", 1, 126.5, 83, (126, 82, 1), "sewers", "down to the cellar", "cellar"),
+    (None, 0, 0, 0, (*harbour.OUTLET, 1), "sewers", "into the sewers", "quay"),
+    (None, 0, 0, 0, (62, 116, 1), "depths", "into the drain", "slope"),
+    ("ww:cave_mouth", 0, 89, 44.25, (88, 42, 2), "mine", "into the old mine", "west mouth"),
+    ("ww:cave_mouth", 0, 128, 42.25, (127, 40, 2), "mine", "into the old mine", "east mouth"),
+)
+
+
 def keep_free(m: Land) -> None:
     """Before anything is strewn about."""
     for x, y, *_ in CHESTS:
         m.keep(x - 1, y - 1, x + 1, y + 1)
+    for name, v, px, py, (x, y, n), *_ in WAYS:
+        if name:
+            m.put(name, px, py, v, flat=name != "sw:cellar_hatch")
+        m.open(x, y, x + n - 1, y + n - 1)
+        m.keep(x - 2, y - 1, x + n + 1, y + n + 3)
+
+
+def ways(m: Land) -> None:
+    for *_, (x, y, n), to, label, link in WAYS:
+        m.open(x, y, x + n - 1, y + n - 1)
+        m.thing(x, y, **{"is": "portal", "to": to, "label": label, "look": "none", "link": link, **({"span": n} if n > 1 else {})})
 
 
 def reached(m: Land) -> np.ndarray:
@@ -116,7 +142,7 @@ def creatures(m: Land, g: dict[str, np.ndarray]) -> None:
     high, top = where.highland(), where.summit()
     live("rat", walk & corn & box(142, 98, 159, 116), 11, 3.4, 601)
     live("rat", walk & corn & box(164, 71, 183, 90), 8, 4.0, 602)
-    live("slime", free & box(56, 113, 67, 124), 7, 2.2, 603)
+    live("slime", free & box(56, 113, 67, 124), 6, 2.2, 603)
     live("hornet", free & box(166, 110, 183, 126), 9, 3.4, 604)
     live("crab", free & sand & box(2, 72, 26, 104), 8, 3.4, 605)
     live("crab", free & sand & box(140, 150, 194, 188), 15, 4.4, 606)
@@ -139,6 +165,7 @@ def creatures(m: Land, g: dict[str, np.ndarray]) -> None:
 
 def rules(m: Land, g: dict[str, np.ndarray]) -> None:
     town(m)
+    ways(m)
     townsfolk(m)
     for x, y, *prize in CHESTS:
         m.chest(x, y, prize)

@@ -39,14 +39,17 @@ def coast(m: Land, ground: np.ndarray, river: np.ndarray, still: np.ndarray) -> 
     m.shapes("shore", "ww", WW % "river_mouth", edge & river, ground)
 
 
-def cliff(m: Land, high: np.ndarray, level: int, wet: np.ndarray, steps=(), falls=()) -> None:
+def cliff(m: Land, high: np.ndarray, level: int, wet: np.ndarray, steps=(), falls=(), pack: str = "ww", foot: str = ".") -> None:
     """High ground: its shadow to the east, the rock under its southern side and
-    its edge. `steps` and `falls` are (left square, last row of high ground)."""
+    its edge. `steps` and `falls` are (left square, last row of high ground). With
+    the pack's caves ("wc") the high ground is the rock itself, and dark; `foot` is
+    the ground before it."""
+    cave = pack == "wc"
     h, w = high.shape
     at = lambda y, x: bool(high[min(max(y, 0), h - 1), min(max(x, 0), w - 1)])
     shade, face, edge = (f"{n} {level}" for n in ("shade", "face", "edge"))
     file = "cliffs/ww_%s.png"
-    for y in range(h):
+    for y in range(0 if not cave else h, h):
         for x in range(w - 1):
             if at(y, x + 1):
                 continue
@@ -54,7 +57,7 @@ def cliff(m: Land, high: np.ndarray, level: int, wet: np.ndarray, steps=(), fall
             if up is not None:
                 first = not up and not (y > 0 and at(y - 1, x) and not at(y - 1, x + 1))
                 m.d.lay(shade, x + 1, y, m.piece("ww", file % "cliff_shadow", 0 if first else 2 if up == 2 else 1, 96, 32))
-    day, night = (m.packs.sheet("ww", file % "cliff_face", n) for n in (False, True))
+    day, night = (m.packs.sheet(pack, file % "cliff_face", n) for n in (False, True))
     known: dict[tuple[int, int, int], int] = {}
     for y in range(h - 1):
         for x in range(w):
@@ -68,12 +71,14 @@ def cliff(m: Land, high: np.ndarray, level: int, wet: np.ndarray, steps=(), fall
                 key = (col, row, part)
                 if key not in known:
                     box = (col * 32, row * 72 + part * 32, col * 32 + 32, min(row * 72 + 72, row * 72 + part * 32 + 32))
-                    known[key] = m.d.piece([_square(day.crop(box))], 4, [_square(night.crop(box))])
+                    known[key] = m.d.piece([_square(day.crop(box))], 4, None if m.d.dark else [_square(night.crop(box))])
                 m.d.lay(face, x, y + 1 + part, known[key])
             m.solid[y + 1:y + 3, x] = HIDES
-            m.ground[y + 1:y + 3, x] = "."
+            m.ground[y + 1:y + 3, x] = foot
             m.taken[y + 1:y + 4, x] = True
-    m.shapes(edge, "ww", file % "cliff_edge", high)
+    m.shapes(edge, pack, file % "cliff_edge", high)
+    if cave:
+        return
     rim = high & ~(beside(high, 0, -1) & beside(high, 1, -1) & beside(high, -1, -1) & beside(high, 1, 0) & beside(high, -1, 0))
     m.solid[rim] = np.maximum(m.solid[rim], STOPS)
     m.taken |= rim

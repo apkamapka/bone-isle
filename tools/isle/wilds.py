@@ -171,8 +171,6 @@ class Wilds:
         put("ww:standing_stones", 105.5, 20.6, 2); put("ww:standing_stones", 101.5, 21.4, 0)
         put("ww:heron_idle_right", 114.4, 24.2, solid=None)
         self.by_road("fh:signpost", 95, 39, 2); self.by_road("fh:signpost", 99, 33, 0)
-        put("ww:cave_mouth", 89, 44.6, 0, solid=None, flat=True)
-        put("ww:cave_mouth", 131, 39.6, 0, solid=None, flat=True)
 
     def wolves(self) -> None:
         """Three dens, the last one far in the corner."""
@@ -227,8 +225,7 @@ class Wilds:
             put("fh:snake_nest", x, y); put("fh:snake_skin", x + 2.4, y + 0.6, (x // 3) % 2)
         # the mouth of the flooded sewers
         put("sw:outlet_slope_open", 62.5, 117, solid=HIDES, deep=2)
-        m.open(62, 116, 62, 116)
-        for name, x, y in (("slime_puddle_1", 60, 119.4), ("slime_puddle_2", 64.6, 118.8), ("slime_puddle_3", 62, 120.6), ("slime_puddle_3", 58.6, 117), ("slime_puddle_1", 65.4, 121.6)):
+        for name, x, y in (("slime_puddle_1", 57.4, 121), ("slime_puddle_2", 64.6, 118.8), ("slime_puddle_3", 62, 120.6), ("slime_puddle_3", 58.6, 117), ("slime_puddle_1", 65.4, 121.6)):
             put(f"fh:{name}", x, y)
         m.keep(58, 114, 67, 122)
 

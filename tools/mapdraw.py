@@ -219,7 +219,8 @@ class Drawing:
 
     def thing(self, name: str, frames: list[Image.Image], foot: tuple[int, int], fps: float = 8,
               night: list[Image.Image] | None = None, night_fps: float | None = None, lamps=()) -> None:
-        """`lamps` are [x, y, radius] in the frame, the way objects.json has them."""
+        """`lamps` are [x, y, radius] in the frame, the way objects.json has them, with
+        a colour after it for a light that is no flame."""
         size = {f.size for f in [*frames, *(night or [])]}
         if len(size) != 1:
             raise ValueError(f"the frames of {name} are not all one size")
@@ -296,7 +297,7 @@ class Drawing:
                 sprites[n]["night"] = s[1].entry(spots[n], self.things[n]["foot"])
         for n, t in self.things.items():
             if t["lamps"]:
-                sprites[n]["lamps"] = [[lx - t["foot"][0], ly - t["foot"][1], r] for lx, ly, r in t["lamps"]]
+                sprites[n]["lamps"] = [[lx - t["foot"][0], ly - t["foot"][1], *r] for lx, ly, *r in t["lamps"]]
             if sprites[n]["h"] > 1.5 * TILE:
                 sprites[n]["cover"] = self._cover(t["frames"][0].crop(strips[n][0].trim))
         for other, (of, (dx, dy)) in self.other_names.items():
@@ -305,7 +306,7 @@ class Drawing:
             if two:
                 sprites[other]["night"] = moved(sprites[of]["night"])
             if "lamps" in sprites[of]:
-                sprites[other]["lamps"] = [[x + dx, y + dy, r] for x, y, r in sprites[of]["lamps"]]
+                sprites[other]["lamps"] = [[x + dx, y + dy, *r] for x, y, *r in sprites[of]["lamps"]]
         data = {
             "w": self.w, "h": self.h, "cols": cols,
             "layers": [base64.b64encode(cells.tobytes()).decode() for cells in self._in_order()],

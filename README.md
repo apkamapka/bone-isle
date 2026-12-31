@@ -103,6 +103,8 @@ Dużą mapę buduje w całości skrypt i zapisuje jej litery i rzeczy do `src/co
 ```
 python3 tools/isle/isle.py folder_z_paczkami                     pierwsza wyspa
 python3 tools/isle/isle.py folder_z_paczkami --look mapa.png     tylko podgląd całej wyspy, z --night nocą
+python3 tools/isle/sewers.py folder_z_paczkami                   kanały: trzy piętra i sala Króla Szczurów
+python3 tools/isle/mine.py folder_z_paczkami                     stara kopalnia pod górami
 python3 tools/isle/deck.py folder_z_paczkami                     pokład statku
 ```
 
@@ -112,7 +114,9 @@ python3 tools/isle/deck.py folder_z_paczkami                     pokład statku
 | `town.py`, `houses.py` | miasto: ulice, domy, mury, targ |
 | `port.py` | nabrzeże, molo z latarnią, pomosty, statki |
 | `farms.py`, `wilds.py` | pola i sad, a dalej lasy, bagno, ruiny, plaże i legowiska |
-| `rules.py` | mieszkańcy, potwory i ile ich jest, skrzynie, bezpieczne miejsca, nazwy okolic |
+| `rules.py` | mieszkańcy, potwory i ile ich jest, skrzynie, zejścia pod ziemię, bezpieczne miejsca, nazwy okolic |
+| `under.py` | wspólne dla podziemi miasta: wycinanie sal z litej skały, ściany, kanały, mostki, lampy |
+| `sewers.py`, `mine.py` | same podziemia: sale, przejścia, co gdzie stoi i kto tam mieszka |
 | `land.py`, `nature.py`, `paint.py`, `shapes.py` | wspólne: kafelki, klify, kształty |
 
 | W `maps.ts` | Co robi |

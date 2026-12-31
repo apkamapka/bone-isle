@@ -41,9 +41,9 @@ export interface Frames {
 export interface MapSprite extends Frames {
   /** The same on the sheet for the dark. */
   night?: Frames;
-  /** Where its light comes from in the dark: x and y from the ground point, and
-   *  how far it reaches. */
-  lamps?: readonly (readonly [x: number, y: number, r: number])[];
+  /** Where its light comes from in the dark: x and y from the ground point, how
+   *  far it reaches, and its colour when it is no flame. */
+  lamps?: readonly (readonly [x: number, y: number, r: number, tint?: string])[];
   /** Which squares of 8x8 px of the frame one cannot see through: a bit each, row
    *  by row, in base64. */
   cover?: string;
@@ -69,6 +69,7 @@ export interface Light {
   x: number;
   y: number;
   r: number;
+  tint?: string;
 }
 
 export interface MapPicture {
@@ -133,7 +134,7 @@ export function stood(sprites: Readonly<Record<string, MapSprite>>, list: readon
 
 /** All the lamps of these. */
 export function lightsOf(things: readonly Stood[]): Light[] {
-  return things.flatMap((t) => (t.sprite.lamps ?? []).map(([x, y, r]) => ({ x: t.x + x, y: t.y + y, r })));
+  return things.flatMap((t) => (t.sprite.lamps ?? []).map(([x, y, r, tint]) => ({ x: t.x + x, y: t.y + y, r, tint })));
 }
 
 function unpack(file: PictureFile, sheet: HTMLCanvasElement): MapPicture {

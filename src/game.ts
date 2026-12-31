@@ -100,18 +100,23 @@ function arrive(g: Game, world: World, at: Vec): void {
   P.gather = null;
 }
 
-/** Cross to another map. You step out beside the way that leads back: the one with
- *  the same `link`, or else the nearest if there are several. */
-export function travelTo(g: Game, dest: WorldKey, link?: string): void {
-  const target = g.worlds[dest];
-  const from = g.current.key;
-  const P = g.player;
-  const away = (pt: Vec): number => Math.hypot(pt.x - P.x, pt.y - P.y);
+/** Where whoever or whatever leaves `from` at `at` comes out in `target`: beside the
+ *  way that leads back, the one with the same `link` if there are several, or else
+ *  the nearest. */
+export function comesOut(target: World, from: WorldKey, at: Vec, link?: string): Vec {
+  const away = (pt: Vec): number => Math.hypot(pt.x - at.x, pt.y - at.y);
   const other = (pt: Portal): number => (link !== undefined && pt.link !== link ? 1 : 0);
   const back = target.portals
     .filter((pt) => (pt.dest === "shore" ? shore(shipAboard()) : pt.dest) === from)
     .sort((a, b) => other(a) - other(b) || away(a) - away(b))[0];
-  arrive(g, target, back ? portalSpawn(target, back) : worldSpawn(target));
+  return back ? portalSpawn(target, back) : worldSpawn(target);
+}
+
+/** Cross to another map. */
+export function travelTo(g: Game, dest: WorldKey, link?: string): void {
+  const target = g.worlds[dest];
+  const P = g.player;
+  arrive(g, target, comesOut(target, g.current.key, P, link));
   P.tpCd = 1.6;
   g.tpFlash = 1;
   g.zoneFlash = { text: zoneText(target, P), t: 2.8 };

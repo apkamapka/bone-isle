@@ -1,12 +1,12 @@
 /** Putting things down, throwing them and picking them up. */
-import type { Game } from "../game.ts";
+import { comesOut, type Game } from "../game.ts";
 import type { Bag, EqSlot, ItemKind, ItemStack } from "../items.ts";
 import { ITEMS, addItem, addStack, bagWeight, itemWeight, isContainer, compactBag } from "../items.ts";
 import type { WorldKey } from "../content/maps.ts";
 import { Tile, type GroundItem, type World } from "../world/types.ts";
 import { TILE, THROW_RANGE_PX } from "../config.ts";
-import { lineOfSight, blockedAt, portalCovers, portalSpawn, worldSpawn } from "../world/collision.ts";
-import { leadsTo, shipAboard, shore } from "../systems/sea.ts";
+import { lineOfSight, blockedAt, portalCovers } from "../world/collision.ts";
+import { leadsTo } from "../systems/sea.ts";
 import { placeOnGround, moveToPile } from "../world/ground.ts";
 import { freeCap, refreshDerived } from "../entities/player.ts";
 import { sound, tone, floatAt } from "../systems/fxEvents.ts";
@@ -52,11 +52,9 @@ export function sink(g: Game, kind: ItemKind, n: number, x: number, y: number): 
 
 /** A thrown stack that lands on a portal travels through it and drops out on the far side, where
  *  you would arrive. */
-export function sendThroughPortal(g: Game, kind: ItemKind, n: number, pt: { dest: WorldKey }, contents?: Bag): void {
-  const from = g.current;
+export function sendThroughPortal(g: Game, kind: ItemKind, n: number, pt: { dest: WorldKey; link?: string }, contents?: Bag): void {
   const dest = g.worlds[pt.dest];
-  const back = dest.portals.find((p2) => (p2.dest === "shore" ? shore(shipAboard()) : p2.dest) === from.key);
-  const at = back ? portalSpawn(dest, back) : worldSpawn(dest);
+  const at = comesOut(dest, g.current.key, g.player, pt.link);
   /* One rule for landing on a square, and `placeOnGround` is it: the haul
    * arrives on top of whatever is already lying by the far portal, and a pack
    * shoved through arrives WITH what is in it and never merges. */
@@ -67,10 +65,10 @@ export function sendThroughPortal(g: Game, kind: ItemKind, n: number, pt: { dest
 
 /** The way (if any) that covers world point (x,y), and where it leads. A pier
  *  without the ship at it leads nowhere: the ferry takes people only. */
-export function portalAt(g: Game, x: number, y: number): { dest: WorldKey } | null {
+export function portalAt(g: Game, x: number, y: number): { dest: WorldKey; link?: string } | null {
   const pt = g.current.portals.find((q) => portalCovers(q, x, y, 24));
   const dest = pt && leadsTo(pt, g.current.key);
-  return dest && (dest === pt.dest || pt.dest === "shore") ? { dest } : null;
+  return dest && (dest === pt.dest || pt.dest === "shore") ? { dest, link: pt.link } : null;
 }
 
 /** Drop an item stack onto the ground — at the player's feet, or thrown to a

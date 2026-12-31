@@ -121,6 +121,13 @@ const GROUND_RGB: Readonly<Record<Tile, readonly [number, number, number]>> = {
   [Tile.Chasm]: [0x14, 0x12, 0x1a],
 };
 
+/** Underground everything that is not a room is rock, and the floor stands out. */
+const UNDER_RGB: Partial<typeof GROUND_RGB> = {
+  [Tile.Wall]: [0x1d, 0x19, 0x22],
+  [Tile.Cave]: [0x7a, 0x70, 0x68],
+  [Tile.Water]: [0x23, 0x52, 0x46],
+};
+
 /** A tree on it. */
 const TREE_RGB = [0x33, 0x55, 0x24] as const;
 
@@ -138,7 +145,7 @@ function minimapTerrain(w: Game["current"]): HTMLCanvasElement {
   for (let ty = 0; ty < w.h; ty++) {
     for (let tx = 0; tx < w.w; tx++) {
       const i = (ty * w.w + tx) * 4;
-      const [r, g, b] = GROUND_RGB[w.tile[ty][tx]];
+      const [r, g, b] = (w.underground && UNDER_RGB[w.tile[ty][tx]]) || GROUND_RGB[w.tile[ty][tx]];
       d[i] = r;
       d[i + 1] = g;
       d[i + 2] = b;

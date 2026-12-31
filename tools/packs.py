@@ -7,7 +7,8 @@ Pictures out of the packs, by the name their objects.json gives them.
     packs.sheet("ww", "terrain/ww_path.png", night=False)
 
 Short names: ww Windswept Wilds (summer), wc its caves, tt Timbered Town, fh
-Farmland & Hunting Grounds, sh Sailing Ship & Harbour, sw Old Town Sewers.
+Farmland & Hunting Grounds, sh Sailing Ship & Harbour, sw Old Town Sewers. The
+sewers have three looks for the same things: brick, flooded and kingdom.
 """
 import json
 from dataclasses import dataclass, field
@@ -23,6 +24,22 @@ KNOWN = {
     "Sailing Ship & Harbour": ("sh", "day", "night"),
     "Old Town Sewers": ("sw", "day", "night"),
 }
+
+
+#: What colour a light is, when it is not a flame.
+TINTS = {"green": "#7ee06c", "blue": "#66c8f2", "violet": "#b37cf4"}
+
+
+def together(lamps: list) -> list[list[int]]:
+    """Candles side by side are one light: each by itself, they would add up to a blaze."""
+    out: list[list[int]] = []
+    for x, y, r in (lamp[:3] for lamp in lamps):
+        near = next((o for o in out if (o[0] - x) ** 2 + (o[1] - y) ** 2 < 64 ** 2), None)
+        if near:
+            near[:] = [(near[0] + x) // 2, (near[1] + y) // 2, max(near[2], r)]
+        else:
+            out.append([x, y, r])
+    return out
 
 
 @dataclass
@@ -54,7 +71,8 @@ class Pic:
 
 
 class Packs:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, sewers: str = "brick"):
+        self.sewers = sewers
         self.at: dict[str, tuple[Path, str, str]] = {}
         self.books: dict[str, dict] = {}
         for f in sorted(root.rglob("objects.json")):
@@ -93,15 +111,18 @@ class Packs:
         m = self.things[pack][thing]
         root, day, dark = self.at[pack]
         if pack == "sw" and folder is None and "day" not in m["folders"]:
-            folder = m["folders"][0]
+            folder = self.sewers if self.sewers in m["folders"] else m["folders"][0]
         d, n = m.get("day", m), m.get("night", m)
         w, h = m["frame"]
         foot = tuple(m.get("anchor") or (w // 2, h))
         solid = m.get("solid_open") or m.get("solid") or []
+        shines = " ".join([thing, *(g[0] for g in m.get("glows", []))])
+        tint = next((c for word, c in TINTS.items() if word in shines), None)
+        lamps = [[*lamp, tint] if tint else lamp for lamp in together(m.get("lamps", []))]
         if solid and not isinstance(solid[0], (list, tuple)):
             solid = [solid]
         return Pic(
             name, (w, h), foot,
             self._strip(pack, m, False, folder), d.get("fps", 8), self._strip(pack, m, True, folder), n.get("fps", 8),
-            d.get("kind") in ("set", "16 shapes"), solid, m.get("lamps", []), "lies" in m,
+            d.get("kind") in ("set", "16 shapes"), solid, lamps, "lies" in m,
         )

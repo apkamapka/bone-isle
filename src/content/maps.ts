@@ -7,9 +7,10 @@
  * below with plain stand-in tiles, so a new map can be walked before it is
  * pretty.
  *
- * The first island and the deck of the ship are built by scripts (tools/isle/),
- * which write their letters and everything on them to maps/*.json. The small maps
- * written out here are STAND-INS, just big enough to try every rule on.
+ * The first island, all that lies under it and the deck of the ship are built by
+ * scripts (tools/isle/), which write their letters and everything on them to
+ * maps/*.json. The small maps written out here are STAND-INS, just big enough to
+ * try every rule on.
  *
  *   ~ water    . grass    , sand     : road     = cave floor   _ planks
  *   # wall (stops walkers and arrows)           v a chasm (stops walkers only)
@@ -27,12 +28,17 @@ import type { ItemKind } from "./items.ts";
 import type { MonsterKind } from "./monsters.ts";
 import type { NpcKey } from "./npcs.ts";
 import type { PieceKey } from "./sea.ts";
+import depthsFile from "./maps/depths.json";
+import kingdomFile from "./maps/kingdom.json";
+import mineFile from "./maps/mine.json";
+import sewersFile from "./maps/sewers.json";
 import shipFile from "./maps/ship.json";
+import throneFile from "./maps/throne.json";
 import townFile from "./maps/town.json";
 
 /** Every map there is. A new one starts with a line here. An island a ship can
  *  come to has a line in sea.ts too. */
-export type WorldKey = "ship" | "town" | "isle" | "cave" | "dark" | "hidden";
+export type WorldKey = "ship" | "town" | "sewers" | "depths" | "kingdom" | "throne" | "mine" | "isle" | "cave" | "dark" | "hidden";
 /** The player's own map: their ship, with their chests on it. */
 export const HOME: WorldKey = "ship";
 /** The island with the town: where the dead wake up. */
@@ -152,6 +158,11 @@ export const MAPS: Readonly<Record<WorldKey, MapDef>> = {
     sound: "town",
     sky: { weather: { rain: 0.12, fog: 0.06, storm: 0.04 } },
   },
+  sewers: { name: "Old Town Sewers", underground: true, ...built(sewersFile) },
+  depths: { name: "Flooded Depths", underground: true, ...built(depthsFile) },
+  kingdom: { name: "Rat Kingdom", underground: true, ...built(kingdomFile) },
+  throne: { name: "Hall of the Rat King", underground: true, own: true, ...built(throneFile) },
+  mine: { name: "Old Mine", underground: true, ...built(mineFile) },
   isle: {
     name: "Test Isle",
     sky: { weather: { rain: 0.2, leaves: 0.15, storm: 0.05 } },

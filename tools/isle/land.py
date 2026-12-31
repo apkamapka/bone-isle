@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from mapdraw import TILE, Drawing  # noqa: E402
@@ -55,14 +56,14 @@ class Land:
         known = self.pieces.setdefault((pack, file, folder), {})
         if n not in known:
             day = self.packs.sheet(pack, file, False, folder)
-            dark = self.packs.sheet(pack, file, True, folder)
+            dark = day if self.d.dark else self.packs.sheet(pack, file, True, folder)
             cols = wide // TILE
             x, y = n % cols * TILE, n // cols * TILE
             cut = lambda img: [img.crop((f + x, y, f + x + TILE, y + TILE)) for f in range(0, img.width, wide)]
             a, b = cut(day), cut(dark)
             if len(a) != len(b):
                 a, b = (q * (max(len(a), len(b)) // len(q)) for q in (a, b))
-            known[n] = self.d.piece(a, fps, b)
+            known[n] = self.d.piece(a, fps, None if self.d.dark else b)
         return known[n]
 
     def patch(self, layer: str, pack: str, file: str, cells: np.ndarray, side: int = 8, frames: int = 1, fps: float = 4,
@@ -91,7 +92,7 @@ class Land:
         p = self.packs.pic(name).variant(v)
         n = p.name.partition(":")[2]
         if n not in self.d.things:
-            self.d.thing(n, p.day, p.foot, p.fps, p.night, p.night_fps, p.lamps)
+            self.d.thing(n, p.day, p.foot, p.fps, None if self.d.dark else p.night, p.night_fps, p.lamps)
         if tree:
             # The rules stand a tree on the lower edge of its square.
             n += "@" if shift == (0, 0) else f"@{shift[0]},{shift[1]}"
@@ -101,7 +102,7 @@ class Land:
 
     def own(self, name: str, pic: Pic) -> str:
         """A picture made here out of pieces: put("own:name")."""
-        self.d.thing(name, pic.day, pic.foot, pic.fps, pic.night, pic.night_fps, pic.lamps)
+        self.d.thing(name, pic.day, pic.foot, pic.fps, None if self.d.dark else pic.night, pic.night_fps, pic.lamps)
         self.made[name] = pic
         return f"own:{name}"
 
@@ -172,6 +173,34 @@ class Land:
             for name, i in (("chest", 0), ("chest-off", -1)):
                 self.own(name, Pic("", p.size, (p.foot[0], p.size[1]), [p.day[i]], 8, [p.night[i]], 8))
         self.thing(x, y, **{"is": "treasure", "prize": prize, "look": "chest", **more})
+
+    def daylight(self, x: int, y: int, wide: int, side: str = "s", reach: int = 5, glow: int = 150) -> None:
+        """Light that falls in through a way out, along the edge of the map: `wide` squares
+        from x, y on, coming from the south ("s") or from the west ("w")."""
+        n, spread = wide * TILE, 44
+        w, h = n + 2 * spread, reach * TILE
+        yy, xx = np.mgrid[0:h:2, 0:w:2]
+        far = (h - yy) / h                                            # 0 at the edge, 1 where it ends
+        off = np.abs(xx - w / 2) - (n / 2 - 4 + (spread - 6) * far)     # past the side of the beam
+        a = np.clip(1 - far, 0, 1) ** 1.35 * np.clip(1 - off / 9, 0, 1)
+        order = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]) / 16
+        a = np.floor(a * 7 + order[(yy // 2) % 4, (xx // 2) % 4]) / 7
+        out = np.zeros((*a.shape, 4), np.uint8)
+        out[..., :3] = np.where(a[..., None] > 0.6, (252, 247, 214), (214, 226, 196))
+        out[..., 3] = (a * 205).astype(np.uint8)
+        img = Image.fromarray(out).resize((w, h), Image.NEAREST)
+        middle, lamp = (x + wide / 2, y + 1), [w // 2, h - 20, glow, "#e6ecc8"]
+        if side == "w":
+            img, w, h = img.transpose(Image.ROTATE_270), h, w
+            middle, lamp = (x + reach / 2, y + wide / 2 + h / 2 / TILE), [20, h // 2, glow, "#e6ecc8"]
+        # It falls on what is open, never on the mass of a wall.
+        px, py = np.arange(w) + int(middle[0] * TILE - w / 2), np.arange(h) + int(middle[1] * TILE - h)
+        rows, cols = np.clip(py // TILE, 0, self.h - 1), np.clip(px // TILE, 0, self.w - 1)
+        lit = np.array(img)
+        lit[self.ground[rows][:, cols] == "#"] = 0
+        img = Image.fromarray(lit)
+        name = self.own(f"daylight-{x}-{y}", Pic("", (w, h), (w // 2, h), [img], 8, [img], 8, lamps=[lamp]))
+        self.put(name, *middle, solid=None, flat=True)
 
     def thing(self, x: int, y: int, **what) -> None:
         """Something the rules know: a way, a townsperson, a creature, a chest."""

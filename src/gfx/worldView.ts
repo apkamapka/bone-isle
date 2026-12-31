@@ -301,13 +301,13 @@ function glows(v: View, g: Game, pic: MapPicture | null): Glow[] {
   /** The lamps of a thing on the map's own drawing; false when it has none. */
   const lamps = (look: string | undefined, off: boolean, x: number, y: number): boolean => {
     const of = pic?.sprites[off && `${look}-off` in pic.sprites ? `${look}-off` : look ?? ""]?.lamps;
-    for (const [lx, ly, r] of of ?? []) out.push({ x: x + lx, y: y + ly, r: (r + LAMP_SPREAD) * flicker(x + lx), tint: LAMP_TINT });
+    for (const [lx, ly, r, tint = LAMP_TINT] of of ?? []) out.push({ x: x + lx, y: y + ly, r: (r + LAMP_SPREAD) * flicker(x + lx), tint });
     return !!of;
   };
-  for (const { x, y, r } of pic?.lights ?? []) {
+  for (const { x, y, r, tint = LAMP_TINT } of pic?.lights ?? []) {
     const far = r + 2 * LAMP_SPREAD;
     if (x < cam.x - far || x > cam.x + v.w + far || y < cam.y - far || y > cam.y + v.h + far) continue;
-    out.push({ x, y, r: (r + LAMP_SPREAD) * flicker(x), tint: LAMP_TINT });
+    out.push({ x, y, r: (r + LAMP_SPREAD) * flicker(x), tint });
   }
   const middle = (t: number): number => t * TILE + TILE / 2;
   for (const t of w.trees) lamps(t.look, t.stump, middle(t.tx), (t.ty + 1) * TILE);

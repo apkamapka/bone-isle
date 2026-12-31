@@ -136,7 +136,10 @@ section("every map can be walked", () => {
       const where = `${toTile(p.x)},${toTile(p.y)}`;
       for (const to of leads(p.dest)) {
         ok(to in MAPS && to !== key, `${key}: the way at ${where} leads somewhere`);
-        ok(WORLDS[to]?.portals.some((q) => leads(q.dest).includes(key)), `${key}: and there is a way back from ${to}`);
+        const back = WORLDS[to]?.portals.filter((q) => leads(q.dest).includes(key)) ?? [];
+        ok(back.length > 0, `${key}: and there is a way back from ${to}`);
+        ok(back.length === 1 || back.filter((q) => q.link !== undefined && q.link === p.link).length === 1,
+          `${key}: and one of the ${back.length} ways back belongs to it (${p.link ?? "it has no link"})`);
       }
       ok(portalTiles(p).some((t) => at(t.tx, t.ty)), `${key}: and it can be reached`);
       ok(!p.ship || WORLDS[key].tile[toTile(p.y) + p.ship[1]]?.[toTile(p.x) + p.ship[0]] === Tile.Water, `${key}: a ship at the pier at ${where} floats`);
