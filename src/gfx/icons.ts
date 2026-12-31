@@ -1,7 +1,7 @@
 /** The picture of an item, of an empty equipment slot and of a building: from a
  *  pack when there is one, drawn by code until then. */
 import type { EqSlot, ItemKind } from "../items.ts";
-import { piece } from "./sheets.ts";
+import { piece, pieceInfo } from "./sheets.ts";
 import { standInIcon, standInSlot } from "./standIns/icons.ts";
 import { standInBuilding } from "./standIns/props.ts";
 
@@ -19,6 +19,11 @@ export function itemSprite(kind: ItemKind): HTMLCanvasElement {
 
 export function slotSprite(slot: EqSlot): HTMLCanvasElement {
   return piece(`slot-${slot}`) ?? standInSlot(slot);
+}
+
+/** Is there a picture of it from a pack? */
+export function hasBuilding(key: string, tier = 1): boolean {
+  return !!(pieceInfo(`build-${dashed(key)}-${tier}`) ?? pieceInfo(`build-${dashed(key)}`));
 }
 
 /** A building at one of its tiers (a treasure chest: 1 shut, 2 open). */

@@ -10,9 +10,9 @@ import { clearMonsterSpells } from "./systems/monsterSpells.ts";
 import { resetPlayerState } from "./systems/playerState.ts";
 import { shipAboard, shipToPort, shore } from "./systems/sea.ts";
 import { buildWorld } from "./world/build.ts";
-import { portalSpawn, worldSpawn } from "./world/collision.ts";
-import { placeWalker } from "./world/grid.ts";
-import type { Vec, World } from "./world/types.ts";
+import { isSafeTile, placeName, portalSpawn, worldSpawn } from "./world/collision.ts";
+import { placeWalker, toTile } from "./world/grid.ts";
+import type { Portal, Vec, World } from "./world/types.ts";
 
 export interface Game {
   worlds: Record<WorldKey, World>;
@@ -62,9 +62,12 @@ export function populateAll(worlds: Record<WorldKey, World>): void {
   for (const w of Object.values(worlds)) populateWorld(w);
 }
 
-/** The banner on arrival. */
-export function zoneText(w: World): string {
-  return `${w.name}  (${w.safe ? "safe" : w.pvp ? "dangerous, players may fight" : "dangerous"})`;
+/** The banner on arrival at this point of a map. */
+export function zoneText(w: World, at: Vec): string {
+  const tx = toTile(at.x);
+  const ty = toTile(at.y);
+  const how = isSafeTile(w, tx, ty) ? "safe" : w.pvp ? "dangerous, players may fight" : "dangerous";
+  return `${placeName(w, tx, ty)}  (${how})`;
 }
 
 /** A brand new character, on a brand new sea. */
@@ -73,11 +76,12 @@ export function createGame(): Game {
   populateAll(worlds);
   resetPlayerState();
   const home = worlds[HOME];
+  const start = worldSpawn(home);
   return {
     worlds,
     current: home,
-    player: createPlayer(worldSpawn(home)),
-    zoneFlash: { text: zoneText(home), t: 2.2 },
+    player: createPlayer(start),
+    zoneFlash: { text: zoneText(home, start), t: 2.2 },
     tpFlash: 0,
     opened: [],
   };
@@ -96,20 +100,21 @@ function arrive(g: Game, world: World, at: Vec): void {
   P.gather = null;
 }
 
-/** Cross to another map. You step out beside the way that leads back, the
- *  nearest one if there are several. */
-export function travelTo(g: Game, dest: WorldKey): void {
+/** Cross to another map. You step out beside the way that leads back: the one with
+ *  the same `link`, or else the nearest if there are several. */
+export function travelTo(g: Game, dest: WorldKey, link?: string): void {
   const target = g.worlds[dest];
   const from = g.current.key;
   const P = g.player;
   const away = (pt: Vec): number => Math.hypot(pt.x - P.x, pt.y - P.y);
+  const other = (pt: Portal): number => (link !== undefined && pt.link !== link ? 1 : 0);
   const back = target.portals
     .filter((pt) => (pt.dest === "shore" ? shore(shipAboard()) : pt.dest) === from)
-    .sort((a, b) => away(a) - away(b))[0];
+    .sort((a, b) => other(a) - other(b) || away(a) - away(b))[0];
   arrive(g, target, back ? portalSpawn(target, back) : worldSpawn(target));
   P.tpCd = 1.6;
   g.tpFlash = 1;
-  g.zoneFlash = { text: zoneText(target), t: 2.8 };
+  g.zoneFlash = { text: zoneText(target, P), t: 2.8 };
   sound("portal");
 }
 
@@ -131,5 +136,5 @@ export function respawnInTown(g: Game): void {
   const P = g.player;
   P.hp = P.maxhp;
   P.dead = false;
-  g.zoneFlash = { text: zoneText(town), t: 2 };
+  g.zoneFlash = { text: zoneText(town, P), t: 2 };
 }

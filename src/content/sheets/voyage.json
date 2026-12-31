@@ -1,0 +1,11 @@
+{
+  "file": "voyage",
+  "pieces": {
+    "sea-run": {"x": 0, "y": 384, "w": 256, "h": 256, "frames": 8},
+    "sea-run-night": {"x": 0, "y": 640, "w": 256, "h": 256, "frames": 8},
+    "sea-storm": {"x": 0, "y": 896, "w": 256, "h": 256, "frames": 8},
+    "sea-storm-night": {"x": 0, "y": 1152, "w": 256, "h": 256, "frames": 8},
+    "sky-fog": {"x": 0, "y": 1408, "w": 256, "h": 256},
+    "xebeka-shadow": {"x": 0, "y": 0, "w": 640, "h": 384}
+  }
+}

@@ -43,7 +43,7 @@ section("choosing a companion", () => {
   ok(companion().kind === "cat", "for good");
   recolor(g, 1);
   ok(companion().color === 2, "its colour is changed in the harbour");
-  travelTo(g, "port");
+  travelTo(g, "town");
   recolor(g, 1);
   ok(companion().color === 1, "and nowhere else");
 });
@@ -128,7 +128,7 @@ section("it outlives its owner", () => {
   const g = withPet();
   hurtPlayer(g.current, g.player, 99999, true);
   run(g, 4);
-  ok(g.current.key === "port" && !!pet(g) && companionUp(), "and is there when they wake up");
+  ok(g.current.key === "town" && !!pet(g) && companionUp(), "and is there when they wake up");
 });
 
 section("a saved companion", () => {

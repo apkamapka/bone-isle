@@ -196,6 +196,8 @@ export function standInTiles(w: World): MapPicture {
     sprites: {},
     flat: [],
     standing: [],
+    over: [],
+    lights: [],
     beyond: w.underground ? undefined : WATER,
   };
 }

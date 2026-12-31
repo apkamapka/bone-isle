@@ -20,6 +20,10 @@ const TERRAIN: Readonly<Record<string, { tile: Tile; solid?: true }>> = {
   "_": { tile: Tile.Deck },
   "#": { tile: Tile.Wall, solid: true },
   "x": { tile: Tile.Grass, solid: true },
+  ";": { tile: Tile.Sand, solid: true },
+  "%": { tile: Tile.Dirt, solid: true },
+  "+": { tile: Tile.Deck, solid: true },
+  "*": { tile: Tile.Cave, solid: true },
   "v": { tile: Tile.Chasm, solid: true },
 };
 
@@ -104,6 +108,7 @@ export function buildWorld(key: WorldKey, def: MapDef = MAPS[key]): World {
     structures: [],
     portals: [],
     safeMask: havenMask(def, w, h),
+    places: def.places ?? [],
     explored: new Uint8Array(w * h),
     mobPosts: [],
   };
@@ -154,6 +159,7 @@ function put(w: World, t: Thing, x: number, y: number): void {
       w.portals.push({
         x: centre(x) + ((span - 1) * TILE) / 2, y: centre(y) + ((span - 1) * TILE) / 2,
         dest: t.to, label: t.label, look: t.look ?? "pad", span,
+        ...(t.link ? { link: t.link } : {}),
         ...(t.closed ? { closed: t.closed } : {}),
       });
       return;
@@ -182,7 +188,7 @@ function put(w: World, t: Thing, x: number, y: number): void {
     case "structure": {
       const tier = t.tier ?? 1;
       w.structures.push({
-        id: nextEntityId(), key: t.key, tx: x, ty: y, tier, anim: 0, hurtT: 0,
+        id: nextEntityId(), key: t.key, tx: x, ty: y, tier, anim: 0, hurtT: 0, look: t.look,
         ...(t.key === "chest" ? { inv: emptyStash(CHEST_SLOTS[tier - 1]) } : {}),
       });
       return;

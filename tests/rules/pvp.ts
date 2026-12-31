@@ -34,8 +34,8 @@ section("the two skulls", () => {
   ok(pvp.mayHit(30, 30, { pvp: true, haven: true }) === false, "…and nobody may fight inside a protection zone");
   ok(pvp.mayHit(30, 30, { pvp: true, party: true }) === false, "…or within a party");
   {
-    const { port, isle, hidden } = buildWorlds();
-    ok(hidden.pvp && !port.pvp && !isle.pvp, "players may fight only on an island marked for it");
+    const { town, isle, hidden } = buildWorlds();
+    ok(hidden.pvp && !town.pvp && !isle.pvp, "players may fight only on an island marked for it");
     ok(pvp.mayHit(30, 30, isle) === false, "…and on any other the blow does not land");
     const mob = hidden.mobPosts[0];
     ok(pvp.mayHit(30, 30, { pvp: hidden.pvp, haven: isSafeTile(hidden, mob.tx, mob.ty) }), "…with no sanctuary where the monsters live");

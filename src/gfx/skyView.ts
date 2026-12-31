@@ -30,6 +30,10 @@ const COARSE = 4;
 const NIGHT = 0.64;
 const ROCK = 0.58;
 const NIGHT_ART = 0.24;
+/** How much of its own colour a light adds; less where the drawing for the dark
+ *  has it already. */
+const GLOW = 0.3;
+const GLOW_ART = 0.16;
 const NIGHT_COLOR = "7,11,34";
 const ROCK_COLOR = "5,4,8";
 /** Dusk and dawn warm the light a little, most when they are half done. */
@@ -102,7 +106,7 @@ export function drawDark(
     ctx.fillRect(0, 0, w, h);
   }
   ctx.globalCompositeOperation = "lighter";
-  ctx.globalAlpha = 0.3 * (sky.cave ? 1 : 1 - sky.light);
+  ctx.globalAlpha = (nightArt ? GLOW_ART : GLOW) * (sky.cave ? 1 : 1 - sky.light);
   for (const g of seen) {
     if (!g.tint) continue;
     ctx.drawImage(disc(g.tint), Math.round(g.x - g.r - cam.x), Math.round(g.y - g.r - cam.y), 2 * g.r, 2 * g.r);

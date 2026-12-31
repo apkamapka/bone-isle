@@ -1,16 +1,16 @@
 /**
  * Every glued sheet the game has: icons, effects, parts of windows.
  *
- * A sheet is made from a folder of a pack's small files by tools/glue.py, which
- * writes the picture to public/sheets/ and its index to content/sheets/. Then
- * it gets a line here:
- *
- *   import icons from "./sheets/icons.json";
- *   export const SHEETS: readonly SheetDef[] = [icons];
+ * tools/sheets.py says which picture of which pack goes on them, and glues them:
+ * the pictures to public/sheets/ and an index of each to content/sheets/. A new
+ * one gets a line here.
  *
  * What the names have to be is in the README. Anything without a picture is
  * drawn by code (gfx/standIns/).
  */
+
+import harbour from "./sheets/harbour.json";
+import voyage from "./sheets/voyage.json";
 
 /** One picture on a sheet: its corner and the size of ONE frame. An animation
  *  has its frames side by side, and one row per direction or variant. */
@@ -29,4 +29,4 @@ export interface SheetDef {
   pieces: Readonly<Record<string, Piece>>;
 }
 
-export const SHEETS: readonly SheetDef[] = [];
+export const SHEETS: readonly SheetDef[] = [harbour, voyage];

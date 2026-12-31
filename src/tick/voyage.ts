@@ -8,6 +8,7 @@ import { HOME_PIECE, RAIDERS, SEA, VOYAGE, type Flotsam } from "../content/sea.t
 import { spawnOnce } from "../entities/monsters.ts";
 import { rnd, rndi } from "../util.ts";
 import { STEPS8, chebTiles, walkable } from "../world/grid.ts";
+import { onPortal } from "../world/collision.ts";
 import { nextEntityId } from "../world/entities.ts";
 import { Tile, type Passage, type World } from "../world/types.ts";
 import { addSkillXp } from "../systems/skills.ts";
@@ -71,7 +72,7 @@ function raid(g: Game, deck: World, v: Voyage): void {
   const edge: [number, number][] = [];
   for (let y = 0; y < deck.h; y++) {
     for (let x = 0; x < deck.w; x++) {
-      if (walkable(deck, x, y) && chebTiles(x, y, P.tx, P.ty) >= RAID_TILES
+      if (walkable(deck, x, y) && !onPortal(deck, x, y) && chebTiles(x, y, P.tx, P.ty) >= RAID_TILES
         && STEPS8.some(([ox, oy]) => deck.tile[y + oy]?.[x + ox] === Tile.Water)) edge.push([x, y]);
     }
   }

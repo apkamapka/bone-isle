@@ -38,7 +38,7 @@ export interface PieceDef {
 }
 
 const TABLE = {
-  town: { name: "Test Harbour", at: [0, 0], look: "town", map: "port" },
+  town: { name: "Lantern Isle", at: [0, 0], look: "town", map: "town" },
   isle: { name: "Test Isle", at: [1, 0], look: "forest", map: "isle", levels: [1, 15], exp: 150 },
   dark: { name: "Dark Test Isle", at: [0, 1], look: "dark", map: "dark", levels: [15, 30], exp: 4000 },
   hidden: {

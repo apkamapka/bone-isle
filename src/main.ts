@@ -4,7 +4,7 @@
  */
 import "./style.css";
 import { VIEW_W, VIEW_H, TILE, MIN_VIEW_W, MIN_VIEW_H, NPC_TALK_HOLD_S, worldZoom } from "./config.ts";
-import { unstick, isSafeTile } from "./world/collision.ts";
+import { unstick } from "./world/collision.ts";
 import { carryCap, carriedWeight } from "./entities/player.ts";
 import { toTile } from "./world/grid.ts";
 import { nearestHit, footprintHit } from "./world/pick.ts";
@@ -69,7 +69,7 @@ import { initTouch, drawJoystick, isTouchDevice } from "./ui/touch.ts";
 import { createGame, travelTo, homeChests, homeWorld, onHome, type Game } from "./game.ts";
 import { saveGame, loadGame } from "./save.ts";
 import { push as pushSave, sendOnLeave, checkIn, startAutosave } from "./net/cloudSave.ts";
-import { drawHud, drawVitals, drawGoldTP, drawMinimapAt, hudText, hudFont, zoneLine, revealMinimap, type HudCtx } from "./ui/hud.ts";
+import { drawHud, drawVitals, drawGoldTP, drawMinimapAt, hudText, hudFont, zoneLine, whereText, minimapPart, revealMinimap, type HudCtx } from "./ui/hud.ts";
 import { buttonBox, slotCell, popupFrame, titleBar, scrollThumb, barBox, sunkenBox, CHROME, type BarKind } from "./ui/chrome.ts";
 import { deckEnabled, mobileLayout, noDeck, overDeck, zoneEnd, TOUCH_MIN_CSS, mapFocusFrac, mapFocusFracX, sheetSlots, sheetBand, stripRect, stripHandle, stripClaim, DECK_TABS, MAX_SHEETS, type MobileLayout } from "./ui/mobile.ts";
 import { drawControlIcon, ICON_SRC, type ControlIcon } from "./ui/icons.ts";
@@ -1026,10 +1026,10 @@ let ctxMenu: ContextMenu | null = null;
 function walkToMinimapPoint(
   sx: number, sy: number, mapX: number, mapY: number, w: number, mh: number,
 ): void {
-  const world = game.current;
+  const part = minimapPart(game.current, P, w, mh);
   walkToPoint({
-    x: ((sx - mapX) / w) * world.w * TILE,
-    y: ((sy - mapY) / mh) * world.h * TILE,
+    x: (part.x + ((sx - mapX) / w) * part.w) * TILE,
+    y: (part.y + ((sy - mapY) / mh) * part.h) * TILE,
   });
 }
 
@@ -2560,7 +2560,6 @@ function drawDeck(): void {
   const ctx = sctx;
   const d = deck;
   const u = d.u;
-  const world = cw();
   const h: HudCtx = {
     ctx, scale, screenW: screen.width, screenH: screen.height,
     touch: true, touchInput: isTouchDevice(),
@@ -2589,7 +2588,7 @@ function drawDeck(): void {
   ctx.textBaseline = "middle";
 
   // --- info row: where you are, whether you may leave, and how rich -------
-  const zone = world.name + (isSafeTile(world, P.tx, P.ty) ? " \u00b7 safe" : " \u00b7 danger");
+  const zone = whereText(game);
   /* The battle mark follows the location. Its room is held back from
    * the label whether or not a fight is on: a label that shrank the moment a
    * creature swung would be the strip flinching mid-fight. */

@@ -91,10 +91,10 @@ section("the test commands", () => {
   ok(sea().voyage!.left <= 1, "/land ends a voyage");
   testCommand(g, "/hour 0");
   testCommand(g, "/weather storm");
-  ok(skyOver("port").light === 0 && skyOver("port").weather === "storm", "/hour and /weather set the sky");
+  ok(skyOver("town").light === 0 && skyOver("town").weather === "storm", "/hour and /weather set the sky");
   testCommand(g, "/hour 12");
   testCommand(g, "/weather clear");
-  ok(skyOver("port").light === 1 && skyOver("port").weather === null, "either way");
+  ok(skyOver("town").light === 1 && skyOver("town").weather === null, "either way");
   testCommand(g, "/hour");
   testCommand(g, "/weather");
   testCommand(g, "/awake");

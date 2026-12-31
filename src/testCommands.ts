@@ -3,20 +3,36 @@
  * something without playing up to it. They go before the game opens.
  */
 import { DIAMOND_KEYS, SOCKETS_MAX } from "./content/companions.ts";
-import type { Weather } from "./content/maps.ts";
+import { MAPS, type Weather, type WorldKey } from "./content/maps.ts";
 import { PIECE_KEYS } from "./content/sea.ts";
-import type { Game } from "./game.ts";
+import { travelTo, type Game } from "./game.ts";
 import { companion, gainDiamond, gainSocket, offerCompanion } from "./systems/companion.ts";
 import { ELEMENTS } from "./systems/elements.ts";
 import { showWindow } from "./systems/fxEvents.ts";
 import { gainPiece, sea } from "./systems/sea.ts";
 import { forceHour, forceWeather, skyTime } from "./systems/sky.ts";
 import { markAttuned } from "./systems/tower.ts";
+import { placeWalker, tileCenter, walkable } from "./world/grid.ts";
 
+const MAP_KEYS = Object.keys(MAPS) as WorldKey[];
 const WEATHERS: readonly Weather[] = ["rain", "storm", "fog", "snow", "leaves"];
 
 /** What each does, and the line that answers. */
-const COMMANDS: Readonly<Record<string, (g: Game, arg: string) => string>> = {
+const COMMANDS: Readonly<Record<string, (g: Game, arg: string, ...more: string[]) => string>> = {
+  /** `/go 94 100` to a square of this map, `/go town` or `/go town 94 100` to
+   *  another one. */
+  "/go": (g, ...args) => {
+    const map = MAP_KEYS.find((k) => k === args[0]);
+    if (map && g.current.key !== map) travelTo(g, map);
+    const [x, y] = (map ? args.slice(1) : args).map(Number);
+    if (Number.isInteger(x) && Number.isInteger(y)) {
+      if (!walkable(g.current, x, y)) return "nobody can stand there";
+      placeWalker(g.player, tileCenter(x), tileCenter(y));
+      g.player.dest = null;
+      g.player.target = null;
+    } else if (!map) return `/go x y, or /go and one of: ${MAP_KEYS.join(", ")}`;
+    return `${g.current.name}, ${g.player.tx} ${g.player.ty}`;
+  },
   /** `/hour 22` holds the sun there; `/hour` lets it go. */
   "/hour": (_g, arg) => {
     const h = Number(arg);
@@ -62,6 +78,6 @@ const COMMANDS: Readonly<Record<string, (g: Game, arg: string) => string>> = {
 
 /** Run it. Null when this is no command but something to say. */
 export function testCommand(g: Game, text: string): string | null {
-  const [word, arg = ""] = text.trim().toLowerCase().split(/\s+/);
-  return word.startsWith("/") ? COMMANDS[word]?.(g, arg) ?? null : null;
+  const [word, arg = "", ...more] = text.trim().toLowerCase().split(/\s+/);
+  return word.startsWith("/") ? COMMANDS[word]?.(g, arg, ...more) ?? null : null;
 }

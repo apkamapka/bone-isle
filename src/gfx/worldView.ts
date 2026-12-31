@@ -4,6 +4,7 @@
  */
 import { TILE } from "../config.ts";
 import { LOOKS, type LookKey } from "../content/looks.ts";
+import { HOME } from "../content/maps.ts";
 import { MONSTER_DEFS } from "../content/monsters.ts";
 import { NPC_DEFS } from "../content/npcs.ts";
 import { homeWorld, type Game } from "../game.ts";
@@ -21,7 +22,7 @@ import { DIRS, dirToward } from "../systems/anims.ts";
 import { PLAYER_ID } from "../systems/fxEvents.ts";
 import { playerDyes, playerLook } from "../systems/outfit.ts";
 import { skull, skullIcon } from "../systems/pvp.ts";
-import { fogSight, leadsTo, placeOf } from "../systems/sea.ts";
+import { fogSight, leadsTo, placeOf, shipAboard } from "../systems/sea.ts";
 import { sinceLightning, skyOver } from "../systems/sky.ts";
 import { isAttuned } from "../systems/tower.ts";
 import { gatherPoint, targetPoint } from "../tick/targets.ts";
@@ -33,8 +34,8 @@ import { PLAYER_BODY, type Altar, type Corpse, type Pet, type Portal, type Struc
 import { drawFlatBarriers, drawBarriers } from "./barrierView.ts";
 import { drawActor, drawBody, headRoom, poseOf, sweepPoses, wantLooks } from "./actors.ts";
 import { drawAuras, drawEliteAura, drawFlares } from "./auraFx.ts";
-import { drawGround, drawMapSprite, pictureOf, type MapPicture } from "./ground.ts";
-import { buildingSprite, dashed, itemSprite } from "./icons.ts";
+import { drawGround, drawMapSprite, drawStood, hidesSomeone, inSight, pictureOf, type MapPicture } from "./ground.ts";
+import { buildingSprite, dashed, hasBuilding, itemSprite } from "./icons.ts";
 import { drawDrift, drawGangway, drawMoored, drawPassage, shipGlows } from "./seaView.ts";
 import { drawLifeBar, drawNameTag, drawNpcTag, lifePercent, lifeTrail, sweepLifeTrails, NAME_GAP } from "./lifeBar.ts";
 import { piece, pieceInfo } from "./sheets.ts";
@@ -64,7 +65,11 @@ export interface View {
 /** What the player is called over their head. */
 const PLAYER_NAME = (): string => characterName() ?? "Player";
 /** Things further than this off screen are not drawn. */
-const CULL = 96;
+const CULL = 128;
+/** What stands before the player lets them show through, this much of it left,
+ *  and takes so many seconds to clear. */
+const SHEER = 0.42;
+const CLEAR_S = 0.18;
 /** Frames a second of a missile with a picture. */
 const SHOT_FPS = 15;
 /** An altar's crystal floats this far above its tile. */
@@ -92,6 +97,18 @@ export function prepareWorld(w: World): void {
 
 let prepared: World | null = null;
 
+/** How much of a thing shows, while it is clearing or closing again. */
+const sheer = new WeakMap<object, { a: number; at: number }>();
+function clearing(thing: object, hides: boolean, now: number): number {
+  const was = sheer.get(thing);
+  if (!was && !hides) return 1;
+  const step = ((now - (was?.at ?? now)) / CLEAR_S) * (1 - SHEER);
+  const a = hides ? Math.max(SHEER, (was?.a ?? 1) - Math.max(0, step)) : Math.min(1, was!.a + Math.max(0, step));
+  if (a >= 1 && !hides) sheer.delete(thing);
+  else sheer.set(thing, { a, at: now });
+  return a;
+}
+
 export function drawWorld(v: View, g: Game, marks: Marks): void {
   const { ctx, cam, now } = v;
   const world = g.current;
@@ -103,9 +120,12 @@ export function drawWorld(v: View, g: Game, marks: Marks): void {
   ctx.imageSmoothingEnabled = false;
   const place = placeOf(world.key);
   const sky = skyOver(place);
-  drawGround(ctx, world, cam.x, cam.y, v.w, v.h, now, sky.cave ? 0 : 1 - sky.light);
+  const underWay = world.key === HOME && !!shipAboard().voyage;
+  drawGround(ctx, world, cam.x, cam.y, v.w, v.h, now, sky.cave ? 0 : 1 - sky.light, underWay, (p) => {
+    // A deck drawn as a whole covers the sea by itself; one of tiles is kept clear.
+    if (underWay) drawPassage(v, world, sky.weather === "storm", !p.flat.length);
+  });
   const pic = pictureOf(world);
-  drawPassage(v, world);
   drawFlatBarriers(v, world);
   if (marks.placing) drawPlacing(v, g, marks.placing);
   for (const pt of world.portals) drawPortal(v, pic, pt, leadsTo(pt, world.key) === null);
@@ -120,18 +140,31 @@ export function drawWorld(v: View, g: Game, marks: Marks): void {
   // Names, life bars and speech: never dimmed by the night, never hidden.
   const above: (() => void)[] = [];
 
-  for (const [name, x, y] of pic?.standing ?? []) {
-    stand(x, y, () => { drawMapSprite(ctx, pic!, name, x - cam.x, y - cam.y, now); });
+  // Nothing hides the player, nor whom they are fighting.
+  const watched: Vec[] = P.dead ? [] : [P];
+  const foe = P.target?.kind === "mob" ? targetPoint(g) : null;
+  if (foe) watched.push(foe);
+  const before = (thing: object, look: MapPicture["sprites"][string] | undefined, x: number, y: number): number =>
+    clearing(thing, !!look?.cover && watched.some((p) => y > p.y + TILE / 2 && hidesSomeone(look, x, y, p.x, p.y)), now);
+  for (const t of pic?.standing ?? []) {
+    if (!inSight(t, cam.x, cam.y, v.w, v.h)) continue;
+    list.push({ y: t.y, fn: () => {
+      ctx.globalAlpha = before(t, t.sprite, t.x, t.y);
+      drawStood(ctx, pic!, t, cam.x, cam.y, now);
+      ctx.globalAlpha = 1;
+    } });
   }
   for (const t of world.trees) {
     const x = t.tx * TILE + TILE / 2;
     const y = (t.ty + 1) * TILE;
     stand(x, y, () => {
       const shake = t.hurtT > 0 ? Math.round(Math.sin(t.hurtT * 40) * 3) : 0;
+      ctx.globalAlpha = before(t, t.stump ? undefined : pic?.sprites[t.look ?? ""], x, y);
       if (!own(v, pic, t.look, t.stump, x + shake, y)) {
         shadow(v, x, y, t.stump ? 12 : 16);
         put(v, t.stump ? standInProp("stump") : standInTree(t.tx, t.ty), x + shake, y);
       }
+      ctx.globalAlpha = 1;
       if (!t.stump && t.hp < t.maxhp) workBar(v, x, t.ty * TILE - 8, t.hp / t.maxhp);
     });
   }
@@ -225,11 +258,12 @@ export function drawWorld(v: View, g: Game, marks: Marks): void {
 
   list.sort((a, b) => a.y - b.y);
   for (const d of list) d.fn();
+  for (const t of pic?.over ?? []) if (inSight(t, cam.x, cam.y, v.w, v.h)) drawStood(ctx, pic!, t, cam.x, cam.y, now);
   sweepLifeTrails(now);
   sweepPoses(now);
 
   if (isDark(sky)) {
-    drawDark(ctx, sky, cam, v.w, v.h, glows(g, pic, now), !!pic && (pic.dark || typeof pic.night !== "string"));
+    drawDark(ctx, sky, cam, v.w, v.h, glows(v, g, pic), !!pic && (pic.dark || typeof pic.night !== "string"));
   }
   drawWeather(ctx, sky, cam, v.w, v.h, now, P, fogSight(), sinceLightning(place));
   if (diamondWorks("white")) drawSecrets(v, g);
@@ -256,8 +290,9 @@ export function drawWorld(v: View, g: Game, marks: Marks): void {
   }
 }
 
-/** Everything on this map that gives light. */
-function glows(g: Game, pic: MapPicture | null, now: number): Glow[] {
+/** Everything around here that gives light. */
+function glows(v: View, g: Game, pic: MapPicture | null): Glow[] {
+  const { cam, now } = v;
   const w = g.current;
   const out: Glow[] = [
     { x: g.player.x, y: g.player.y, r: OWN_LIGHT + (diamondWorks("white") ? WHITE_LIGHT : 0) }, ...shipGlows(w),
@@ -269,8 +304,11 @@ function glows(g: Game, pic: MapPicture | null, now: number): Glow[] {
     for (const [lx, ly, r] of of ?? []) out.push({ x: x + lx, y: y + ly, r: (r + LAMP_SPREAD) * flicker(x + lx), tint: LAMP_TINT });
     return !!of;
   };
-  for (const [name, x, y] of pic?.flat ?? []) lamps(name, false, x, y);
-  for (const [name, x, y] of pic?.standing ?? []) lamps(name, false, x, y);
+  for (const { x, y, r } of pic?.lights ?? []) {
+    const far = r + 2 * LAMP_SPREAD;
+    if (x < cam.x - far || x > cam.x + v.w + far || y < cam.y - far || y > cam.y + v.h + far) continue;
+    out.push({ x, y, r: (r + LAMP_SPREAD) * flicker(x), tint: LAMP_TINT });
+  }
   const middle = (t: number): number => t * TILE + TILE / 2;
   for (const t of w.trees) lamps(t.look, t.stump, middle(t.tx), (t.ty + 1) * TILE);
   for (const r of w.rocks) lamps(r.look, r.depleted, middle(r.tx), (r.ty + 1) * TILE);
@@ -321,7 +359,7 @@ function put(v: View, spr: HTMLCanvasElement, x: number, y: number): void {
 function own(v: View, pic: MapPicture | null, look: string | undefined, off: boolean, x: number, y: number): boolean {
   if (!look || !pic) return false;
   if (look === "none") return true;
-  const draw = (name: string): boolean => drawMapSprite(v.ctx, pic, name, x - v.cam.x, y - v.cam.y, v.now);
+  const draw = (name: string): boolean => drawMapSprite(v.ctx, pic, name, x, y, v.cam.x, v.cam.y, v.now);
   return (off && draw(`${look}-off`)) || draw(look);
 }
 
@@ -526,9 +564,13 @@ function drawStructure(v: View, g: Game, pic: MapPicture | null, s: Structure, s
     const open = s.key === "treasure" && treasureOpened(g, s);
     if (own(v, pic, s.look, open, c.x, c.baseY)) return;
     const shake = s.hurtT ? Math.round(Math.sin(s.hurtT * 40) * 3) : 0;
-    shadow(v, c.x, c.baseY, footprint(s.key) * TILE * 0.42);
-    if (open) v.ctx.globalAlpha = 0.6;
-    put(v, buildingSprite(s.key, s.key === "treasure" ? (open ? 2 : 1) : tierOf(s)), c.x + shake, c.baseY);
+    const tier = s.key === "treasure" ? (open ? 2 : 1) : tierOf(s);
+    // A pack's picture has its shadow in it, and shows itself what is open.
+    if (!hasBuilding(s.key, tier)) {
+      shadow(v, c.x, c.baseY, footprint(s.key) * TILE * 0.42);
+      if (open) v.ctx.globalAlpha = 0.6;
+    }
+    put(v, buildingSprite(s.key, tier), c.x + shake, c.baseY);
     v.ctx.globalAlpha = 1;
   });
 }

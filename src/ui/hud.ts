@@ -1,5 +1,5 @@
 /** Screen-space HUD: HP/EXP bars, cap, gold, minimap, action bar, overlays. */
-import { isSafeTile } from "../world/collision.ts";
+import { isSafeTile, placeName } from "../world/collision.ts";
 import {
   TILE, AEGIS_LOCK_S, AEGIS_RUNE_S, FURY_DEBT_S, FURY_LOCK_S, FURY_RUNE_S,
   HASTE_RUNE_S, MIRE_RUNE_S,
@@ -8,7 +8,7 @@ import { iconW, iconH, itemSprite } from "../gfx/icons.ts";
 import { SEA } from "../content/sea.ts";
 import { shipAboard, voyageDone } from "../systems/sea.ts";
 import { clamp, clockText } from "../util.ts";
-import { Tile } from "../world/types.ts";
+import { Tile, type Vec } from "../world/types.ts";
 import { activeTasks, progressOf } from "../systems/tasks.ts";
 import { placeHud, hudUserScale } from "../systems/hudLayout.ts";
 import { carryCap, carriedWeight } from "../entities/player.ts";
@@ -121,6 +121,9 @@ const GROUND_RGB: Readonly<Record<Tile, readonly [number, number, number]>> = {
   [Tile.Chasm]: [0x14, 0x12, 0x1a],
 };
 
+/** A tree on it. */
+const TREE_RGB = [0x33, 0x55, 0x24] as const;
+
 /** The minimap's ground, one tiny canvas per map. */
 const miniCache = new Map<string, HTMLCanvasElement>();
 function minimapTerrain(w: Game["current"]): HTMLCanvasElement {
@@ -142,6 +145,7 @@ function minimapTerrain(w: Game["current"]): HTMLCanvasElement {
       d[i + 3] = 255;
     }
   }
+  for (const t of w.trees) d.set(TREE_RGB, (t.ty * w.w + t.tx) * 4);
   cx.putImageData(img, 0, 0);
   miniCache.set(w.key, c);
   return c;
@@ -194,22 +198,40 @@ export function revealMinimap(w: Game["current"], tx: number, ty: number): void 
   }
 }
 
+/** Of a bigger map the minimap shows this many tiles across, those around the
+ *  player. */
+const MINIMAP_TILES = 88;
+
+/** Which part of the map, in tiles, a minimap of this shape shows. */
+export function minimapPart(w: Game["current"], p: Vec, width: number, height: number): { x: number; y: number; w: number; h: number } {
+  const across = MINIMAP_TILES;
+  const down = Math.round((across * height) / width);
+  if (w.w <= across && w.h <= down) return { x: 0, y: 0, w: w.w, h: w.h };
+  // Whole tiles, or the picture would shimmer with every step.
+  const from = (at: number, n: number, of: number): number =>
+    n >= of ? Math.floor((of - n) / 2) : Math.round(clamp(at / TILE - n / 2, 0, of - n));
+  return { x: from(p.x, across, w.w), y: from(p.y, down, w.h), w: across, h: down };
+}
+
 /** The minimap, filling the rect it is given. */
 export function drawMinimapAt(
   h: HudCtx, game: Game, p: Player, x: number, y: number, size: number, mh = size,
 ): void {
   const { ctx, scale: S } = h;
   const w = game.current;
-  const sx = size / (w.w * TILE);
-  const sy = mh / (w.h * TILE);
+  const seen = minimapPart(w, p, size, mh);
+  const sx = size / (seen.w * TILE);
+  const sy = mh / (seen.h * TILE);
+  /** A point of the map on the screen. */
+  const at = (px: number, py: number): readonly [number, number] => [x + (px - seen.x * TILE) * sx, y + (py - seen.y * TILE) * sy];
   sunkenBox(ctx, x - 2 * S, y - 2 * S, size + 4 * S, mh + 4 * S,
     "rgba(6,14,13,.85)", "#05100e", "#4e7268", S);
   // terrain: one blit of the per-world cache (pixelated, like the game art)
   const wasSmooth = ctx.imageSmoothingEnabled;
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(minimapTerrain(w), x, y, size, mh);
+  ctx.drawImage(minimapTerrain(w), seen.x, seen.y, seen.w, seen.h, x, y, size, mh);
   // fog of war on top, same blit, same pixelation
-  ctx.drawImage(fogCanvas(w), x, y, size, mh);
+  ctx.drawImage(fogCanvas(w), seen.x, seen.y, seen.w, seen.h, x, y, size, mh);
   ctx.imageSmoothingEnabled = wasSmooth;
   // portals — only once the ground under them has actually been walked;
   // otherwise the dot is a free spoiler; tap it and the character just walks
@@ -218,12 +240,15 @@ export function drawMinimapAt(
     const ptx = Math.floor(pt.x / TILE);
     const pty = Math.floor(pt.y / TILE);
     if (!w.explored[pty * w.w + ptx]) continue;
+    const [dx, dy] = at(pt.x, pt.y);
+    if (dx < x + 1 || dy < y + 1 || dx > x + size - 2 || dy > y + mh - 2) continue;
     ctx.fillStyle = "#7fd0ff";
-    ctx.fillRect(x + pt.x * sx - 1, y + pt.y * sy - 1, 3, 3);
+    ctx.fillRect(dx - 1, dy - 1, 3, 3);
   }
   // player
+  const [mx, my] = at(p.x, p.y);
   ctx.fillStyle = "#ffe9a8";
-  ctx.fillRect(x + p.x * sx - 1.5, y + p.y * sy - 1.5, 3, 3);
+  ctx.fillRect(mx - 1.5, my - 1.5, 3, 3);
 }
 
 /** Reference vitals-panel size (design px) — multiply by a scale to place it. */
@@ -370,12 +395,17 @@ export function drawGoldTP(h: HudCtx, p: Player, x: number, y: number, w: number
   hudText(hs, `${p.taskPoints}`, x + w - 6 * S, y + rowH / 2, 8 * S, "#f3eedd", "right", true);
 }
 
+/** Where the player is, and whether anything can hurt them there. */
+export function whereText(game: Game): string {
+  const { current: w, player: p } = game;
+  return `${placeName(w, p.tx, p.ty)} \u00b7 ${isSafeTile(w, p.tx, p.ty) ? "safe" : "danger"}`;
+}
+
 /** The location line under the wordmark, top left: where it is and what it says. */
 export function zoneLine(h: HudCtx, game: Game): { text: string; x: number; y: number; size: number } {
   const S = h.scale;
   const pad = 8 * S;
-  const safe = isSafeTile(game.current, game.player.tx, game.player.ty);
-  return { text: game.current.name + (safe ? " \u00b7 safe" : " \u00b7 danger"), x: pad + 2, y: pad + 18 * S, size: 8 * S };
+  return { text: whereText(game), x: pad + 2, y: pad + 18 * S, size: 8 * S };
 }
 
 export function drawHud(h: HudCtx, game: Game, p: Player): void {

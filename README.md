@@ -2,7 +2,7 @@
 
 Gra (`xebeka.com/play/`) i strona (`xebeka.com`) w jednym repo. Vercel buduje obie przy każdym commicie na `main`.
 
-W grze jest teraz sam silnik, ale da się nim przejść całą drogę: port, statek, rejs, trzy wyspy i jaskinia. Wszystko to mapy próbne i obrazki rysowane kodem. Właściwa zawartość przychodzi w paczkach.
+W grze jest pierwsza wyspa (Lantern Isle, 200x200: miasto, port i expowiska dookoła), pokład statku i rejs, wszystko z paczek. Trzy dalsze wyspy i jaskinia to nadal małe mapy próbne, żeby dało się sprawdzić każdą zasadę.
 
 ## Komendy
 
@@ -40,14 +40,14 @@ python3 tools/pack_actors.py folder_paczki
 
 Powstaje `public/actors/rat.png`, a na ekranie linia do wklejenia w `src/content/looks.ts`.
 
-**Ikony, efekty, części okien, portrety.**
+**Ikony, efekty, części okien, portrety.** `tools/sheets.py` ma zapisane, który obrazek z której paczki trafia na który arkusz i pod jaką nazwą. Folder to rozpakowane paczki, każda w swoim podfolderze:
 
 ```
-python3 tools/glue.py folder_z_ikonami items --prefix item
-python3 tools/glue.py folder_z_efektami spells --prefix fx --frame 64
+python3 tools/sheets.py folder_z_paczkami            wszystkie arkusze
+python3 tools/sheets.py folder_z_paczkami harbour    tylko jeden
 ```
 
-Powstaje arkusz w `public/sheets/` i jego spis w `src/content/sheets/`. Potem jedna linia w `src/content/sheets.ts`. Gra szuka obrazków po nazwach:
+Powstaje arkusz w `public/sheets/` i jego spis w `src/content/sheets/`. Nowy arkusz to jeszcze jedna linia w `src/content/sheets.ts`. Pojedynczy folder z małymi obrazkami skleja `tools/glue.py`. Gra szuka obrazków po nazwach:
 
 | Nazwa | Co to jest |
 |---|---|
@@ -85,6 +85,7 @@ Morze, przeszkody i kompani (paczki 6, 7, 9 i 10):
 | `ship-1` do `ship-3` | statek przy brzegu według poziomu kadłuba, 6 klatek kołysania, dziobem w prawo |
 | `ferry`, `gangway` | prom, trap |
 | `drift-crate`, `drift-barrel`, `xebeka-shadow` | to, co widać z pokładu w rejsie |
+| `sea-run`, `sea-storm` | woda płynąca obok statku, pętla 256x256. Ona, statki, prom i to, co dryfuje, mają też wersję z `-night` |
 | `ship-sails-1`, `ship-hold-1`, `ship-hull-1` | ikony ulepszeń, po 3 poziomy |
 | `map-parchment` | cały pergamin, części mapy są z niego wycinane |
 | `isle-forest` | wyspa na mapie: town, forest, dark, tropics, volcano, snow, graves, ruins, xebeka |
@@ -97,9 +98,28 @@ Kompani to zwykłe postacie: `dog1` do `dog3`, `cat1` do `cat3`, `bird1` do `bir
 
 **Mapy.** Litery w `src/content/maps.ts` mówią, gdzie da się chodzić i co gdzie stoi. Wygląd maluje z kafelków osobny skrypt, przez `tools/mapdraw.py`, do `public/maps/`. Mapa działa od razu, a obrazek może dojść później. Na noc gra ściemnia mapę sama, a skrypt mówi, gdzie są lampy i co ma osobny obrazek na noc.
 
+Dużą mapę buduje w całości skrypt i zapisuje jej litery i rzeczy do `src/content/maps/*.json`, więc wygląd i zasady zawsze się zgadzają:
+
+```
+python3 tools/isle/isle.py folder_z_paczkami                     pierwsza wyspa
+python3 tools/isle/isle.py folder_z_paczkami --look mapa.png     tylko podgląd całej wyspy, z --night nocą
+python3 tools/isle/deck.py folder_z_paczkami                     pokład statku
+```
+
+| Plik w `tools/isle/` | Co w nim jest |
+|---|---|
+| `shape_of_isle.py` | brzeg, góry, rzeki, drogi, lasy i plaże: gdzie co leży, w kratkach |
+| `town.py`, `houses.py` | miasto: ulice, domy, mury, targ |
+| `port.py` | nabrzeże, molo z latarnią, pomosty, statki |
+| `farms.py`, `wilds.py` | pola i sad, a dalej lasy, bagno, ruiny, plaże i legowiska |
+| `rules.py` | mieszkańcy, potwory i ile ich jest, skrzynie, bezpieczne miejsca, nazwy okolic |
+| `land.py`, `nature.py`, `paint.py`, `shapes.py` | wspólne: kafelki, klify, kształty |
+
 | W `maps.ts` | Co robi |
 |---|---|
 | `safe`, `havens` | cała mapa bezpieczna albo tylko podane prostokąty |
+| `places` | nazwy części mapy, pokazywane u góry ekranu |
+| `link` | przy przejściach: dwa przejścia z tym samym `link` prowadzą do siebie nawzajem |
 | `underground` | jaskinia: zawsze ciemno, bez pogody |
 | `sky` | `time: "night"` to wieczna noc, `weather: { rain: 0.2 }` to deszcz przez 20% czasu (rain, storm, fog, snow, leaves). Bez tego doba trwa godzinę i jest pogodnie |
 | `pvp` | gracze mogą się tu bić |
@@ -122,6 +142,7 @@ Wpisuje się je w czacie gry. Znikną przed otwarciem gry (`src/testCommands.ts`
 |---|---|
 | `/test` | okno ze wszystkimi przedmiotami |
 | `/tp` | z powrotem na statek |
+| `/go 94 100` | na podaną kratkę tej mapy; `/go town 94 100` także na inną |
 | `/map` | wszystkie części mapy morskiej |
 | `/land` | koniec rejsu |
 | `/awake` | budzi wszystkie żywioły |

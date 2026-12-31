@@ -13,7 +13,7 @@ section("the day", () => {
   ok(climbs, "it only gets lighter until noon, and only darker after");
   ok(skyOver("cave", 1800).cave && skyOver("cave", 1800).light === 0, "no sun shines underground");
   setSkyClock(() => 1800);
-  ok(skyOver("port").light === 1, "everybody reads the same clock");
+  ok(skyOver("town").light === 1, "everybody reads the same clock");
   setSkyClock(null);
 });
 

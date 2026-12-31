@@ -7,6 +7,10 @@ import { Crowd } from "../world/crowd.ts";
 import { glideWalker, tryStep, findPath, type Occupied } from "../world/grid.ts";
 import { dirToward } from "../systems/anims.ts";
 
+/** How many squares a search may look at for somebody who has clicked far off on
+ *  the map: enough to find the bridge on the other side of the island. */
+const FAR_NODES = 24000;
+
 /** The route a player is following and the goal it was planned for. */
 interface Route {
   steps: { x: number; y: number }[];
@@ -85,7 +89,7 @@ export function walkGrid(
     if (!step()) {
       if (searched || (chase && r.wait > 0)) return moved;
       searched = true;
-      r.steps = findPath(world, P.tx, P.ty, gx, gy, occ);
+      r.steps = findPath(world, P.tx, P.ty, gx, gy, occ, chase ? undefined : { maxNodes: FAR_NODES });
       const end = r.steps[r.steps.length - 1];
       r.wait = end && end.x === gx && end.y === gy ? 0 : PATH_RETRY_S;
       if (!step()) return moved;

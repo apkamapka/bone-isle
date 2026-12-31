@@ -113,6 +113,12 @@ export function isSafeTile(w: World, tx: number, ty: number): boolean {
   return w.safe || inHaven(w, tx, ty);
 }
 
+/** What this part of the map is called: by its own name, or the map's. */
+export function placeName(w: World, tx: number, ty: number): string {
+  const here = w.places.find(([, x0, y0, x1, y1]) => tx >= x0 && tx <= x1 && ty >= y0 && ty <= y1);
+  return here?.[0] ?? w.name;
+}
+
 /** Where an arriving player lands: the map's authored spawn tile when it has
  *  one, otherwise the classic "step off the portal" ring search. */
 export function worldSpawn(w: World): Vec {

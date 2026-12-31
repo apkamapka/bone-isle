@@ -293,7 +293,7 @@ function restore(data: SaveData): Game {
     worlds,
     current,
     player,
-    zoneFlash: { text: zoneText(current), t: 2 },
+    zoneFlash: { text: zoneText(current, at), t: 2 },
     tpFlash: 0,
     opened: list(data.opened).filter((x): x is string => typeof x === "string"),
   };

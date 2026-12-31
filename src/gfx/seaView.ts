@@ -2,9 +2,10 @@
  * The sea on screen: ships lying at a pier, and around a ship under way the
  * water rushing past, what drifts by and the shadow in the fog.
  *
- * Pictures from packs 6 and 7 go by these names: `ship-1` to `ship-3` (6 frames
- * of rocking), `ferry`, `gangway`, `drift-crate`, `drift-barrel`,
- * `xebeka-shadow`. Until then they are drawn by code.
+ * The pictures: `ship-1` to `ship-3` and `ferry` (6 frames of rocking),
+ * `gangway`, `drift-crate`, `drift-barrel`, `xebeka-shadow`, and the water that
+ * runs past, `sea-run` and `sea-storm` (256x256, without a seam). With `-night`
+ * the same for the dark. What has no picture is drawn by code.
  */
 import { TILE } from "../config.ts";
 import { TOWN } from "../content/maps.ts";
@@ -14,6 +15,7 @@ import { RUSH, SHADOW_S, deckRows } from "../tick/voyage.ts";
 import { clamp } from "../util.ts";
 import { toTile } from "../world/grid.ts";
 import { Tile, type Portal, type World } from "../world/types.ts";
+import { nightfall } from "./ground.ts";
 import { piece, pieceInfo } from "./sheets.ts";
 import type { Glow } from "./skyView.ts";
 import { SHIP_DRAUGHT, standInDrift, standInFerry, standInGangway, standInShadow, standInShip } from "./standIns/sea.ts";
@@ -22,6 +24,18 @@ import type { View } from "./worldView.ts";
 type Stand = (x: number, y: number, fn: () => void) => void;
 
 const ROCK_FPS = 6;
+const DRIFT_FPS = 4;
+
+/** Draw a picture, and as much of the one for the dark over it as it is night. */
+function dayAndNight(ctx: CanvasRenderingContext2D, name: string, frame: number, x: number, y: number): void {
+  const was = ctx.globalAlpha;
+  const dark = nightfall() > 0 ? piece(`${name}-night`, frame) : null;
+  if (!dark || nightfall() < 1) ctx.drawImage(piece(name, frame)!, x, y);
+  if (!dark) return;
+  ctx.globalAlpha = was * nightfall();
+  ctx.drawImage(dark, x, y);
+  ctx.globalAlpha = was;
+}
 
 /** Where a ship lies at this pier: its near side, and the water line. */
 function berth(pt: Portal): { near: number; right: boolean; bottom: number } {
@@ -35,10 +49,14 @@ function berth(pt: Portal): { near: number; right: boolean; bottom: number } {
 function afloat(v: View, name: string, standIn: () => HTMLCanvasElement, draught: number, near: number, right: boolean, bottom: number): void {
   const { ctx, now } = v;
   const art = pieceInfo(name);
-  const pic = art ? piece(name, Math.floor(now * ROCK_FPS) % (art.frames ?? 1))! : standIn();
+  if (art) {
+    const left = right ? near : near - art.w;
+    dayAndNight(ctx, name, Math.floor(now * ROCK_FPS) % (art.frames ?? 1), Math.round(left - v.cam.x), Math.round(bottom - art.h - v.cam.y));
+    return;
+  }
+  const pic = standIn();
   const x = Math.round((right ? near : near - pic.width) - v.cam.x);
   const y = Math.round(bottom - pic.height - v.cam.y);
-  if (art) { ctx.drawImage(pic, x, y); return; }
   const bob = Math.round(Math.sin(now * 1.6 + near) * 1.6);
   const h = pic.height - draught - bob;
   ctx.drawImage(pic, 0, 0, pic.width, h, x, y + bob + draught, pic.width, h);
@@ -64,10 +82,13 @@ export function drawMoored(v: View, w: World, stand: Stand): void {
 /** The end of a pier: planks to walk aboard on, and a mark to see them by. */
 export function drawGangway(v: View, pt: Portal): void {
   const { ctx, now } = v;
-  const pic = piece("gangway") ?? standInGangway();
+  const art = piece("gangway");
+  const pic = art ?? standInGangway();
   const x = Math.round(pt.x - v.cam.x);
   const y = Math.round(pt.y - v.cam.y);
-  ctx.drawImage(pic, x - (pic.width >> 1), y - (pic.height >> 1));
+  // The pack's planks lie between the pier and the hull.
+  const out = art && pt.ship ? Math.sign(pt.ship[0]) * 26 : 0;
+  ctx.drawImage(pic, x + out - (pic.width >> 1), y - (pic.height >> 1));
   ctx.strokeStyle = `rgba(255,233,168,${0.3 + 0.25 * Math.sin(now * 3)})`;
   ctx.lineWidth = 2;
   ctx.strokeRect(x - TILE / 2 + 1, y - TILE / 2 + 1, TILE - 2, TILE - 2);
@@ -111,6 +132,23 @@ const dice = (n: number): number => {
   const s = Math.sin(n * 127.1) * 43758.5453;
   return s - Math.floor(s);
 };
+
+/** The water itself, running past at the speed of the ship. */
+function drawRunning(v: View, name: string, much: number): boolean {
+  const at = pieceInfo(name);
+  if (!at) return false;
+  const { ctx, now, cam } = v;
+  const f = Math.floor(now * 4) % (at.frames ?? 1);
+  // It moves past the deck and stays where it is up and down.
+  const from = -((((cam.x + now * RUSH) % at.w) + at.w) % at.w);
+  const top = -(((cam.y % at.h) + at.h) % at.h);
+  ctx.globalAlpha = much;
+  for (let y = Math.round(top); y < v.h; y += at.h) {
+    for (let x = Math.round(from); x < v.w; x += at.w) dayAndNight(ctx, name, f, x, y);
+  }
+  ctx.globalAlpha = 1;
+  return true;
+}
 
 /** White water running past from the bow, on the right, and a wake behind. */
 function drawRush(v: View, w: World, much: number): void {
@@ -180,13 +218,14 @@ function drawShadow(v: View, world: World, p: number, near: number): void {
 const EASE_S = 4;
 
 /** The sea around a ship under way, under everything that stands on it. */
-export function drawPassage(v: View, w: World): void {
+export function drawPassage(v: View, w: World, storm: boolean, clip: boolean): void {
   const { voyage } = shipAboard();
   if (!voyage || !w.passage) return;
   const { ctx } = v;
   ctx.save();
-  clipToWater(v, w);
-  drawRush(v, w, clamp(Math.min(voyage.of - voyage.left, voyage.left) / EASE_S, 0, 1));
+  if (clip) clipToWater(v, w);
+  const much = clamp(Math.min(voyage.of - voyage.left, voyage.left) / EASE_S, 0, 1);
+  if (!drawRunning(v, storm ? "sea-storm" : "sea-run", much)) drawRush(v, w, much);
   const { shadowAt, shadowNear } = w.passage;
   const seen = shadowAt === null ? -1 : (shadowAt - voyage.left) / SHADOW_S;
   if (seen > 0 && seen < 1) drawShadow(v, w, seen, shadowNear);
@@ -197,7 +236,13 @@ export function drawPassage(v: View, w: World): void {
 export function drawDrift(v: View, w: World, stand: Stand): void {
   for (const d of w.passage?.drift ?? []) {
     stand(d.x, d.y, () => {
-      const pic = piece(`drift-${d.look}`) ?? standInDrift(d.look);
+      const name = `drift-${d.look}`;
+      const art = pieceInfo(name);
+      if (art) {
+        dayAndNight(v.ctx, name, Math.floor(v.now * DRIFT_FPS) % (art.frames ?? 1), Math.round(d.x - v.cam.x - art.w / 2), Math.round(d.y - v.cam.y - art.h / 2));
+        return;
+      }
+      const pic = standInDrift(d.look);
       const x = Math.round(d.x - v.cam.x - pic.width / 2);
       const y = Math.round(d.y - v.cam.y - pic.height / 2 + Math.sin(v.now * 2.2 + d.id) * 2);
       v.ctx.drawImage(pic, x, y);

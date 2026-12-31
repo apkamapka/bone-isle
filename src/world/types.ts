@@ -7,7 +7,7 @@ import type { NpcKey } from "../content/npcs.ts";
 import type { BarrierKind } from "../content/barriers.ts";
 import type { CompanionKind } from "../content/companions.ts";
 import type { ItemKind } from "../content/items.ts";
-import type { Prize, WayTo, WorldKey } from "../content/maps.ts";
+import type { MapDef, Prize, WayTo, WorldKey } from "../content/maps.ts";
 
 export type { Dir, MonsterKind, NpcKey, WorldKey };
 
@@ -51,6 +51,8 @@ export interface Portal {
   look: MapLook;
   /** Side of the block it covers, in tiles. Every square of it carries you. */
   span: number;
+  /** The way back is the one with the same link on the other map. */
+  link?: string;
   /** Shut, and the sentence that says why. */
   closed?: string;
   /** The end of a pier: the square the ship's near end floats on, from here. */
@@ -350,6 +352,8 @@ export interface World {
   /** The haven inside a dangerous map: one byte per tile, `ty * w + tx`. No
    *  creature may spawn on it or step onto it. */
   safeMask?: Uint8Array;
+  /** Parts with a name of their own: rectangles, both ends included. */
+  places: NonNullable<MapDef["places"]>;
   /** Fog of war on the minimap: 1 once a tile has been seen. */
   explored: Uint8Array;
   /** Only on a ship, and only while it is under way. */

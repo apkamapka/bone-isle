@@ -7,11 +7,14 @@
  * below with plain stand-in tiles, so a new map can be walked before it is
  * pretty.
  *
- * All the maps here are STAND-INS, just big enough to try every rule on.
+ * The first island and the deck of the ship are built by scripts (tools/isle/),
+ * which write their letters and everything on them to maps/*.json. The small maps
+ * written out here are STAND-INS, just big enough to try every rule on.
  *
  *   ~ water    . grass    , sand     : road     = cave floor   _ planks
- *   # wall (stops walkers and arrows)           x something low in the way
- *   v a chasm                                     (stops walkers only)
+ *   # wall (stops walkers and arrows)           v a chasm (stops walkers only)
+ *   something low in the way (stops walkers only): x on grass, ; on sand,
+ *   % on a road, * on cave floor, + on planks
  *
  * Any other letter has to be in the map's `legend`; the ground under it is
  * taken from the squares beside it.
@@ -24,14 +27,16 @@ import type { ItemKind } from "./items.ts";
 import type { MonsterKind } from "./monsters.ts";
 import type { NpcKey } from "./npcs.ts";
 import type { PieceKey } from "./sea.ts";
+import shipFile from "./maps/ship.json";
+import townFile from "./maps/town.json";
 
 /** Every map there is. A new one starts with a line here. An island a ship can
  *  come to has a line in sea.ts too. */
-export type WorldKey = "ship" | "port" | "isle" | "cave" | "dark" | "hidden";
+export type WorldKey = "ship" | "town" | "isle" | "cave" | "dark" | "hidden";
 /** The player's own map: their ship, with their chests on it. */
 export const HOME: WorldKey = "ship";
-/** The town: where the dead wake up. */
-export const TOWN: WorldKey = "port";
+/** The island with the town: where the dead wake up. */
+export const TOWN: WorldKey = "town";
 /** Where the ship's gangway leads: whatever island it lies at. */
 export type WayTo = WorldKey | "shore";
 
@@ -71,6 +76,9 @@ export type Thing =
   | { is: "portal"; to: WayTo; label: string; look?: string;
     /** Side of the block it covers. */
     span?: number;
+    /** Two ways with the same link lead to one another, when two maps have more
+     *  than one between them. */
+    link?: string;
     /** Shut: the sentence it answers with. */
     closed?: string }
   /** The end of a pier, where the player's ship lies and takes them aboard.
@@ -86,7 +94,7 @@ export type Thing =
   | { is: "treasure"; prize: readonly Prize[]; locked?: ItemKind; look?: string }
   /** A workshop of the town, or something from the build menu that is there from
    *  the start. */
-  | { is: "structure"; key: "forge" | "tower" | "dummy" | "range" | "chest"; tier?: 1 | 2 | 3 }
+  | { is: "structure"; key: "forge" | "tower" | "dummy" | "range" | "chest"; tier?: 1 | 2 | 3; look?: string }
   /** Where a new character starts. */
   | { is: "spawn" }
   /** Where the dead wake up. */
@@ -124,90 +132,25 @@ export interface MapDef {
   things?: readonly (Thing & { x: number; y: number })[];
   /** Safe rectangles on a dangerous map: x0, y0, x1, y1, inclusive. */
   havens?: readonly (readonly [number, number, number, number])[];
+  /** Parts of it with a name of their own, shown to whoever walks in: the same
+   *  kind of rectangles. Where two overlap, the first one counts. */
+  places?: readonly (readonly [name: string, x0: number, y0: number, x1: number, y1: number])[];
 }
+
+/** What a script wrote down about a map it built. */
+const built = (file: unknown): Pick<MapDef, "picture" | "rows" | "legend" | "things" | "havens" | "places"> => file as MapDef;
 
 export const MAPS: Readonly<Record<WorldKey, MapDef>> = {
   ship: {
     name: "Your Ship",
     safe: true,
-    rows: [
-      "~~~~~~~~~~~~~~~~~~~~~~~~~~",
-      "~~~~~~~~~~~~~~~~~~~~~~~~~~",
-      "~~~~~~~~~~~~~~~~~~~~~~~~~~",
-      "~~~~~~~~~~~~~~~~~~~~~~~~~~",
-      "~~~~~~~~~~~~~~~~~~~~~~~~~~",
-      "~~~~~~~~~~~~~~~~~~~~~~~~~~",
-      "~~~~~~~___________~~~~~~~~",
-      "~~~~~_D___G__________~~~~~",
-      "~~~~___________________~~~",
-      "~~~~C_______S________P__~~",
-      "~~~~___________________~~~",
-      "~~~~~________________~~~~~",
-      "~~~~~~~___________~~~~~~~~",
-      "~~~~~~~~~~~~~~~~~~~~~~~~~~",
-      "~~~~~~~~~~~~~~~~~~~~~~~~~~",
-      "~~~~~~~~~~~~~~~~~~~~~~~~~~",
-      "~~~~~~~~~~~~~~~~~~~~~~~~~~",
-      "~~~~~~~~~~~~~~~~~~~~~~~~~~",
-    ],
-    legend: {
-      S: { is: "spawn" },
-      P: { is: "portal", to: "shore", label: "ashore" },
-      C: { is: "structure", key: "chest", tier: 2 },
-      D: { is: "structure", key: "dummy" },
-      G: { is: "structure", key: "range" },
-    },
+    ...built(shipFile),
   },
-  port: {
-    name: "Test Harbour",
-    safe: true,
+  town: {
+    name: "Lantern Isle",
+    ...built(townFile),
     sound: "town",
-    sky: { weather: { rain: 0.15, fog: 0.1 } },
-    rows: [
-      "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
-      "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
-      "~~~~~~~~~~~~~~~~~~,,,,~~~~~~~~~~~~~~~~~~",
-      "~~~~~~~~~~~~~,,,,......,,,,~~~~~~~~~~~~~",
-      "~~~~~~~~~~~,...............,,~~~~~~~~~~~",
-      "~~~~~~~~#####...............#####~~~~~~~",
-      "~~~~~~,,#####T............T.#####,~~~~~~",
-      "~~~~~,..#####..f........w...#####,~~~~~~",
-      "~~~~,.............................,~~~~~",
-      "~~~~,.....a...::::::::::::....h....,~~~~",
-      "~~~~,.........::c::::::t::..........~~~~",
-      "~~~~,.........::::::::::::..........,~~~",
-      "~~~,..:::::::::::::W:::::::::::::..,~~~~",
-      "~~~,..:::::::::::::::::::::::::::..,~~~~",
-      "~~~,..........::::::::::::.........,~~~~",
-      "~~~~,..T......:::::::::b::..........,~~~",
-      "~~~~,.........::::::::::::....T.....~~~~",
-      "~~~~,..............::............T.,~~~~",
-      "~~~~,....T.........::......T......,~~~~~",
-      "~~~~~,......T......::...T........,~~~~~~",
-      "~~~~~~~,,,......T..::.........,,,~~~~~~~",
-      "~~~~~~~~~~,........::........,~~~~~~~~~~",
-      "~~~~~~~~~~,........::.s.....,~~~~~~~~~~~",
-      "~~~~~~~~~~~,,,,,,,.::,,,,,,,~~~~~~~~~~~~",
-      "~~~~~~~~~~~~~~~~~~____~~~~~~~~~~~~~~~~~~",
-      "~~~~~~~~~~~~~~~~~~____~~~~~~~~~~~~~~~~~~",
-      "~~~~~~~~~~~~~~~~~~____~~~~~~~~~~~~~~~~~~",
-      "~~~~~~~~~~~~~~~~~~_P__~~~~~~~~~~~~~~~~~~",
-      "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
-      "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
-    ],
-    legend: {
-      W: { is: "wake" },
-      P: { is: "pier", ship: [3, 0] },
-      f: { is: "structure", key: "forge" },
-      w: { is: "structure", key: "tower" },
-      s: { is: "npc", who: "sailor", beat: { up: 2, right: 2, down: 1, left: 1 } },
-      a: { is: "npc", who: "armourer" },
-      h: { is: "npc", who: "herbalist" },
-      c: { is: "npc", who: "clerk", beat: { left: 1, right: 1 } },
-      t: { is: "npc", who: "tailor", beat: { left: 1, right: 1 } },
-      b: { is: "npc", who: "banker", beat: { left: 1, right: 1 } },
-      T: { is: "tree" },
-    },
+    sky: { weather: { rain: 0.12, fog: 0.06, storm: 0.04 } },
   },
   isle: {
     name: "Test Isle",

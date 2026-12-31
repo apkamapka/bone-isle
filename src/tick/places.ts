@@ -76,6 +76,6 @@ export function checkPortals(g: Game, c: TickControls): void {
   }
   const ferry = pt.dest === HOME && to === TOWN;
   if (pt.dest === HOME && from === TOWN && shore() !== TOWN) shipToPort();
-  travelTo(g, to);
+  travelTo(g, to, pt.link);
   if (ferry) tell(g, "your ship is not here: a ferry takes you to town", "#8ab6ff");
 }

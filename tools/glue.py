@@ -11,7 +11,8 @@ game. A file's name is the picture's name (see README), so fire_sword_2.png with
 
 --frame says how big one frame of an animation is: frames stand side by side,
 one row for each direction. Without it every file is one still picture. To mix
-sizes, glue each folder into its own sheet.
+sizes, glue each folder into its own sheet, or write down what is wanted in
+sheets.py, which glues all the sheets the game has.
 """
 import argparse
 import json
@@ -25,37 +26,17 @@ ROOT = Path(__file__).resolve().parent.parent
 WIDTH = 1024
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("folder", type=Path)
-    ap.add_argument("sheet")
-    ap.add_argument("--prefix", default="")
-    ap.add_argument("--frame", default="")
-    a = ap.parse_args()
-    fw, fh = (int(v) for v in (a.frame.split("x") * 2)[:2]) if a.frame else (0, 0)
-
-    pictures: dict[str, Image.Image] = {}
-    for f in sorted(a.folder.rglob("*.png")):
-        name = dashed(f.stem)
-        if a.prefix and not name.startswith(f"{a.prefix}-"):
-            name = f"{a.prefix}-{name}"
-        if name in pictures:
-            raise SystemExit(f"two files are called {name}")
-        img = Image.open(f).convert("RGBA")
-        if fw and (img.width % fw or img.height % fh):
-            raise SystemExit(f"{f.name} is {img.width}x{img.height}, which is no whole number of {fw}x{fh} frames")
-        pictures[name] = img
-    if not pictures:
-        raise SystemExit(f"no pictures in {a.folder}")
-
+def lay_out(sheet_name: str, pictures: dict[str, tuple[Image.Image, tuple[int, int]]]) -> None:
+    """Write a sheet and its index. Every picture comes with the size of one frame."""
     # Shelves, tallest first.
-    width = max(WIDTH, max(i.width for i in pictures.values()))
+    width = max(WIDTH, max(i.width for i, _ in pictures.values()))
     pieces: dict[str, dict[str, int]] = {}
     x = y = shelf = 0
-    for name, img in sorted(pictures.items(), key=lambda p: (-p[1].height, p[0])):
+    for name, (img, (w, h)) in sorted(pictures.items(), key=lambda p: (-p[1][0].height, p[0])):
+        if img.width % w or img.height % h:
+            raise SystemExit(f"{name} is {img.width}x{img.height}, which is no whole number of {w}x{h} frames")
         if x + img.width > width:
             x, y, shelf = 0, y + shelf, 0
-        w, h = (fw, fh) if fw else img.size
         pieces[name] = {"x": x, "y": y, "w": w, "h": h}
         if img.width > w:
             pieces[name]["frames"] = img.width // w
@@ -66,9 +47,9 @@ def main() -> None:
     used = max(p["x"] + p["w"] * p.get("frames", 1) for p in pieces.values())
     sheet = Image.new("RGBA", (used, y + shelf))
     for name, p in pieces.items():
-        sheet.paste(pictures[name], (p["x"], p["y"]))
+        sheet.paste(pictures[name][0], (p["x"], p["y"]))
 
-    name = dashed(a.sheet)
+    name = dashed(sheet_name)
     png = ROOT / "public" / "sheets" / f"{name}.png"
     index = ROOT / "src" / "content" / "sheets" / f"{name}.json"
     for p in (png, index):
@@ -77,6 +58,29 @@ def main() -> None:
     lines = ",\n".join(f"    {json.dumps(n)}: {json.dumps(pieces[n])}" for n in sorted(pieces))
     index.write_text(f'{{\n  "file": "{name}",\n  "pieces": {{\n{lines}\n  }}\n}}\n')
     print(f"{len(pieces)} pictures on {png.relative_to(ROOT)}, {sheet.width}x{sheet.height}, index in {index.relative_to(ROOT)}")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("folder", type=Path)
+    ap.add_argument("sheet")
+    ap.add_argument("--prefix", default="")
+    ap.add_argument("--frame", default="")
+    a = ap.parse_args()
+    frame = tuple(int(v) for v in (a.frame.split("x") * 2)[:2]) if a.frame else None
+
+    pictures: dict[str, tuple[Image.Image, tuple[int, int]]] = {}
+    for f in sorted(a.folder.rglob("*.png")):
+        name = dashed(f.stem)
+        if a.prefix and not name.startswith(f"{a.prefix}-"):
+            name = f"{a.prefix}-{name}"
+        if name in pictures:
+            raise SystemExit(f"two files are called {name}")
+        img = Image.open(f).convert("RGBA")
+        pictures[name] = (img, frame or img.size)
+    if not pictures:
+        raise SystemExit(f"no pictures in {a.folder}")
+    lay_out(a.sheet, pictures)
 
 
 if __name__ == "__main__":

@@ -145,10 +145,12 @@ function think(): void {
     else if (r < 0.13) USE.swapWeapon(g);
     return;
   }
+  // On the way to somebody in town: hardly anything is worth turning back for.
+  if (p.target?.kind === "npc" && r > 0.04) return;
   const mark = (kind: string, e: any): void => { if (e) TG.setTarget(g, { kind, id: e.id }, false); };
   if (r < 0.3) mark("corpse", near(w.corpses, 6)[0]);
   else if (r < 0.4) mark("ground", near(w.ground, 6)[0]);
-  else if (r < 0.5) mark("npc", pick(near(w.npcs, 16)));
+  else if (r < 0.5) mark("npc", pick(near(w.npcs, 50)));
   else if (r < 0.53) mark("structure", w.structures.find((s: any) => s.key === "treasure"));
   else if (r < 0.57) { axis = pick([{ dx: 1, dy: 0 }, { dx: -1, dy: 1 }, { dx: 0, dy: -1 }]); steer = 1; }
   else if (r < 0.59) USE.swapWeapon(g);

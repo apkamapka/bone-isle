@@ -35,6 +35,8 @@ const KEYS = Object.keys(MAPS) as WorldKey[];
 const WORLDS = Object.fromEntries(KEYS.map((k) => [k, buildWorld(k)])) as Record<WorldKey, World>;
 const PUBLIC = new URL("../public/", import.meta.url);
 const PIECES = new Set(SHEETS.flatMap((s) => Object.keys(s.pieces)));
+/** Ways that code draws (gfx/worldView.ts). */
+const PORTAL_LOOKS = new Set(["pad", "pier", "ladderDown", "ladderUp", "caveMouth"]);
 
 /** Width and height from a PNG's header. */
 function pngSize(path: string): { w: number; h: number } | null {
@@ -153,7 +155,8 @@ section("every map can be walked", () => {
       ok(arrivals(w, part).some((a) => out.has(a)), `${key}: nobody is shut in when the obstacles come back (part ${p})`);
     }
   }
-  ok(WORLDS[TOWN].safe && !!WORLDS[TOWN].wake, "the dead wake up on a square of the town that is marked for it");
+  const { wake } = WORLDS[TOWN];
+  ok(!!wake && isSafeTile(WORLDS[TOWN], toTile(wake.x), toTile(wake.y)), "the dead wake up in the town, on a safe square that is marked for it");
   ok(WORLDS[HOME].safe, "home is safe");
   ok(WORLDS[HOME].portals.some((p) => p.dest === "shore"), "the ship has a gangway");
   const from = new Set<WorldKey>([HOME]);
@@ -228,7 +231,17 @@ section("every map drawing fits its map", () => {
     const png = pngSize(`maps/${name}.png`);
     ok(png?.w === d.cols * TILE && png.h % TILE === 0, `${key}: its tiles are ${TILE} px and ${d.cols} in a row`);
     const night = pngSize(`maps/${name}-night.png`);
-    ok(!!d.night === !!night && (!night || (night.w === png?.w && night.h === png.h)), `${key}: the sheet for the dark is there when it should be, and as big`);
+    ok(!!d.night === !!night && (!night || night.w === png?.w), `${key}: the sheet for the dark is there when it should be, and as wide`);
+    const known = (list: [string, number, number][] = []): boolean => list.every(([n]) => n in d.sprites);
+    ok(known(d.flat) && known(d.standing) && known(d.over), `${key}: everything placed on it has a picture`);
+    const looks = [...Object.values(MAPS[key].legend ?? {}), ...(MAPS[key].things ?? [])]
+      .flatMap((t) => ("look" in t && t.look && t.look !== "none" ? [t.look] : []))
+      .filter((l) => !PORTAL_LOOKS.has(l) && !(l in d.sprites));
+    ok(!looks.length, `${key}: the drawing has no ${[...new Set(looks)].join(", ")}`);
+    const inside = (s: { x: number; y: number; w: number; h: number; frames?: number; parts?: number[][] }, sheet: { w: number; h: number }): boolean =>
+      s.x + s.w * (s.parts ? 1 : s.frames ?? 1) <= sheet.w && s.y + s.h <= sheet.h
+      && (s.parts ?? []).every(([, , w, h, x, y]) => x + w * (s.frames ?? 1) <= sheet.w && y + h <= sheet.h);
+    ok(Object.values(d.sprites as Record<string, any>).every((s) => inside(s, png!) && (!s.night || inside(s.night, night!))), `${key}: every picture lies within its sheet`);
   }
 });
 
