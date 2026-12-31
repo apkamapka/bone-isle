@@ -96,11 +96,12 @@ export const VOYAGE: {
 };
 
 /** What climbs aboard on the way to an island, by the levels it is meant for,
- *  easiest first. STAND-INS: the sea has no creatures of its own until pack 20. */
+ *  easiest first. Borrowed from the shore: the sea has no creatures of its own
+ *  until pack 20. */
 export const RAIDERS: readonly { from: number; kind: MonsterKind; n: readonly [number, number] }[] = [
-  { from: 1, kind: "rat", n: [1, 2] },
-  { from: 15, kind: "spider", n: [2, 3] },
-  { from: 30, kind: "imp", n: [2, 3] },
+  { from: 1, kind: "crab", n: [1, 2] },
+  { from: 15, kind: "darkSnake", n: [2, 3] },
+  { from: 30, kind: "darkBat", n: [3, 4] },
 ];
 
 /* ---------------------------------------------------------------- *

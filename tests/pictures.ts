@@ -3,7 +3,7 @@
 import { ctx2d, ok, section } from "./kit.ts";
 import { fighter, mob, room, withDice } from "./arena.ts";
 import { ITEMS, type ItemKind } from "../src/content/items.ts";
-import { LOOKS, type LookKey } from "../src/content/looks.ts";
+import { LOOKS, type LookDef, type LookKey } from "../src/content/looks.ts";
 import { MAPS, type WorldKey } from "../src/content/maps.ts";
 import { createGame, travelTo } from "../src/game.ts";
 import {
@@ -11,7 +11,7 @@ import {
 } from "../src/gfx/actors.ts";
 import { drawGround, pictureOf } from "../src/gfx/ground.ts";
 import { buildingSprite, dashed, iconH, iconW, itemSprite, slotSprite } from "../src/gfx/icons.ts";
-import { framesOf, sheetLayout } from "../src/gfx/sheetLayout.ts";
+import { cellOf, framesOf, sheetLayout } from "../src/gfx/sheetLayout.ts";
 import { standInTiles } from "../src/gfx/standIns/tiles.ts";
 import { drawWorld } from "../src/gfx/worldView.ts";
 import { ANIMS, DIRS, WALK_CYCLE_PX, dirToward, hitDelay } from "../src/systems/anims.ts";
@@ -45,11 +45,17 @@ section("where things are on a character's sheet", () => {
   ok(hero.top.idle === 0 && hero.top.walk === 256 && hero.top.death === 20 * 64, "one under another, in order");
   const boss = sheetLayout({ frame: 128, anims: ["idle", "super", "death"], frames: { super: 10 } });
   ok(boss.w === 1280 && boss.top.super === 512 && boss.h === 9 * 128, "a boss may be bigger, with frames of its own");
+  const wide: LookDef = { anims: ["idle", "super", "death"], frames: { super: 25 }, sizes: { super: 160 } };
+  const long = sheetLayout(wide);
+  ok(long.w === 12 * 160 && long.top.super === 256 && long.h === 256 + 4 * 3 * 160 + 64, "a strip too long for a phone goes on in the next line");
+  const at = cellOf(wide, "super", 1, 13);
+  ok(at.x === 160 && at.y === 4 * 160, "every direction by itself");
+  ok(Object.values(LOOKS).every((d) => sheetLayout(d).w <= 2048 && sheetLayout(d).h <= 4096), "no sheet is too big for one");
 });
 
 section("which frame a character shows", () => {
   resetPoses();
-  const look: LookKey = "heroMale";
+  const look: LookKey = "sailorMan";
   ok(poseOf(1, look, 100, 100, 0).anim === "idle", "standing still, it breathes");
   const seen = new Set<number>();
   let x = 100;

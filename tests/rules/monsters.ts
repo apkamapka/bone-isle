@@ -1,5 +1,5 @@
 import { ok, section } from "../kit.ts";
-import { arena, fighter, mob, pass, room } from "../arena.ts";
+import { CASTER, HEALER, arena, fighter, mob, pass, room } from "../arena.ts";
 import { MONSTER_AGGRO_RANGE, TILE } from "../../src/config.ts";
 import { MONSTER_DEFS, type MonsterKind } from "../../src/content/monsters.ts";
 import { ITEMS } from "../../src/content/items.ts";
@@ -45,7 +45,7 @@ section("a coward runs when it is badly hurt", () => {
 
 section("a healer mends its own", () => {
   const w = room(20, 9);
-  const healer = mob(w, "shaman", 10, 4);
+  const healer = mob(w, HEALER, 10, 4);
   const hurt = mob(w, "wolf", 11, 4);
   hurt.hp = 10;
   const same = mob(w, "wolf", 9, 2);
@@ -88,7 +88,7 @@ section("the ledger of kills", () => {
   const kept = JSON.parse(JSON.stringify(KL.killState()));
   KL.resetKills();
   KL.loadKillState(kept);
-  ok(KL.killCount("rat") === 7 && KL.killCount("wolf") === 1 && KL.killCount("imp") === 0, "it survives a save");
+  ok(KL.killCount("rat") === 7 && KL.killCount("wolf") === 1 && KL.killCount("bat") === 0, "it survives a save");
   KL.loadKillState({ rat: -4, wolf: 3.7, dodo: 5 } as never);
   ok(KL.killCount("rat") === 0 && KL.killCount("wolf") === 3, "nonsense in a save becomes sense");
   KL.resetKills();
@@ -109,7 +109,7 @@ section("creatures talk", () => {
 
 /* ---------------- spells ---------------- */
 
-const [NOVA, CONE, FIELD] = ["nova", "cone", "field"].map((s) => MONSTER_DEFS.imp.spells!.find((x) => x.shape === s)!);
+const [NOVA, CONE, FIELD] = ["nova", "cone", "field"].map((s) => MONSTER_DEFS[CASTER].spells!.find((x) => x.shape === s)!);
 const key = (f: readonly { tx: number; ty: number }[]) => f.map((t) => `${t.tx}|${t.ty}`).sort().join();
 
 section("what a spell covers", () => {
@@ -136,11 +136,11 @@ section("a cast gives a warning, then lands", () => {
   MS.resetMonsterSpellClock();
   clearSpellFx();
   const w = room(21, 21);
-  const m = mob(w, "imp", 10, 10);
+  const m = mob(w, CASTER, 10, 10);
   let hits = 0;
   const hurt = () => { hits++; };
   const inIt = { tx: 11, ty: 10, dead: false };
-  const wind = MS.windupOf(CONE);
+  const wind = MS.windupOf(m, CONE);
   ok(MS.beginCast(w, m, CONE, 13, 10) && MS.isCasting(m), "the caster stands rooted");
   MS.updateMonsterSpells(w, wind * 0.5, inIt, hurt);
   ok(hits === 0 && MS.telegraphTiles(w).length === 10 && spellFxCounts().blasts === 0, "nothing lands yet");
@@ -162,12 +162,12 @@ section("a burning field", () => {
   MS.resetMonsterSpellClock();
   clearFields();
   const w = room(21, 21);
-  const m = mob(w, "imp", 10, 10);
+  const m = mob(w, CASTER, 10, 10);
   let hits = 0;
   const hurt = () => { hits++; };
   const inIt = { tx: 13, ty: 10, dead: false };
   MS.beginCast(w, m, FIELD, 13, 10);
-  MS.updateMonsterSpells(w, MS.windupOf(FIELD) + 0.01, inIt, hurt);
+  MS.updateMonsterSpells(w, MS.windupOf(m, FIELD) + 0.01, inIt, hurt);
   ok(hits === 1 && burningTiles(w).length === 5 && burningTiles(room(5, 5)).length === 0, "it bites at once, on this map only");
   MS.updateMonsterSpells(w, 0.1, inIt, hurt);
   ok(hits === 1, "not again on the next frame");
@@ -183,14 +183,50 @@ section("a burning field", () => {
 section("a caster does not only bite", () => {
   MS.clearMonsterSpells();
   const w = room(21, 21);
-  const m = mob(w, "imp", 10, 10);
+  const m = mob(w, CASTER, 10, 10);
   let bites = 0;
   pass(w, 0.05, at(11, 10), () => { bites++; });
   ok(MS.isCasting(m) && key(MS.telegraphTiles(w)) === key(MS.spellFootprint(w, NOVA, 10, 10, 11, 10)), "hugged, it roars first");
   ok(bites === 0 && MS.pendingCastCount() === 1, "and does one thing at a time");
   MS.clearMonsterSpells();
-  const lonely = mob(room(21, 21), "shaman", 4, 4);
+  const lonely = mob(room(21, 21), "spider", 4, 4);
   ok(MONSTER_DEFS[lonely.kind].ranged!.range > 0, "others shoot from afar");
+});
+
+section("the Rat King", () => {
+  MS.clearMonsterSpells();
+  clearSpellFx();
+  const king = MONSTER_DEFS.ratKing;
+  const [TIDE, DECREE] = king.spells!;
+  const w = room(21, 21);
+  const m = mob(w, "ratKing", 10, 10);
+  ok(!EL.rollElite("ratKing", () => 0), "there is only one of him");
+  const swarm = MS.spellFootprint(w, TIDE, 10, 10, 11, 10);
+  ok(swarm.length === 24 && swarm.every((t) => chebTiles(t.tx, t.ty, 10, 10) <= 2), "his tide runs two squares out");
+  let hits = 0;
+  const hurt = () => { hits++; };
+  const near = { tx: 12, ty: 10, dead: false };
+  MS.beginCast(w, m, TIDE, 12, 10);
+  MS.updateMonsterSpells(w, MS.windupOf(m, TIDE) - 0.05, near, hurt);
+  ok(hits === 0 && MS.telegraphTiles(w).length === 24, "it is seen coming");
+  MS.updateMonsterSpells(w, 0.06, near, hurt);
+  ok(hits === 1, "it bites on the eighth frame");
+  MS.updateMonsterSpells(w, 0.4, near, hurt);
+  ok(hits === 3 && MS.isCasting(m), "and goes on biting whoever stays");
+  MS.updateMonsterSpells(w, 0.3, { ...near, tx: 13 }, hurt);
+  ok(hits === 3 && MS.isCasting(m) && !MS.telegraphTiles(w).length, "who has left it is safe while he pulls himself together");
+  MS.updateMonsterSpells(w, TIDE.restS!, near, hurt);
+  ok(hits === 3 && !MS.isCasting(m) && spellFxCounts().blasts === 0, "then he is back, and nothing but his own picture was drawn");
+  MS.clearMonsterSpells();
+  let first = "";
+  const me = at(11, 10);
+  for (let t = 0; t < TIDE.firstS! - 0.5; t += 0.1) {
+    pass(w, 0.1, me);
+    if (MS.isCasting(m) && !first) first = MS.telegraphTiles(w).length === 8 ? "decree" : "tide";
+    MS.updateMonsterSpells(w, 0.1, me, () => {});
+  }
+  ok(first === "decree" && DECREE.firstS! < TIDE.firstS!, "he does not open with the worst he has");
+  MS.clearMonsterSpells();
 });
 
 section("an archer keeps its distance", () => {

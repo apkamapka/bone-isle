@@ -96,8 +96,9 @@ export type Thing =
   /** An obstacle one element clears (barriers.ts). A pillar opens the gates that
    *  share its `id`, and a gust carries to the other gust with its `id`. */
   | { is: "barrier"; kind: BarrierKind; id?: string; look?: string }
-  /** Opens once per character; `locked` with a key, which stays in the lock. */
-  | { is: "treasure"; prize: readonly Prize[]; locked?: ItemKind; look?: string }
+  /** Opens once per character; `locked` with a key, which stays in the lock, or
+   *  `guarded`: not while one of these creatures is alive on the map. */
+  | { is: "treasure"; prize: readonly Prize[]; locked?: ItemKind; guarded?: MonsterKind; look?: string }
   /** A workshop of the town, or something from the build menu that is there from
    *  the start. */
   | { is: "structure"; key: "forge" | "tower" | "dummy" | "range" | "chest"; tier?: 1 | 2 | 3; look?: string }
@@ -235,8 +236,8 @@ export const MAPS: Readonly<Record<WorldKey, MapDef>> = {
       r: { is: "monster", kind: "rat" },
       w: { is: "monster", kind: "wolf" },
       p: { is: "monster", kind: "spider" },
-      h: { is: "monster", kind: "shaman" },
-      i: { is: "monster", kind: "imp" },
+      h: { is: "monster", kind: "boar" },
+      i: { is: "monster", kind: "darkSpider" },
     },
   },
   cave: {
@@ -275,8 +276,8 @@ export const MAPS: Readonly<Record<WorldKey, MapDef>> = {
       "$": { is: "treasure", prize: ["oldKey", "healthRing", ["platinumCoin", 5]] },
       w: { is: "monster", kind: "wolf" },
       p: { is: "monster", kind: "spider" },
-      h: { is: "monster", kind: "shaman" },
-      i: { is: "monster", kind: "imp" },
+      h: { is: "monster", kind: "darkRat" },
+      i: { is: "monster", kind: "darkSpider" },
     },
   },
   dark: {
@@ -319,7 +320,7 @@ export const MAPS: Readonly<Record<WorldKey, MapDef>> = {
       T: { is: "tree" },
       w: { is: "monster", kind: "wolf" },
       p: { is: "monster", kind: "spider" },
-      h: { is: "monster", kind: "shaman" },
+      h: { is: "monster", kind: "darkBat" },
     },
   },
   hidden: {
@@ -352,8 +353,8 @@ export const MAPS: Readonly<Record<WorldKey, MapDef>> = {
       P: { is: "pier", ship: [1, 0] },
       "$": { is: "treasure", prize: [{ diamond: "red" }, { socket: true }, ["platinumCoin", 20]] },
       T: { is: "tree" },
-      h: { is: "monster", kind: "shaman" },
-      i: { is: "monster", kind: "imp" },
+      h: { is: "monster", kind: "darkRat" },
+      i: { is: "monster", kind: "darkSpider" },
     },
   },
 };

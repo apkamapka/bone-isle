@@ -11,6 +11,7 @@ import { clamp, clockText } from "../util.ts";
 import { Tile, type Vec } from "../world/types.ts";
 import { activeTasks, progressOf } from "../systems/tasks.ts";
 import { placeHud, hudUserScale } from "../systems/hudLayout.ts";
+import { MONSTER_DEFS, mobLabel } from "../entities/monsters.ts";
 import { carryCap, carriedWeight } from "../entities/player.ts";
 import { stance, stanceAtk, stanceDef, STANCE_LABEL, STANCE_COLOR } from "../systems/stance.ts";
 import type { Player } from "../entities/player.ts";
@@ -556,6 +557,16 @@ export function drawHud(h: HudCtx, game: Game, p: Player): void {
     const bw = 140 * T;
     hudText(h, `${SEA[voyage.to].name}  ${clockText(voyage.left)}`, cx, vy, 9 * T, "#d6f0f4", "center", true);
     bar(h, "skill", cx - bw / 2, vy + 8 * T, bw, 4 * T, voyageDone(shipAboard()), "#4fb6c8", "#0c2a30");
+  }
+
+  // whoever rules this place, for as long as they are after you
+  const boss = game.current.monsters.find((m) => m.engaged && MONSTER_DEFS[m.kind].boss);
+  if (boss && !p.dead && game.zoneFlash.t <= 0) {
+    const T = S * (h.fixedChrome ? 1.7 : 1);
+    const by = (h.contentTop ?? 0) + 11 * T;
+    const bw = Math.min(230 * T, (screenW - (h.sidebarW ?? 0)) * 0.6);
+    hudText(h, mobLabel(boss), cx, by, 11 * T, "#ffe9a8", "center", true);
+    bar(h, "boss", cx - bw / 2, by + 8 * T, bw, 8 * T, boss.hp / boss.maxhp, "#b8322a", "#2a0c0c");
   }
 
   // zone flash (centered on the visible, non-sidebar area)

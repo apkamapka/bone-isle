@@ -18,6 +18,7 @@ import { bubbleFor } from "../systems/chat.ts";
 import { companion, companionLook, companionMaxHp, diamondWorks } from "../systems/companion.ts";
 import { BURST_TILES, CRYSTAL_SPECS } from "../systems/crystals.ts";
 import { ELEMENT_COLOR } from "../systems/elements.ts";
+import { telegraphTiles } from "../systems/monsterSpells.ts";
 import { DIRS, dirToward } from "../systems/anims.ts";
 import { PLAYER_ID } from "../systems/fxEvents.ts";
 import { playerDyes, playerLook } from "../systems/outfit.ts";
@@ -128,6 +129,7 @@ export function drawWorld(v: View, g: Game, marks: Marks): void {
   });
   const pic = pictureOf(world);
   drawFlatBarriers(v, world);
+  drawWarnings(v, world);
   if (marks.placing) drawPlacing(v, g, marks.placing);
   for (const pt of world.portals) drawPortal(v, pic, pt, leadsTo(pt, world.key) === null);
 
@@ -653,6 +655,25 @@ function drawShots(v: View, world: World): void {
     ctx.moveTo(x - dx, y - dy);
     ctx.lineTo(x + dx, y + dy);
     ctx.stroke();
+  }
+}
+
+/** The squares a creature's spell is about to land on, plainer the nearer it is. */
+function drawWarnings(v: View, world: World): void {
+  const { ctx } = v;
+  for (const { tx, ty, heat, color } of telegraphTiles(world)) {
+    const x = Math.round(tx * TILE - v.cam.x);
+    const y = Math.round(ty * TILE - v.cam.y);
+    ctx.globalAlpha = 0.12 + 0.2 * heat;
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, TILE, TILE);
+    ctx.globalAlpha = 0.35 + 0.65 * heat;
+    if (!mark(v, "ui-range-bad", x, y)) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, TILE - 1, TILE - 1);
+    }
+    ctx.globalAlpha = 1;
   }
 }
 

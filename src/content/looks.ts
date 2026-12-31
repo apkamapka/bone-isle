@@ -7,19 +7,22 @@
  * down, left) and death (one row). `anims` lists the ones it has.
  *
  * Without `file` a look is a STAND-IN drawn by code in that very same layout
- * (gfx/standIns/actors.ts), so putting the real picture in is one line:
- *
- *   rat: { file: "rat", tall: 22, anims: ["idle", "walk", "attack", "death"] },
+ * (gfx/standIns/actors.ts), so putting the real picture in is one line. The
+ * companions still are, until pack 9.
  */
-import type { AnimName } from "../systems/anims.ts";
+import type { AnimName, OwnTime } from "../systems/anims.ts";
 import type { OutfitZone } from "./outfits.ts";
 import type { StandIn } from "../gfx/standIns/actors.ts";
 
-export interface LookDef {
+export interface LookDef extends OwnTime {
   /** The sheet: public/actors/<file>.png. */
   file?: string;
   /** Side of one frame, in px. 64 unless the pack says otherwise. */
   frame?: number;
+  /** Side of the frames of an animation that needs more room than the others. */
+  sizes?: Partial<Record<AnimName, number>>;
+  /** Ground covered by one stride, in px, when it is not a grown man's. */
+  stride?: number;
   /** Height of the figure itself, in px: where the name and the life bar go. */
   tall?: number;
   anims: readonly AnimName[];
@@ -33,35 +36,96 @@ export interface LookDef {
 }
 
 const HERO = ["idle", "walk", "attack", "shoot", "cast", "death"] as const;
+const BEAST = ["idle", "walk", "attack", "death"] as const;
 const FOLK = ["idle", "walk"] as const;
 /** A companion's `cast` is it using its power. */
 const PET = ["idle", "walk", "cast", "death"] as const;
-/** The stand-in hero is drawn in these shades and dyed like the real one. */
-const HERO_DYE = {
-  hair: ["#c8c8c9", "#a0a0a1"],
-  primary: ["#c0c0c2", "#98989a"],
-  secondary: ["#b8b8bb", "#909093"],
-  shoes: ["#b0b0b4", "#88888c"],
-} as const;
+
+type Shades = readonly [main: string, light: string, dark: string, darkest: string];
+/** One of the four outfits: the shades of the hair and of the three parts of the clothes. */
+const hero = (file: string, tall: number, hair: Shades, primary: Shades, secondary: Shades, shoes: Shades): LookDef =>
+  ({ file, tall, anims: HERO, dye: { hair, primary, secondary, shoes } });
+/** Townsfolk stroll, so their feet can keep to the ground they cover. */
+const folk = (file: string, tall: number, stride: number): LookDef => ({ file, tall, stride, anims: FOLK });
+const beast = (file: string, tall: number, stride: number): LookDef => ({ file, tall, stride, anims: BEAST });
 
 const TABLE = {
-  heroMale: { anims: HERO, dye: HERO_DYE, stand: { body: "human", weapon: "sword" } },
-  heroFemale: { anims: HERO, dye: HERO_DYE, stand: { body: "human", weapon: "sword", longHair: true } },
-  knightMale: { anims: HERO, dye: HERO_DYE, stand: { body: "human", weapon: "sword", helmet: true } },
-  knightFemale: { anims: HERO, dye: HERO_DYE, stand: { body: "human", weapon: "sword", helmet: true, longHair: true } },
+  sailorMan: hero("sailor-man", 48,
+    ["#a05230", "#cc8050", "#703222", "#421c18"], ["#365494", "#5e84be", "#223466", "#141c3e"],
+    ["#d2b88e", "#f0deb8", "#a48662", "#70543c"], ["#c83632", "#ec6a56", "#941e28", "#5a101c"]),
+  sailorWoman: hero("sailor-woman", 45,
+    ["#3e3e56", "#626682", "#262436", "#14121e"], ["#365494", "#5e84be", "#223466", "#141c3e"],
+    ["#d2b88e", "#f0deb8", "#a48662", "#70543c"], ["#c83632", "#ec6a56", "#941e28", "#5a101c"]),
+  knightMan: hero("knight-man", 48,
+    ["#d6682c", "#f69e56", "#a4401c", "#682214"], ["#a6283a", "#ce5258", "#76162e", "#460c20"],
+    ["#464e68", "#68728c", "#2e3248", "#1c1e2e"], ["#e8b446", "#fee48c", "#b67a24", "#764616"]),
+  knightWoman: hero("knight-woman", 46,
+    ["#804e32", "#ae764c", "#543024", "#2e1a18"], ["#a6283a", "#ce5258", "#76162e", "#460c20"],
+    ["#464e68", "#68728c", "#2e3248", "#1c1e2e"], ["#e8b446", "#fee48c", "#b67a24", "#764616"]),
+  archerMan: hero("archer-man", 53,
+    ["#804e32", "#ae764c", "#543024", "#2e1a18"], ["#446c86", "#749eb0", "#2a4660", "#18283c"],
+    ["#c8baaa", "#f0e6ce", "#92868a", "#5c5262"], ["#e87e2c", "#fcb460", "#b8501a", "#782c12"]),
+  archerWoman: hero("archer-woman", 51,
+    ["#e2b454", "#fce292", "#b47e34", "#7a4c22"], ["#446c86", "#749eb0", "#2a4660", "#18283c"],
+    ["#c8baaa", "#f0e6ce", "#92868a", "#5c5262"], ["#e87e2c", "#fcb460", "#b8501a", "#782c12"]),
+  mageMan: hero("mage-man", 55,
+    ["#c2cad6", "#eef2f4", "#8e96ac", "#5c627a"], ["#6040a4", "#8e6ece", "#3e2674", "#241448"],
+    ["#e2d2c8", "#faf4e6", "#b8a0a2", "#7a6270"], ["#e8b446", "#fee48c", "#b67a24", "#764616"]),
+  mageWoman: hero("mage-woman", 54,
+    ["#389496", "#78ccc0", "#1e626e", "#123a48"], ["#6040a4", "#8e6ece", "#3e2674", "#241448"],
+    ["#e2d2c8", "#faf4e6", "#b8a0a2", "#7a6270"], ["#e8b446", "#fee48c", "#b67a24", "#764616"]),
 
-  sailor: { anims: FOLK, stand: { body: "human", main: "#3c5a78", trim: "#2b2b3a", hair: "#d8d8d8" } },
-  armourer: { anims: FOLK, stand: { body: "human", main: "#6a4a34", trim: "#33302c", hair: "#4a3320" } },
-  herbalist: { anims: FOLK, stand: { body: "human", main: "#4f7a4a", trim: "#35402c", hair: "#8a4a2a", longHair: true, robe: true } },
-  clerk: { anims: FOLK, stand: { body: "human", main: "#7a3f4c", trim: "#2f2a34", hair: "#2b2017" } },
-  tailor: { anims: FOLK, stand: { body: "human", main: "#7d5aa0", trim: "#3a2f4a", hair: "#c9a14a" } },
-  banker: { anims: FOLK, stand: { body: "human", main: "#3a3f46", trim: "#1f2226", hair: "#6e6a62" } },
+  oldSailor: folk("old-sailor", 45, 12),
+  shipwright: folk("shipwright", 48, 18),
+  harbourMaster: folk("harbour-master", 47, 16),
+  fisherman: folk("fisherman", 55, 16),
+  deckhand: folk("deckhand", 46, 19),
+  cartographer: folk("cartographer", 48, 19),
+  mayor: folk("mayor", 49, 14),
+  priest: folk("priest", 46, 14),
+  blacksmith: folk("blacksmith", 46, 17),
+  armourer: folk("armourer", 47, 18),
+  runeSeller: folk("rune-seller", 50, 15),
+  herbalist: folk("herbalist", 43, 11),
+  tailor: folk("tailor", 47, 18),
+  banker: folk("banker", 44, 14),
+  innkeeper: folk("innkeeper", 47, 15),
+  bard: folk("bard", 51, 17),
+  baker: folk("baker", 49, 15),
+  merchant: folk("merchant", 47, 16),
+  guard: folk("guard", 57, 18),
+  sewerKeeper: folk("sewer-keeper", 48, 16),
+  farmer: folk("farmer", 53, 17),
+  hunter: folk("hunter", 47, 19),
+  lumberjack: folk("lumberjack", 49, 19),
+  miner: folk("miner", 48, 17),
 
-  rat: { tall: 20, anims: ["idle", "walk", "attack", "death"], stand: { body: "beast", main: "#8a7a6a", trim: "#5d5046", size: 0.6 } },
-  wolf: { tall: 28, anims: ["idle", "walk", "attack", "death"], stand: { body: "beast", main: "#7f8791", trim: "#4c535c" } },
-  spider: { tall: 22, anims: ["idle", "walk", "attack", "shoot", "death"], stand: { body: "spider", main: "#4a3f55", trim: "#c03a3a" } },
-  shaman: { anims: ["idle", "walk", "attack", "shoot", "death"], stand: { body: "human", main: "#5a4a7a", trim: "#33284a", hair: "#3a2f4a", skin: "#7f9a6a", robe: true, weapon: "staff" } },
-  imp: { anims: ["idle", "walk", "attack", "shoot", "death"], stand: { body: "human", main: "#a8432f", trim: "#6d2418", hair: "#2b1410", skin: "#c8553a", horns: true, weapon: "none" } },
+  rat: beast("rat", 26, 24),
+  slime: beast("slime", 30, 22),
+  crab: beast("crab", 32, 22),
+  hornet: beast("hornet", 42, 36),
+  toad: beast("toad", 27, 30),
+  bat: beast("bat", 44, 36),
+  snake: beast("snake", 30, 30),
+  boar: beast("boar", 36, 34),
+  wolf: beast("wolf", 38, 38),
+  spider: { file: "spider", tall: 33, stride: 26, anims: ["idle", "walk", "attack", "shoot", "death"] },
+  /** The dark ones live where no light gets. */
+  darkRat: beast("dark-rat", 26, 24),
+  darkSlime: beast("dark-slime", 30, 22),
+  darkToad: beast("dark-toad", 27, 30),
+  darkBat: beast("dark-bat", 44, 36),
+  darkSnake: beast("dark-snake", 30, 30),
+  darkSpider: { file: "dark-spider", tall: 33, stride: 26, anims: ["idle", "walk", "attack", "shoot", "death"] },
+  /** Bites on the fourth frame, lets a rat fly on the fifth, strikes the ground on the
+   *  fifth, and falls apart into rats that bite from the eighth on. */
+  ratKing: {
+    file: "ratking", tall: 53, stride: 40, anims: ["idle", "walk", "attack", "shoot", "cast", "super", "death"],
+    frames: { attack: 7, shoot: 7, cast: 8, super: 25, death: 12 },
+    sizes: { attack: 100, shoot: 112, cast: 118, super: 162, death: 122 },
+    fps: { shoot: 12, cast: 10, super: 10, death: 10 },
+    hits: { attack: 4, super: 8 },
+  },
 
   dog1: { tall: 26, anims: PET, stand: { body: "beast", main: "#b98a52", trim: "#7d5a33", size: 0.8 } },
   dog2: { tall: 26, anims: PET, stand: { body: "beast", main: "#4a4038", trim: "#2b2521", size: 0.8 } },

@@ -7,9 +7,9 @@
  */
 import { LOOKS, type LookDef, type LookKey } from "../content/looks.ts";
 import type { OutfitZone } from "../content/outfits.ts";
-import { ANIMS, DIRS, WALK_CYCLE_PX, type ActName, type AnimName, type Dir } from "../systems/anims.ts";
+import { DIRS, WALK_CYCLE_PX, fpsOf, type ActName, type AnimName, type Dir } from "../systems/anims.ts";
 import { TILE } from "../config.ts";
-import { framesOf, sheetLayout, type SheetLayout } from "./sheetLayout.ts";
+import { cellOf, frameOf, framesOf, sheetLayout, type SheetLayout } from "./sheetLayout.ts";
 import { painted } from "./pixels.ts";
 import { drawStandIn } from "./standIns/actors.ts";
 
@@ -162,17 +162,17 @@ export function poseOf(who: number, look: LookKey, x: number, y: number, now: nu
   const doing = acts.get(who);
   if (doing) {
     const anim = INSTEAD[doing.act].find((a) => def.anims.includes(a));
-    const frame = anim ? Math.floor((now - doing.t0) * ANIMS[anim].fps) : 0;
+    const frame = anim ? Math.floor((now - doing.t0) * fpsOf(anim, def)) : 0;
     if (anim && frame < framesOf(def, anim)) return { anim, frame: Math.max(0, frame) };
     acts.delete(who);
   }
   if (now - g.movedAt < STEP_GAP_S && def.anims.includes("walk")) {
     const n = framesOf(def, "walk");
-    return { anim: "walk", frame: Math.floor((g.walked / WALK_CYCLE_PX) * n) % n };
+    return { anim: "walk", frame: Math.floor((g.walked / (def.stride ?? WALK_CYCLE_PX)) * n) % n };
   }
   g.walked = 0;
   // Nobody breathes in step with their neighbour.
-  return { anim: "idle", frame: Math.floor(now * ANIMS.idle.fps + who * 2.6) % framesOf(def, "idle") };
+  return { anim: "idle", frame: Math.floor(now * fpsOf("idle", def) + who * 2.6) % framesOf(def, "idle") };
 }
 
 /** Forget whoever has not been drawn for a while. */
@@ -203,8 +203,10 @@ function blit(
     return;
   }
   const row = pose.anim === "death" ? 0 : DIRS.indexOf(dir);
-  ctx.drawImage(s.img, pose.frame * s.size, top + row * s.size, s.size, s.size,
-    Math.round(sx - s.size / 2), Math.round(sy + TILE / 2 - s.size), s.size, s.size);
+  const size = frameOf(LOOKS[look], pose.anim);
+  const at = cellOf(LOOKS[look], pose.anim, row, pose.frame);
+  ctx.drawImage(s.img, at.x, top + at.y, size, size,
+    Math.round(sx - size / 2), Math.round(sy - TILE / 2 - size / 2), size, size);
 }
 
 /** Draw a living character. (sx, sy) is the middle of their tile on screen. */
@@ -219,7 +221,7 @@ export function drawBody(
   ctx: CanvasRenderingContext2D, look: LookKey, age: number, sx: number, sy: number, dyes?: Dyes,
 ): void {
   const last = framesOf(LOOKS[look], "death") - 1;
-  blit(ctx, look, { anim: "death", frame: Math.min(last, Math.floor(age * ANIMS.death.fps)) }, "down", sx, sy, dyes);
+  blit(ctx, look, { anim: "death", frame: Math.min(last, Math.floor(age * fpsOf("death", LOOKS[look]))) }, "down", sx, sy, dyes);
 }
 
 /** How far above the middle of their tile the top of their head is. */
@@ -245,8 +247,9 @@ export function portrait(look: LookKey, dyes?: Dyes): HTMLCanvasElement | null {
   const top = s?.top.idle;
   if (!s || top === undefined) return null;
   if (portraits.size > 12) portraits.clear();
-  const c = painted(s.size, s.size, (x) => {
-    x.drawImage(s.img, 0, top + DIRS.indexOf("down") * s.size, s.size, s.size, 0, 0, s.size, s.size);
+  const size = frameOf(LOOKS[look], "idle");
+  const c = painted(size, size, (x) => {
+    x.drawImage(s.img, 0, top + DIRS.indexOf("down") * size, size, size, 0, 0, size, size);
   });
   portraits.set(key, c);
   return c;

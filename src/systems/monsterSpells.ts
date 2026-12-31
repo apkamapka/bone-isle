@@ -7,7 +7,8 @@
  *   cone   a breath: rows fanning out, each a beat after the one before
  *   line   one tile wide, further than a cone, and stopped by the first wall
  *   field  a plus of tiles that keeps burning whoever stands in it
- *   nova   the eight tiles touching the caster, the answer to being hugged
+ *   nova   the eight tiles touching the caster, the answer to being hugged; with a
+ *          `radius` everything that far around it
  *
  * Footprints are filtered with `groundBlocked()`, never `walkable()`: walls and
  * water stop a blast, trees and rocks do not.
@@ -17,6 +18,8 @@ import { hitDelay } from "./anims.ts";
 import { act, blast, bolt } from "./fxEvents.ts";
 import { addField, burningTiles } from "./fields.ts";
 import { ELEMENT_COLOR, type Element, type Tier } from "../systems/elements.ts";
+import { LOOKS } from "../content/looks.ts";
+import { MONSTER_DEFS } from "../content/monsters.ts";
 import { groundBlocked } from "../world/collision.ts";
 import { rndi } from "../util.ts";
 import { mobDamageMult } from "./elite.ts";
@@ -40,11 +43,21 @@ export interface MonsterSpell {
   /** Cast range in px. 0 for the shapes anchored on the caster. */
   range: number;
   cooldownS: number;
+  /** Seconds into its first fight before it tries this one. */
+  firstS?: number;
   /** A boss's own attack: plays the extra animation from its pack. */
   super?: true;
+  /** Its own animation shows all there is to see: nothing is painted on the tiles. */
+  own?: true;
   /** Seconds from the first frame to the spell landing. Without one it is the
-   *  release frame of the animation (systems/anims.ts). */
+   *  release frame of the animation (content/looks.ts). */
   windupS?: number;
+  /** It lands again and again: so many seconds after the first time. */
+  again?: readonly number[];
+  /** How long the caster stands there afterwards, seconds. */
+  restS?: number;
+  /** nova: how many tiles out it reaches; one without it. */
+  radius?: number;
   /** cone/line: how many tiles deep. Ignored by the other shapes. */
   depth?: number;
   /** field: how long each tile burns, seconds. */
@@ -53,14 +66,19 @@ export interface MonsterSpell {
   tickS?: number;
 }
 
-/** A cast that has been committed to but has not landed yet. */
 const actOf = (s: MonsterSpell): "super" | "cast" => (s.super ? "super" : "cast");
 
-/** How long the caster stands rooted before this one lands. */
-export function windupOf(s: MonsterSpell): number {
-  return s.windupS ?? hitDelay(actOf(s));
+/** How long this creature stands rooted before the spell lands. */
+export function windupOf(m: Monster, s: MonsterSpell): number {
+  return s.windupS ?? hitDelay(actOf(s), LOOKS[MONSTER_DEFS[m.kind].look]);
 }
 
+/** And how long until it can move again. */
+export function castTime(m: Monster, s: MonsterSpell): number {
+  return windupOf(m, s) + (s.again?.at(-1) ?? 0) + (s.restS ?? 0);
+}
+
+/** A cast that has been committed to and is not over yet. */
 interface Pending {
   world: World;
   caster: Monster;
@@ -68,6 +86,9 @@ interface Pending {
   /** The footprint, resolved AT CAST TIME and never re-aimed. */
   tiles: readonly { tx: number; ty: number; delay: number }[];
   t: number;
+  /** When it lands, soonest first; what is left of them. */
+  beats: number[];
+  over: number;
 }
 
 const pending: Pending[] = [];
@@ -86,14 +107,6 @@ const fieldClock = new Map<string, number>();
 export function isCasting(m: Monster): boolean {
   return pending.some((p) => p.caster === m);
 }
-
-/** The eight tiles touching the caster. Same footprint as the player's Nova, and for the same
- *  reason: no target to pick, nothing to line up, you are either standing in it or you are not. */
-const RING: readonly (readonly [number, number])[] = [
-  [-1, -1], [0, -1], [1, -1],
-  [-1, 0], [1, 0],
-  [-1, 1], [0, 1], [1, 1],
-];
 
 /** The four tiles orthogonally touching a centre, plus the centre itself. */
 const PLUS: readonly (readonly [number, number])[] = [
@@ -131,9 +144,13 @@ export function spellFootprint(
     case "bolt":
       push(toTx, toTy, 0);
       break;
-    case "nova":
-      for (const [ox, oy] of RING) push(fromTx + ox, fromTy + oy, 0);
+    case "nova": {
+      const far = spell.radius ?? 1;
+      for (let oy = -far; oy <= far; oy++) {
+        for (let ox = -far; ox <= far; ox++) if (ox || oy) push(fromTx + ox, fromTy + oy, 0);
+      }
       break;
+    }
     case "field":
       for (const [ox, oy] of PLUS) push(toTx + ox, toTy + oy, 0);
       break;
@@ -182,7 +199,11 @@ export function beginCast(
 ): boolean {
   const foot = spellFootprint(w, spell, m.tx, m.ty, toTx, toTy);
   if (!foot.length) return false;
-  pending.push({ world: w, caster: m, spell, tiles: foot, t: 0 });
+  const first = windupOf(m, spell);
+  pending.push({
+    world: w, caster: m, spell, tiles: foot, t: 0,
+    beats: [first, ...(spell.again ?? []).map((s) => first + s)], over: castTime(m, spell),
+  });
   act(w, m.id, actOf(spell));
   return true;
 }
@@ -212,9 +233,11 @@ export function updateMonsterSpells(
       continue;
     }
     p.t += dt;
-    if (p.t < windupOf(p.spell)) continue;
-    pending.splice(i, 1);
-    land(w, p, target, hurt, beside);
+    if (p.t >= p.over) pending.splice(i, 1);
+    while (p.beats.length && p.t >= p.beats[0]) {
+      p.beats.shift();
+      land(w, p, target, hurt, beside);
+    }
   }
 
   // burning ground: one bite per tile per `tickS`, and only while you stand
@@ -255,7 +278,7 @@ function land(
   for (const { tx, ty, delay } of p.tiles) {
     if (spell.shape === "field") {
       addField(w, tx, ty, spell.element, spell.tier, spell.fieldS ?? 6);
-    } else {
+    } else if (!spell.own) {
       blast(w, tx, ty, spell.element, spell.tier, "burst", delay);
     }
   }
@@ -282,8 +305,8 @@ function land(
 export function telegraphTiles(w: World): { tx: number; ty: number; heat: number; color: string }[] {
   const out: { tx: number; ty: number; heat: number; color: string }[] = [];
   for (const p of pending) {
-    if (p.world !== w) continue;
-    const heat = Math.min(1, p.t / Math.max(0.01, windupOf(p.spell)));
+    if (p.world !== w || !p.beats.length) continue;
+    const heat = Math.min(1, p.t / Math.max(0.01, windupOf(p.caster, p.spell)));
     const color = ELEMENT_COLOR[p.spell.element];
     for (const { tx, ty } of p.tiles) out.push({ tx, ty, heat, color });
   }

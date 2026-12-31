@@ -15,14 +15,14 @@ import {
 } from "../world/grid.ts";
 import { dirToward, hitDelay } from "../systems/anims.ts";
 import { landIn } from "../systems/blows.ts";
-import { act, blast, bolt, projectile } from "../systems/fxEvents.ts";
-import { beginCast, isCasting, windupOf, type MonsterSpell } from "../systems/monsterSpells.ts";
+import { act, blast, bolt, projectile, spark } from "../systems/fxEvents.ts";
+import { beginCast, castTime, isCasting, type MonsterSpell } from "../systems/monsterSpells.ts";
 import { elementDefenseProfile, type Resistances, type Element, type Tier } from "../systems/elements.ts";
 import { ELITE_PREFIX, makeElite, rollElite } from "../systems/elite.ts";
 import { isFleeing, tickHealer } from "../systems/mobTactics.ts";
 import { MONSTER_DEFS, type MonsterKind } from "../content/monsters.ts";
 import type { ItemKind } from "../content/items.ts";
-import type { LookKey } from "../content/looks.ts";
+import { LOOKS, type LookKey } from "../content/looks.ts";
 import type { World, Monster } from "../world/types.ts";
 
 export { MONSTER_DEFS };
@@ -46,6 +46,8 @@ export interface RangedDef {
   color?: string;
   /** A thicker line. */
   wide?: boolean;
+  /** A picture shown once where it lands: `fx-<name>`. */
+  lands?: string;
   /** Fly as a real spell bolt instead. Only the picture: the hit is the same. */
   fx?: { el: Element; tier: Tier };
   /** Does not keep its distance: closes in while it shoots, then bites. */
@@ -357,14 +359,14 @@ export function updateMonsters(
     // The big attacks come before the ordinary ones, or a creature standing
     // next to its prey would never get to them.
     if (def.spells && sees) {
-      m.spellCd ??= def.spells.map(() => 0);
+      m.spellCd ??= def.spells.map((sp) => sp.firstS ?? 0);
       for (let i = 0; i < def.spells.length; i++) {
         const sp = def.spells[i];
         if (m.spellCd[i] > 0 || (sp.range > 0 && d > sp.range)) continue;
         m.dir = dirToward(ptx - m.tx, pty - m.ty, m.dir);
         if (!beginCast(w, m, sp, ptx, pty)) continue;
         m.spellCd[i] = sp.cooldownS;
-        m.atkCd = Math.max(m.atkCd, windupOf(sp) + 0.3);
+        m.atkCd = Math.max(m.atkCd, castTime(m, sp) + 0.3);
         break;
       }
       if (isCasting(m)) continue;
@@ -375,7 +377,7 @@ export function updateMonsters(
       if (m.atkCd <= 0) {
         m.atkCd = m.atkRate;
         act(w, m.id, "attack");
-        landIn(w, hitDelay("attack"), () => { if (m.hp > 0) onHit(m, false); });
+        landIn(w, hitDelay("attack", LOOKS[def.look]), () => { if (m.hp > 0) onHit(m, false); });
       }
       glideWalker(m, monsterSpeed(m) * dt);
       continue;
@@ -387,7 +389,7 @@ export function updateMonsters(
         m.atkCd = m.atkRate;
         m.dir = dirToward(ptx - m.tx, pty - m.ty, m.dir);
         act(w, m.id, rd.fx ? "cast" : "shoot");
-        landIn(w, hitDelay("shoot"), () => { if (m.hp > 0) loose(w, m, rd, prey, onHit); });
+        landIn(w, hitDelay("shoot", LOOKS[def.look]), () => { if (m.hp > 0) loose(w, m, rd, prey, onHit); });
       }
       if (!rd.brute) {
         // Keeps its distance: backs away tile by tile when the prey closes in.
@@ -451,5 +453,8 @@ function loose(
       p: 0, dur: flight, look: rd.shot, color: rd.color, wide: rd.wide,
     });
   }
-  landIn(w, flight, () => onHit(m, true));
+  landIn(w, flight, () => {
+    if (rd.lands) spark(w, prey.x, prey.y, rd.lands);
+    onHit(m, true);
+  });
 }

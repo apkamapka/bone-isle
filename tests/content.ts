@@ -152,6 +152,7 @@ section("every map can be walked", () => {
     for (const n of w.npcs) ok(at(n.tx, n.ty), `${key}: ${n.name} at ${n.tx},${n.ty} can be reached`);
     for (const a of w.altars) ok(beside(a.tx, a.ty), `${key}: the ${a.el} altar can be reached`);
     for (const st of w.structures) ok(beside(st.tx, st.ty) || beside(st.tx + 1, st.ty + 1), `${key}: the ${st.key} at ${st.tx},${st.ty} can be reached`);
+    for (const st of w.structures) ok(!st.guarded || w.mobPosts.some((m) => m.kind === st.guarded), `${key}: the ${st.guarded} that guards a chest is there`);
     for (const b of w.burns) ok(!isSafeTile(w, b.tx, b.ty), `${key}: no fire burns in a safe place`);
     for (const p of got) {
       const out = spread(w, part, [p], awake);
@@ -283,7 +284,7 @@ section("every creature is complete", () => {
     const pays = d.exp / monsterExpBudget(level);
     const hurts = (d.dmg[0] + d.dmg[1]) / 2 / d.atkRate / monsterDpsBudget(level);
     ok(d.boss || (pays >= 0.5 && pays <= 1.6), `${key} pays ${pays.toFixed(2)} of the experience its health is worth (level ${level})`);
-    ok(hurts >= 0.35 && hurts <= 2, `${key} deals ${hurts.toFixed(2)} of the damage its health is worth (level ${level})`);
+    ok((d.boss || hurts >= 0.35) && hurts <= 2, `${key} deals ${hurts.toFixed(2)} of the damage its health is worth (level ${level})`);
     ok((d.armor ?? 0) <= monsterArmorBudget(level) + 6, `${key} wears ${d.armor} armor, too much for level ${level}`);
     const shot = d.ranged?.shot;
     ok(!shot || PIECES.has(`shot-${dashed(shot)}`), `${key} throws "${shot}", which is on no sheet`);

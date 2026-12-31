@@ -1,0 +1,29 @@
+{
+  "file": "portraits",
+  "pieces": {
+    "portrait-armourer": {"x": 0, "y": 0, "w": 64, "h": 64},
+    "portrait-baker": {"x": 64, "y": 0, "w": 64, "h": 64},
+    "portrait-banker": {"x": 128, "y": 0, "w": 64, "h": 64},
+    "portrait-bard": {"x": 192, "y": 0, "w": 64, "h": 64},
+    "portrait-blacksmith": {"x": 256, "y": 0, "w": 64, "h": 64},
+    "portrait-cartographer": {"x": 320, "y": 0, "w": 64, "h": 64},
+    "portrait-deckhand": {"x": 384, "y": 0, "w": 64, "h": 64},
+    "portrait-farmer": {"x": 448, "y": 0, "w": 64, "h": 64},
+    "portrait-fisherman": {"x": 512, "y": 0, "w": 64, "h": 64},
+    "portrait-guard": {"x": 576, "y": 0, "w": 64, "h": 64},
+    "portrait-harbour-master": {"x": 640, "y": 0, "w": 64, "h": 64},
+    "portrait-herbalist": {"x": 704, "y": 0, "w": 64, "h": 64},
+    "portrait-hunter": {"x": 768, "y": 0, "w": 64, "h": 64},
+    "portrait-innkeeper": {"x": 832, "y": 0, "w": 64, "h": 64},
+    "portrait-lumberjack": {"x": 896, "y": 0, "w": 64, "h": 64},
+    "portrait-mayor": {"x": 960, "y": 0, "w": 64, "h": 64},
+    "portrait-merchant": {"x": 0, "y": 64, "w": 64, "h": 64},
+    "portrait-miner": {"x": 64, "y": 64, "w": 64, "h": 64},
+    "portrait-old-sailor": {"x": 128, "y": 64, "w": 64, "h": 64},
+    "portrait-priest": {"x": 192, "y": 64, "w": 64, "h": 64},
+    "portrait-rune-seller": {"x": 256, "y": 64, "w": 64, "h": 64},
+    "portrait-sewer-keeper": {"x": 320, "y": 64, "w": 64, "h": 64},
+    "portrait-shipwright": {"x": 384, "y": 64, "w": 64, "h": 64},
+    "portrait-tailor": {"x": 448, "y": 64, "w": 64, "h": 64}
+  }
+}

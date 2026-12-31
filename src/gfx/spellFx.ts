@@ -1,15 +1,15 @@
 /**
  * The spells on screen: bolts in flight, blooms on tiles, ground on fire.
  *
- * The pictures come from pack 2, under these names (tier 1 to 3, or without a
- * tier when all three share one):
+ * The pictures go by these names (tier 1 to 3, or without a tier when all three
+ * share one):
  *
  *   fx-fire-1-bolt    in flight, 32x32, a row per direction
  *   fx-fire-1-burst   on one tile; a ring and a wave are made of these
  *   fx-fire-1-rune    the heavy blow
- *   fx-fire-field     ground that keeps burning, a loop
+ *   fx-fire-1-field   ground that keeps burning, a loop
  *
- * Until they come, plain rings and dots in the element's colour. What a field
+ * While they load, plain rings and dots in the element's colour. What a field
  * does to whoever stands in it is the rules' business (systems/fields.ts).
  */
 import { TILE } from "../config.ts";
@@ -21,6 +21,14 @@ import type { World } from "../world/types.ts";
 import { piece, pieceInfo } from "./sheets.ts";
 
 const FPS = 15;
+/** The light each one throws, by tier: a hotter fire is a blue one. */
+const GLOW: Readonly<Record<Element, readonly [string, string, string]>> = {
+  fire: ["#ff9a4a", "#5aa4ff", "#ff5a3a"],
+  ice: ["#c4e8ff", "#5abcff", "#7478ff"],
+  earth: ["#d8c078", "#c8e89a", "#a8f040"],
+  storm: ["#ffd860", "#b06cff", "#a8a8dc"],
+  shadow: ["#b49cf0", "#9088a8", "#dce8ff"],
+};
 /** How long a bloom without a picture lasts. */
 const BARE_BLAST_S = 0.42;
 /** The last part of a field's life, over which it fades. */
@@ -29,7 +37,7 @@ const FIELD_FADE = 0.2;
 /** Whose picture is borrowed when a shape has none of its own. */
 const BORROWS: Readonly<Partial<Record<FxSlot, FxSlot>>> = { hit: "burst", wave: "burst", nova: "burst", rune: "burst" };
 
-/** The name of the picture for this effect, or null when no pack has it yet. */
+/** The name of the picture for this effect, or null when there is none. */
 function artName(el: Element, tier: Tier, slot: FxSlot): string | null {
   for (let s: FxSlot | undefined = slot; s; s = BORROWS[s]) {
     for (const name of [`fx-${el}-${tier + 1}-${s}`, `fx-${el}-${s}`]) if (pieceInfo(name)) return name;
@@ -138,12 +146,12 @@ export function spellBlastDrawables(world: World): SpellDrawable[] {
 /** What the spells of this map light up in the dark. */
 export function spellGlows(world: World): { x: number; y: number; r: number; tint: string }[] {
   const out: { x: number; y: number; r: number; tint: string }[] = [];
-  const add = (x: number, y: number, r: number, el: Element): void => { out.push({ x, y, r, tint: ELEMENT_COLOR[el] }); };
-  for (const f of allFields()) if (f.world === world) add(f.x, f.y, 2 * TILE, f.el);
-  for (const b of blasts) if (b.world === world && b.t >= 0) add(b.x, b.y, 2 * TILE, b.el);
+  const add = (x: number, y: number, r: number, el: Element, tier: Tier): void => { out.push({ x, y, r, tint: GLOW[el][tier] }); };
+  for (const f of allFields()) if (f.world === world) add(f.x, f.y, 2 * TILE, f.el, f.tier);
+  for (const b of blasts) if (b.world === world && b.t >= 0) add(b.x, b.y, 2 * TILE, b.el, b.tier);
   for (const s of bolts) {
     const p = Math.min(1, s.t / s.dur);
-    if (s.world === world) add(s.fromX + (s.toX - s.fromX) * p, s.fromY + (s.toY - s.fromY) * p, 2 * TILE, s.el);
+    if (s.world === world) add(s.fromX + (s.toX - s.fromX) * p, s.fromY + (s.toY - s.fromY) * p, 2 * TILE, s.el, s.tier);
   }
   return out;
 }

@@ -41,7 +41,7 @@ section("the sea map", () => {
   travelTo(g, TOWN);
   takeOffered(g, "sailorXebeka", 0);
   ok(!hasPiece("isle"), "nobody hands a piece over from across the square");
-  const old = g.current.npcs.find((n) => n.key === "sailor")!;
+  const old = g.current.npcs.find((n) => n.key === "oldSailor")!;
   go(g, old.tx, old.ty + 1);
   takeOffered(g, "sailorXebeka", 0);
   ok(hasPiece("isle"), "the old sailor gives his");

@@ -9,6 +9,7 @@ import { travelTo, type Game } from "./game.ts";
 import { companion, gainDiamond, gainSocket, offerCompanion } from "./systems/companion.ts";
 import { ELEMENTS } from "./systems/elements.ts";
 import { showWindow } from "./systems/fxEvents.ts";
+import { OUTFITS, grantOutfit } from "./systems/outfit.ts";
 import { gainPiece, sea } from "./systems/sea.ts";
 import { forceHour, forceWeather, skyTime } from "./systems/sky.ts";
 import { markAttuned } from "./systems/tower.ts";
@@ -63,6 +64,11 @@ const COMMANDS: Readonly<Record<string, (g: Game, arg: string, ...more: string[]
   "/awake": () => {
     ELEMENTS.forEach(markAttuned);
     return "every element is awake";
+  },
+  /** Every outfit there is, for the tailor's Wardrobe. */
+  "/dress": () => {
+    Object.keys(OUTFITS).forEach(grantOutfit);
+    return "every outfit is yours";
   },
   /** A companion to choose, or yours back at once, with every diamond. */
   "/pet": () => {

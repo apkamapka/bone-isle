@@ -4,6 +4,7 @@ import { ITEMS, bagCount, removeItem } from "../items.ts";
 import { DIAMONDS } from "../content/companions.ts";
 import type { Prize } from "../content/maps.ts";
 import type { ItemKind } from "../content/items.ts";
+import { mobName } from "../entities/monsters.ts";
 import type { Structure } from "../world/types.ts";
 import { gainDiamond, gainSocket, offerCompanion } from "../systems/companion.ts";
 import { gainPiece } from "../systems/sea.ts";
@@ -55,6 +56,10 @@ export function openTreasure(g: Game, s: Structure): void {
   if (treasureOpened(g, s)) { tell(g, "the chest is empty", "#bdb59c"); return; }
   if (s.locked && bagCount(P.bag, s.locked) <= 0) {
     tell(g, `locked: it takes the ${ITEMS[s.locked].name}`, "#e0a06a");
+    return;
+  }
+  if (s.guarded && g.current.monsters.some((m) => m.kind === s.guarded && m.hp > 0)) {
+    tell(g, `not while the ${mobName(s.guarded)} is watching`, "#e0a06a");
     return;
   }
   const prize = s.prize ?? [];

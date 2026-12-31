@@ -77,8 +77,8 @@ export type FxEvent =
   | { fx: "tone"; freq: number; dur: number; wave: Wave; vol: number; slide?: number }
   /** A creature or townsperson says something over its head. `who` is its id. */
   | { fx: "speech"; world: World; x: number; y: number; who: number; text: string; color: string }
-  /** A blow told: a puff of light on whoever it landed on. */
-  | { fx: "spark"; world: World; x: number; y: number }
+  /** A blow told: a puff of light on whoever it landed on, or the picture `fx-<art>`. */
+  | { fx: "spark"; world: World; x: number; y: number; art?: string }
   /** Someone starts to do something: play that animation on them, once. */
   | { fx: "act"; world: World; who: number; act: ActName }
   /** An arrow or a creature's missile in flight. Its hit lands as it arrives. */
@@ -147,8 +147,8 @@ export function speech(world: World, who: number, x: number, y: number, text: st
 }
 
 /** A blow told on whoever stands here. */
-export function spark(world: World, x: number, y: number): void {
-  emit({ fx: "spark", world, x, y });
+export function spark(world: World, x: number, y: number, art?: string): void {
+  emit(art === undefined ? { fx: "spark", world, x, y } : { fx: "spark", world, x, y, art });
 }
 
 /** Someone (by id, PLAYER_ID for the player) starts an animation. */

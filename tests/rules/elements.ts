@@ -24,8 +24,8 @@ section("five elements in a ring", () => {
 });
 
 section("what creatures resist", () => {
-  const imp = monsterResist(MONSTER_DEFS.imp)!;
-  ok(MONSTER_DEFS.imp.element === "fire" && imp.fire === 0.9 && (imp.ice ?? 1) === E.elementEdgeMultiplier("ice", "fire"),
+  const own = monsterResist({ ...MONSTER_DEFS.wolf, element: "fire" })!;
+  ok(own.fire === 0.9 && (own.ice ?? 1) === E.elementEdgeMultiplier("ice", "fire"),
     "a creature with an element takes its place on the ring");
   ok(monsterResist(MONSTER_DEFS.spider) === MONSTER_DEFS.spider.resist, "one without keeps its own table");
   ok(E.resistanceOf(undefined, "fire") === 1, "plain flesh resists nothing");

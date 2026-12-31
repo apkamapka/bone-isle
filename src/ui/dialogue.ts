@@ -171,8 +171,9 @@ export function dialogueTap(sx: number, sy: number): boolean {
 /** The speaker's portrait, or the head of the figure they are on the map. */
 function drawFace(ctx: CanvasRenderingContext2D, who: NpcKey, x: number, y: number, size: number): void {
   ctx.imageSmoothingEnabled = false;
-  const own = piece(`portrait-${dashed(who)}`);
-  const f = own ?? portrait(NPC_DEFS[who].look);
+  const look = NPC_DEFS[who].look;
+  const own = piece(`portrait-${dashed(look)}`);
+  const f = own ?? portrait(look);
   if (!f) return;
   const half = own ? f.width : f.width / 2;
   const ox = own ? 0 : f.width / 4;

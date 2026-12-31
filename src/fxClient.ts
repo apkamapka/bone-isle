@@ -27,7 +27,7 @@ export function playFx(ev: FxEvent): void {
     case "show": opener?.(ev.window); return;
     case "tone": beep(ev.freq, ev.dur, ev.wave, ev.vol, ev.slide); return;
     case "speech": bubble(ev.who, ev.text, ev.color); return;
-    case "spark": addSpark(ev.world, ev.x, ev.y); return;
+    case "spark": addSpark(ev.world, ev.x, ev.y, ev.art); return;
     case "act": playAct(ev.who, ev.act, performance.now() / 1000); return;
     case "shot": ev.world.shots.push(ev.shot); return;
     case "flare": addFlare(ev.world, ev.x, ev.y, ev.name, ev.scale); return;

@@ -133,6 +133,8 @@ export interface Structure {
   /** One-time treasure: what it pays, once per character, and the key it takes. */
   prize?: readonly Prize[];
   locked?: ItemKind;
+  /** A treasure chest: shut while one of these is alive on the map. */
+  guarded?: MonsterKind;
 }
 
 /** An item stack lying on the ground. */

@@ -2,8 +2,8 @@
  * What the utility runes look like on a character: a flare as one goes off, and
  * an aura for as long as protection or fury lasts.
  *
- * Pictures come from pack 2 as `fx-aura-guard` and so on (64x64, a loop).
- * Until then, rings and sparks in each one's colour.
+ * The pictures are `fx-aura-guard` and so on (64x64, a loop); rings in each one's
+ * colour while they load.
  */
 import type { Buffs } from "../systems/buffs.ts";
 import type { AuraName } from "../systems/fxEvents.ts";
@@ -11,6 +11,9 @@ import type { World } from "../world/types.ts";
 import { piece, pieceInfo } from "./sheets.ts";
 
 const FPS = 10;
+/** The auras that stay on for a while, and stand on the ground around the feet. The
+ *  rest pass once, higher up. */
+const LASTING: ReadonlySet<AuraName> = new Set(["guard", "fury"]);
 /** How long a flare without a picture lasts. */
 const BARE_FLARE_S = 0.8;
 /** An aura fades over its last seconds, so its end is no surprise. */
@@ -48,15 +51,11 @@ export function tickAuraFx(dt: number): void {
   }
 }
 
-function blit(
-  ctx: CanvasRenderingContext2D, name: AuraName, frame: number, cx: number, cy: number, scale: number, alpha: number,
-): boolean {
+function blit(ctx: CanvasRenderingContext2D, name: AuraName, frame: number, cx: number, cy: number, alpha: number): boolean {
   const f = piece(`fx-aura-${name}`, frame);
   if (!f) return false;
-  const w = f.width * scale;
-  const h = f.height * scale;
   ctx.globalAlpha = alpha;
-  ctx.drawImage(f, Math.round(cx - w / 2), Math.round(cy - h / 2), Math.round(w), Math.round(h));
+  ctx.drawImage(f, Math.round(cx - f.width / 2), Math.round(cy - f.height / 2));
   ctx.globalAlpha = 1;
   return true;
 }
@@ -82,7 +81,7 @@ export function activeAuras(b: Buffs): { name: AuraName; alpha: number }[] {
 export function drawAuras(ctx: CanvasRenderingContext2D, b: Buffs, cx: number, cy: number, now: number): void {
   for (const a of activeAuras(b)) {
     const frames = pieceInfo(`fx-aura-${a.name}`)?.frames ?? 1;
-    if (!blit(ctx, a.name, Math.floor(now * FPS) % frames, cx, cy, 1, a.alpha)) {
+    if (!blit(ctx, a.name, Math.floor(now * FPS) % frames, cx, cy, a.alpha)) {
       ring(ctx, a.name, cx, cy, 19 + Math.sin(now * 5) * 1.5, a.alpha * 0.6);
     }
   }
@@ -91,17 +90,18 @@ export function drawAuras(ctx: CanvasRenderingContext2D, b: Buffs, cx: number, c
 export function drawFlares(ctx: CanvasRenderingContext2D, world: World, camX: number, camY: number): void {
   for (const f of flares) {
     if (f.world !== world) continue;
+    // Its aura is on already, and that is picture enough.
+    if (LASTING.has(f.name) && pieceInfo(`fx-aura-${f.name}`)) continue;
     const p = f.t / flareLife(f.name);
     const x = f.x - camX;
     const y = f.y - camY;
-    if (!blit(ctx, f.name, Math.floor(f.t * FPS), x, y, f.scale, 1 - p * 0.65)) {
+    if (!blit(ctx, f.name, Math.floor(f.t * FPS), x, y, Math.min(1, (1 - p) * 4))) {
       ring(ctx, f.name, x, y, (8 + p * 22) * f.scale, (1 - p) * 0.9);
     }
   }
 }
 
-/** The golden ring under an elite, and the motes that rise from it. Pack 3
- *  brings a loop for it as `fx-elite`. */
+/** The golden ring under an elite: `fx-elite`, a loop; drawn by code while it loads. */
 export function drawEliteAura(ctx: CanvasRenderingContext2D, sx: number, sy: number, t: number): void {
   const art = pieceInfo("fx-elite");
   if (art) {

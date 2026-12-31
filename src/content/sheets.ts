@@ -9,7 +9,10 @@
  * drawn by code (gfx/standIns/).
  */
 
+import fx from "./sheets/fx.json";
 import harbour from "./sheets/harbour.json";
+import items from "./sheets/items.json";
+import portraits from "./sheets/portraits.json";
 import ui from "./sheets/ui.json";
 import voyage from "./sheets/voyage.json";
 
@@ -30,4 +33,4 @@ export interface SheetDef {
   pieces: Readonly<Record<string, Piece>>;
 }
 
-export const SHEETS: readonly SheetDef[] = [harbour, voyage, ui];
+export const SHEETS: readonly SheetDef[] = [harbour, voyage, ui, items, fx, portraits];

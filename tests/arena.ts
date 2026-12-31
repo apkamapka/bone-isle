@@ -1,13 +1,33 @@
 /** Small maps, fighters and creatures for the rules tests. */
 import type { MapDef, Thing } from "../src/content/maps.ts";
 import { createPlayer, refreshDerived, type Player } from "../src/entities/player.ts";
-import { MONSTER_DEFS, spawnAtPost, updateMonsters, type Prey } from "../src/entities/monsters.ts";
+import { MONSTER_DEFS, spawnAtPost, updateMonsters, type MonsterDef, type Prey } from "../src/entities/monsters.ts";
 import type { MonsterKind } from "../src/content/monsters.ts";
-import { expNeeded } from "../src/config.ts";
+import { TILE, expNeeded } from "../src/config.ts";
 import { tickBlows } from "../src/systems/blows.ts";
 import { buildWorld } from "../src/world/build.ts";
 import { tileCenter } from "../src/world/grid.ts";
 import type { Monster, World } from "../src/world/types.ts";
+
+/**
+ * Two creatures for rules that nobody on the first island uses yet: one that mends
+ * its own kind and one that throws every shape of spell. Listing the creatures does
+ * not find them.
+ */
+const spare = (key: string, def: MonsterDef): MonsterKind => {
+  Object.defineProperty(MONSTER_DEFS, key, { value: def, configurable: true });
+  return key as MonsterKind;
+};
+export const HEALER = spare("testHealer", { ...MONSTER_DEFS.spider, healer: true });
+export const CASTER = spare("testCaster", {
+  ...MONSTER_DEFS.wolf, element: "fire",
+  ranged: { range: 9 * TILE, dmg: [30, 78], brute: true, fx: { el: "fire", tier: 0 } },
+  spells: [
+    { name: "Roar", element: "fire", tier: 0, shape: "nova", dmg: [22, 58], range: 1.9 * TILE, cooldownS: 7 },
+    { name: "Breath", element: "fire", tier: 0, shape: "cone", dmg: [26, 68], range: 5 * TILE, cooldownS: 4.5, depth: 4 },
+    { name: "Fire", element: "fire", tier: 0, shape: "field", dmg: [0, 0], range: 8 * TILE, cooldownS: 7, fieldS: 8 },
+  ],
+});
 
 /** A map drawn in the test: `#` rock, `:` ground, letters from the legend. */
 export function arena(rows: string[], legend: Record<string, Thing> = {}, more: Partial<MapDef> = {}): World {

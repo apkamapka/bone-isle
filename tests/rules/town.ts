@@ -74,7 +74,7 @@ section("the money changer", () => {
 });
 
 section("the task board", () => {
-  const g = inTown("clerk");
+  const g = inTown("mayor");
   const P = g.player;
   T.resetTasks();
   const [rats, beasts] = TASKS;
@@ -114,7 +114,7 @@ section("the task board", () => {
 });
 
 section("what the points buy", () => {
-  const g = inTown("clerk");
+  const g = inTown("mayor");
   const P = g.player;
   T.resetTasks();
   P.taskPoints = 50;
@@ -257,4 +257,17 @@ section("a one-time chest", () => {
   openTreasure(g, far);
   ok(treasureOpened(g, far) && count(g, "oldKey") === 0, "which stays in the lock");
   ok(hasPiece("dark") && companion().offered && companion().diamonds.includes("white"), "and some prizes never touch the backpack");
+});
+
+section("what the Rat King keeps", () => {
+  const g = createGame();
+  travelTo(g, "throne");
+  const chest = g.current.structures.find((s) => s.key === "treasure")!;
+  const king = g.current.monsters.find((m) => m.kind === "ratKing")!;
+  go(g, chest.tx, chest.ty + 1);
+  openTreasure(g, chest);
+  ok(!treasureOpened(g, chest) && !companion().offered, "nobody gets at it while he lives");
+  g.current.monsters.splice(g.current.monsters.indexOf(king), 1);
+  openTreasure(g, chest);
+  ok(treasureOpened(g, chest) && companion().offered, "and then it is a friend for life");
 });

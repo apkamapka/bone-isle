@@ -5,7 +5,7 @@
  */
 import { DIRS, type AnimName, type Dir } from "../../systems/anims.ts";
 import type { LookDef } from "../../content/looks.ts";
-import { framesOf, sheetLayout } from "../sheetLayout.ts";
+import { cellOf, frameOf, framesOf, sheetLayout } from "../sheetLayout.ts";
 import { painted } from "../pixels.ts";
 
 export interface StandIn {
@@ -310,15 +310,15 @@ export function drawStandIn(def: LookDef): HTMLCanvasElement {
     hair: pair("hair", s.hair ?? "#4a3320"),
     skin: s.skin ?? "#e8b98a",
   };
-  const { size, top, w, h } = sheetLayout(def);
-  const grow = (size / 64) * (s.size ?? 1);
-  /** One figure in its own frame, feet on the bottom edge. */
-  const figure = (x: Ctx, fx: number, fy: number, anim: AnimName, f: number, dir: Dir): void => {
+  const { top, w, h } = sheetLayout(def);
+  const grow = s.size ?? 1;
+  /** One figure in its own frame, its feet where a real one has them. */
+  const figure = (x: Ctx, fx: number, fy: number, size: number, anim: AnimName, f: number, dir: Dir): void => {
     x.save();
     x.beginPath();
     x.rect(fx, fy, size, size);
     x.clip();
-    x.translate(fx + size / 2, fy + size);
+    x.translate(fx + size / 2, fy + size / 2 + 32);
     x.scale(grow, grow);
     x.translate(-32, -64);
     DRAW[s.body](x, k, anim, f, dir);
@@ -327,21 +327,25 @@ export function drawStandIn(def: LookDef): HTMLCanvasElement {
   return painted(w, h, (x) => {
     for (const anim of def.anims) {
       const n = framesOf(def, anim);
+      const size = frameOf(def, anim);
       for (let f = 0; f < n; f++) {
         if (anim !== "death") {
-          DIRS.forEach((dir, row) => figure(x, f * size, top[anim]! + row * size, anim, Math.min(f, 7), dir));
+          DIRS.forEach((dir, row) => {
+            const at = cellOf(def, anim, row, f);
+            figure(x, at.x, top[anim]! + at.y, size, anim, Math.min(f, 7), dir);
+          });
           continue;
         }
         // Tips over sideways and stays down.
         const p = Math.min(1, (f / (n - 1)) * 1.15) ** 2;
+        const at = cellOf(def, anim, 0, f);
         x.save();
         x.beginPath();
-        x.rect(f * size, top.death!, size, size);
+        x.rect(at.x, top.death! + at.y, size, size);
         x.clip();
-        x.translate(f * size + size / 2, top.death! + size - 3 * grow);
+        x.translate(at.x + size / 2, top.death! + at.y + size / 2 + 32 - 3 * grow);
         x.rotate((p * Math.PI) / 2);
-        x.translate(-size / 2 + p * 5, -size + 3 * grow);
-        x.translate(size / 2, size);
+        x.translate(p * 5, 3 * grow);
         x.scale(grow, grow);
         x.translate(-32 - p * 14, -64 + p * 4);
         DRAW[s.body](x, k, "idle", 0, "down");

@@ -17,6 +17,9 @@ export interface Talk {
   }[];
 }
 
+/** Somebody with one thing to say. */
+const only = (says: TextKey): Talk => ({ says, answers: [{ text: "talk.thanks" }] });
+
 const TABLE = {
   sailor: {
     says: "talk.sailor",
@@ -26,7 +29,28 @@ const TABLE = {
     says: "talk.sailor.xebeka",
     answers: [{ text: "talk.sailor.piece", to: "sailorPiece", gives: "isle" }, { text: "talk.bye" }],
   },
-  sailorPiece: { says: "talk.sailor.take", answers: [{ text: "talk.thanks" }] },
+  sailorPiece: only("talk.sailor.take"),
+  harbourMaster: only("talk.harbourMaster"),
+  deckhand: only("talk.deckhand"),
+  fisherman: only("talk.fisherman"),
+
+  guardNorth: only("talk.guardNorth"),
+  guardEast: only("talk.guardEast"),
+  guardSouth: only("talk.guardSouth"),
+  guardWest: only("talk.guardWest"),
+  priest: only("talk.priest"),
+  bard: only("talk.bard"),
+  baker: only("talk.baker"),
+  sewerKeeper: {
+    says: "talk.sewerKeeper",
+    answers: [{ text: "talk.sewerKeeper.below", to: "sewerKeeperKing" }, { text: "talk.bye" }],
+  },
+  sewerKeeperKing: only("talk.sewerKeeper.king"),
+
+  farmer: only("talk.farmer"),
+  lumberjack: only("talk.lumberjack"),
+  miner: only("talk.miner"),
+  cartographer: only("talk.cartographer"),
 } satisfies Record<string, Talk>;
 
 export type TalkKey = keyof typeof TABLE;

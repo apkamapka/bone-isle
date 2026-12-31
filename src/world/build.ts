@@ -182,7 +182,7 @@ function put(w: World, t: Thing, x: number, y: number): void {
       w.solid[y][x] = true;
       return;
     case "treasure":
-      w.structures.push({ id: nextEntityId(), key: "treasure", tx: x, ty: y, anim: 0, prize: t.prize, locked: t.locked, look: t.look });
+      w.structures.push({ id: nextEntityId(), key: "treasure", tx: x, ty: y, anim: 0, prize: t.prize, locked: t.locked, guarded: t.guarded, look: t.look });
       w.solid[y][x] = true;
       return;
     case "structure": {

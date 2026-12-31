@@ -37,13 +37,24 @@ export const ANIMS: Readonly<Record<AnimName, AnimDef>> = {
 /** The order the rows stand in on a character's sheet (see gfx/actors.ts). */
 export const SHEET_ORDER: readonly AnimName[] = ["idle", "walk", "attack", "shoot", "cast", "super", "death"];
 
-/** Ground covered by one full stride, in px. Faster feet, faster legs. */
+/** Ground covered by one full stride of a grown man, in px. Faster feet, faster legs. */
 export const WALK_CYCLE_PX = 48;
 
+/** Where one character's pictures keep a time of their own (content/looks.ts). */
+export interface OwnTime {
+  /** Frames a second. */
+  fps?: Partial<Record<AnimName, number>>;
+  /** The frame an act lands on, from 1. */
+  hits?: Partial<Record<ActName, number>>;
+}
+
+export function fpsOf(anim: AnimName, own?: OwnTime): number {
+  return own?.fps?.[anim] ?? ANIMS[anim].fps;
+}
+
 /** Seconds from the start of an act to the frame where it lands. */
-export function hitDelay(act: ActName): number {
-  const a = ANIMS[act];
-  return ((a.hit ?? 1) - 1) / a.fps;
+export function hitDelay(act: ActName, own?: OwnTime): number {
+  return ((own?.hits?.[act] ?? ANIMS[act].hit ?? 1) - 1) / fpsOf(act, own);
 }
 
 /** The way to face for a step or a look along (dx, dy). Sideways wins a near tie,

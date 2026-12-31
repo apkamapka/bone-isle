@@ -19,6 +19,7 @@ interface Spark {
   x: number;
   y: number;
   t: number;
+  art: string;
 }
 
 const floats: FloatText[] = [];
@@ -30,8 +31,11 @@ export function addFloat(world: World, x: number, y: number, text: string, color
   floats.push({ world, x: x + rnd(-6, 6), y, text, color, t: 1.1 });
 }
 
-export function addSpark(world: World, x: number, y: number): void {
-  sparks.push({ world, x: x + rnd(-4, 4), y: y - 10 + rnd(-5, 5), t: 0 });
+/** `x`, `y`: the middle of the tile of whoever was hit. */
+export function addSpark(world: World, x: number, y: number, art?: string): void {
+  sparks.push(art
+    ? { world, x, y: y - 16, t: 0, art: `fx-${art}` }
+    : { world, x: x + rnd(-4, 4), y: y - 10 + rnd(-5, 5), t: 0, art: "fx-hit" });
 }
 
 export function updateFx(dt: number): void {
@@ -40,20 +44,20 @@ export function updateFx(dt: number): void {
     floats[i].y -= 28 * dt;
     if (floats[i].t <= 0) floats.splice(i, 1);
   }
-  const life = (pieceInfo("fx-hit")?.frames ?? SPARK_S * SPARK_FPS) / SPARK_FPS;
   for (let i = sparks.length - 1; i >= 0; i--) {
     sparks[i].t += dt;
+    const life = (pieceInfo(sparks[i].art)?.frames ?? SPARK_S * SPARK_FPS) / SPARK_FPS;
     if (sparks[i].t >= life) sparks.splice(i, 1);
   }
 }
 
-/** Pack 2 brings `fx-hit`; until then a small burst of light. */
+/** The flash of a hit; a small burst of light while its picture loads. */
 export function drawSparks(ctx: CanvasRenderingContext2D, world: World, camX: number, camY: number): void {
   for (const s of sparks) {
     if (s.world !== world) continue;
     const x = Math.round(s.x - camX);
     const y = Math.round(s.y - camY);
-    const f = piece("fx-hit", Math.floor(s.t * SPARK_FPS));
+    const f = piece(s.art, Math.floor(s.t * SPARK_FPS));
     if (f) {
       ctx.drawImage(f, x - f.width / 2, y - f.height / 2);
       continue;

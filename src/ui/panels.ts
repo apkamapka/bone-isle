@@ -1595,8 +1595,8 @@ function drawShelf(
     const iy = ry + (rowH - box) / 2;
     slotCell(ctx, ix, iy, box, box, S);
     const g = e.good;
-    if (g.type === "item") {
-      const spr = itemSprite(g.item);
+    const spr = g.type === "item" ? itemSprite(g.item) : g.type === "outfit" ? piece(`outfit-${g.outfit}`) : null;
+    if (spr) {
       const sc = 1.4 * S;
       icon(p, spr, ix + (box - iconW(spr, sc)) / 2, iy + (box - iconH(spr, sc)) / 2, sc);
     } else {

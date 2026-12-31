@@ -2,10 +2,10 @@
  * Every item in the game: one line each, and nothing about it lives anywhere
  * else. Its icon is found by its key (gfx/icons.ts).
  *
- * What is here for good: the crystals (the runes of pack 2), the arrows, the
+ * What is here for good: the crystals (the runes), the trophies, the arrows, the
  * coins, the potion and the materials. What stands in until the packs land:
- * the "Test" gear, the rings and amulets, the food and the trophies, which pack
- * 5 and the three equipment packs replace.
+ * the "Test" gear, the rings and amulets and the food, which pack 5 and the three
+ * equipment packs replace.
  */
 import { BAG_SIZE, TILE } from "../config.ts";
 import type { ItemDef } from "../items.ts";
@@ -32,6 +32,13 @@ const TABLE = {
 
   /* ---------------- trophies: three different kinds cut an Essential Gem ---------------- */
   ratTail: { name: "Rat Tail", stack: 9999, value: 30, weight: 1, trophy: true },
+  slimeJelly: { name: "Slime Jelly", stack: 9999, value: 40, weight: 2, trophy: true },
+  crabClaw: { name: "Crab Claw", stack: 9999, value: 50, weight: 2, trophy: true },
+  hornetSting: { name: "Hornet Sting", stack: 9999, value: 60, weight: 1, trophy: true },
+  toadstone: { name: "Toadstone", stack: 9999, value: 80, weight: 1, trophy: true },
+  batWing: { name: "Bat Wing", stack: 9999, value: 90, weight: 1, trophy: true },
+  snakeSkin: { name: "Snake Skin", stack: 9999, value: 110, weight: 2, trophy: true },
+  boarTusk: { name: "Boar Tusk", stack: 9999, value: 140, weight: 3, trophy: true },
   wolfSkin: { name: "Wolf Skin", stack: 9999, value: 160, weight: 3, trophy: true },
   spiderVenom: { name: "Spider Venom", stack: 9999, value: 200, weight: 2, trophy: true },
 
