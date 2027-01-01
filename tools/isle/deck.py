@@ -4,13 +4,14 @@ The deck of the player's own ship, out on the open sea.
     python3 tools/isle/deck.py <folder with the unpacked packs> [--look picture.png] [--night]
 
 Writes public/maps/ship.* and src/content/maps/ship.json. The deck is the middle
-one of the pack; what stands on it leaves room for the player's chests.
+one of the pack; what stands on it leaves room for the player's own things, which
+they put where they like. The cabin's inside is cabin.py.
 """
 import argparse
 from pathlib import Path
 
 
-from land import STOPS, Land
+from land import HIDES, Land
 from mapdraw import TILE
 from packs import Packs, Pic
 
@@ -19,7 +20,8 @@ W, H = 26, 18
 X, Y = 4, 6
 #: The gap in the rail, counted from there, and the square beyond it one leaves by.
 GAP = 9
-
+#: The cabin's door, in the row 2.
+CABIN = 4
 
 
 def build(packs: Packs) -> Land:
@@ -57,7 +59,10 @@ def build(packs: Packs) -> Land:
                 m.ground[Y + y, X + x] = "_"
 
     put = lambda n, x, y, v=0, **k: m.put(f"sh:{n}", X + x, Y + y, v, **k)
-    put("deck_cabin", 4, 3.1, solid=STOPS); put("deck_lantern", 0.95, 2.3); put("deck_wheel", 2.5, 5); put("deck_hatch", 10.5, 5, 1)
+    # Nobody walks or builds behind the cabin, where its roof would hide them.
+    put("deck_cabin", CABIN + 0.5, 3.1, solid=HIDES, deep=3)
+    # The hatch is shut: open, it would look like a way down.
+    put("deck_lantern", 0.95, 2.3); put("deck_wheel", 2.5, 5); put("deck_hatch", 10.5, 5, 0)
     put("deck_cannon", 8.5, 6.95, 1); put("deck_cannon", 11.5, 6.95, 1); put("deck_barrels", 13.6, 2.2, 1); put("deck_ropes", 6.6, 6.7, 0, solid=None)
     put("deck_anchor", 15, 4.4)
     for i, x in enumerate((7.5, 12.5)):
@@ -86,9 +91,9 @@ def build(packs: Packs) -> Land:
     at = lambda x, y, **what: m.thing(X + x, Y + y, **what)
     at(8, 3, **{"is": "spawn"})
     at(GAP, -1, **{"is": "portal", "to": "shore", "label": "ashore", "look": "gangplank"})
-    at(4, 4, **{"is": "structure", "key": "chest", "tier": 2})
-    at(15, 1, **{"is": "structure", "key": "range"})
-    at(14, 5, **{"is": "structure", "key": "dummy"})
+    m.open(X + CABIN, Y + 2, X + CABIN, Y + 2)
+    m.ground[Y + 2, X + CABIN] = "_"
+    at(CABIN, 2, **{"is": "portal", "to": "cabin", "label": "into your cabin", "look": "none"})
     return m
 
 

@@ -44,7 +44,7 @@ import { drawMap, drawShip } from "./seaWindows.ts";
 import { drawCompanion } from "./companionWindow.ts";
 import { audioSettings, setSfxVolume, setAmbientVolume, setVibration, canVibrate, buzz, sfx } from "../audio.ts";
 import {
-  stripCandidate, DOCK_GAP, RESIZE_BAR, SCROLLBAR_W, lootRows, scrollRow, listView, scrollBar, resizeGrip,
+  stripCandidate, DOCK_GAP, RESIZE_BAR, SCROLLBAR_W, lootRows, scrollRow, listView, scrollBar, resizeGrip, textButton,
   SHEET_MAX_GROW, isDocked, dockedW, anchor, goldPanel, hovering, icon, tabRow, skillBar, type Hotspot,
   type UiState, type PanelInput,
 } from "./window.ts";
@@ -416,8 +416,10 @@ function drawBuild(p: PanelInput): void {
   const baseRowH = 44 * S;
   const home = homeWorld(p.game);
   const chests = homeChests(p.game);
-  /** Width the two wrapped lines of a row have to live in. */
-  const textW = w - 60 * S;
+  /** Width the two wrapped lines of a row have to live in, and of a button that moves
+   *  what stands on deck already. */
+  const moveW = 44 * S;
+  const textW = w - 60 * S - moveW - 4 * S;
 
   /* Rows are MEASURED before the panel is sized, because a cost line that wraps makes its row
    * taller and the frame has to be tall enough to hold it. */
@@ -449,13 +451,14 @@ function drawBuild(p: PanelInput): void {
     let head: string[] = [];
     let note: string[] = [];
     if (maxed) {
-      head = ["top tier reached"];
+      head = [top > 1 ? "top tier reached" : "on deck"];
       note = wrapText(hud, def.tiers[tier - 1].desc, 7 * S, textW);
     } else if (nextCost) {
       const verb = many ? (count > 0 ? "Build another:" : "Build:")
         : owned ? `Upgrade to ${"I".repeat(tier + 1)}:` : "Build:";
-      head = wrapText(hud, `${verb} ${costText(nextCost)}`, 8 * S, textW);
-      note = wrapText(hud, many ? "Starts at tier I — raise it from the chest itself" : def.tiers[tier].desc, 7 * S, textW);
+      const free = !Object.keys(nextCost).length;
+      head = wrapText(hud, free ? "Yours: put it where you like" : `${verb} ${costText(nextCost)}`, 8 * S, textW);
+      note = wrapText(hud, many ? "Starts at tier I — raise or move it from the chest itself" : def.tiers[tier].desc, 7 * S, textW);
     }
     const extra = Math.max(0, head.length - 1) * 10 * S + Math.max(0, note.length - 1) * 9 * S;
     return {
@@ -506,9 +509,12 @@ function drawBuild(p: PanelInput): void {
         fn: target ? () => p.act.upgrade(target) : () => p.act.startPlacing(key),
       });
     }
+    if (owned && !many) {
+      textButton(p, x + w - moveW - 10 * S, ry + rowH - 19 * S, moveW, 13 * S, "MOVE", () => p.act.startPlacing(key, owned), { color: "#8fd8ff" });
+    }
     ry += rowH;
   }
-  hudText(hud, "Upgrades apply to the structure you already own · [Esc] cancel",
+  hudText(hud, hud.touchInput ? "Moving is free: MOVE, or hold a finger on the thing" : "Moving is free: MOVE, or right click the thing on deck",
     x + w / 2, y + h - 10 * S, 7 * S, "rgba(220,214,190,.6)", "center", false, w - 12 * S);
 }
 
@@ -516,9 +522,10 @@ function drawPlacingHint(p: { hud: HudCtx; ui: UiState }): void {
   const { hud, ui } = p;
   const key = ui.placing;
   if (!key) return;
+  const what = `${ui.moving ? "Moving" : "Placing"}: ${STRUCTS[key].name}`;
   const msg = hud.touchInput
-    ? `Placing: ${STRUCTS[key].name} — tap a tile to aim, tap it again to build`
-    : `Placing: ${STRUCTS[key].name} — click a clear spot on your ship ([Esc] cancel)`;
+    ? `${what} — tap a square on deck, tap it again to put it there`
+    : `${what} — click a clear square on deck ([Esc] cancel)`;
   hudText(hud, msg, hud.screenW / 2, (hud.contentTop ?? 0) + 18 * hud.scale, 9 * hud.scale, "#9fe8a8", "center", true);
 }
 
@@ -1649,6 +1656,9 @@ function drawGrid(
   maxRows?: number,
   /** First visible row. Everything above it is scrolled out of sight. */
   firstRow = 0,
+  /** Over a chest a click carries things to and fro. Nobody drinks a potion there
+   *  because they wanted to put it away. */
+  carries = false,
 ): void {
   const { hud } = p;
   const { ctx, scale: S } = hud;
@@ -1682,7 +1692,7 @@ function drawGrid(
       const nested = isContainer(kind);
       if (ref) p.itemSlots.push({ x: cx, y: cy, w: cell, h: cell, ref, index: idx, kind, n: slot.n });
       /* A consumable is used where it lies, in every grid that has one. */
-      const consumable = !nested && !ITEMS[kind].slot && isUsable(kind);
+      const consumable = !carries && !nested && !ITEMS[kind].slot && isUsable(kind);
       p.hotspots.push({
         x: cx, y: cy, w: cell, h: cell,
         fn: () => (p.ui.lookMode ? p.act.look(kind)
@@ -1747,9 +1757,10 @@ function drawStash(p: PanelInput): void {
   const cell = 26 * S;
   const gap = 3 * S;
   const gridW = cols * cell + (cols - 1) * gap;
-  const stashRows = Math.ceil(inv.length / cols);
+  const isDepot = chest.key === "depot";
+  const stashRef: ContainerRef = { c: "stash", id: chest.id };
+  const shown = slotsOf(stashRef, refCtx(p)) ?? inv;
   const bagRows = Math.ceil(player.bag.length / cols);
-  const w = gridW + 24 * S;
   const headH = 12 * S;
   // Chests are the one structure a player can own several of, so raising one
   // has to happen here rather than in the build panel: the window belongs to a
@@ -1757,21 +1768,28 @@ function drawStash(p: PanelInput): void {
   const chestTier = tierOf(chest);
   const upCost = upgradeCost(chest.key, chestTier);
   const upH = 22 * S;
-  const h = 20 * S + headH + stashRows * (cell + gap) + 14 * S + headH + bagRows * (cell + gap) + 10 * S + upH;
+  // The depot has no end, so it shows as many rows as there is room for and scrolls.
+  const allRows = Math.ceil(shown.length / cols);
+  const chrome = 20 * S + headH + 14 * S + headH + bagRows * (cell + gap) + 10 * S + upH;
+  const room = Math.floor(((hud.contentBottom ?? hud.screenH) - 14 * S - chrome) / (cell + gap));
+  const stashRows = Math.min(allRows, p.sheet ? 4 : Math.max(3, Math.min(isDepot ? 7 : 10, room)));
+  const at = scrollRow(p.win, allRows, stashRows);
+  const bar = stashRows < allRows ? (SCROLLBAR_W + 3) * S : 0;
+  const w = gridW + 24 * S + bar;
+  const h = chrome + stashRows * (cell + gap);
   const { x, y } = anchor(p, w, h);
-  if (!goldPanel(p, x, y, w, h, "STORAGE CHEST")) return;
-  const gx = x + (w - gridW) / 2;
+  if (!goldPanel(p, x, y, w, h, isDepot ? "DEPOT" : "STORAGE CHEST")) return;
+  const gx = x + 12 * S;
   let gy = y + 18 * S;
 
   /* The load counts EVERY slot in the chest's tree, not just the top row. */
   const used = bagSlotsUsed(inv);
-  const full = used >= inv.length;
-  hudText(hud, `Chest — click to take  (${used}/${inv.length})`, x + 12 * S, gy + 5 * S, 8 * S,
-    full ? "#d96a5a" : "#cfe8d2", "left", true);
+  const full = !isDepot && used >= inv.length;
+  hudText(hud, isDepot ? `Depot — click to take  (${used} in it)` : `Chest — click to take  (${used}/${inv.length})`,
+    x + 12 * S, gy + 5 * S, 8 * S, full ? "#d96a5a" : "#cfe8d2", "left", true);
   gy += headH;
-  const stashRef: ContainerRef = { c: "stash", id: chest.id };
-  const shown = slotsOf(stashRef, refCtx(p)) ?? inv;
-  drawGrid(p, shown, gx, gy, cols, cell, gap, (i) => p.act.moveStack(stashRef, i), stashRef);
+  drawGrid(p, shown, gx, gy, cols, cell, gap, (i) => p.act.moveStack(stashRef, i), stashRef, stashRows, at, true);
+  if (bar) scrollBar(p, x + w - (SCROLLBAR_W + 4) * S, gy, stashRows * (cell + gap) - gap, allRows, stashRows, at);
   gy += stashRows * (cell + gap) + 8 * S;
 
   rope(ctx, x + 6 * S, gy, w - 12 * S, S);
@@ -1779,17 +1797,24 @@ function drawStash(p: PanelInput): void {
 
   hudText(hud, "Backpack — click to store", x + 12 * S, gy + 5 * S, 8 * S, "#cfe8d2", "left", true);
   gy += headH;
-  drawGrid(p, player.bag, gx, gy, cols, cell, gap, (i) => p.act.moveStack({ c: "bag" }, i), { c: "bag" });
+  drawGrid(p, player.bag, gx, gy, cols, cell, gap, (i) => p.act.moveStack({ c: "bag" }, i), { c: "bag" }, bagRows, 0, true);
   gy += bagRows * (cell + gap) + 4 * S;
 
+  if (isDepot) {
+    hudText(hud, "There is no limit to what fits in here. Only you can open it.", x + 12 * S, gy + 9 * S, 7.5 * S, "#9fe8a8", "left", false, w - 24 * S);
+    return;
+  }
   const roman = "I".repeat(chestTier);
+  const moveW = 40 * S;
+  textButton(p, x + w - moveW - 12 * S, gy + 2 * S, moveW, 14 * S, "MOVE",
+    () => { p.act.close("stash"); p.act.startPlacing("chest", chest); }, { color: "#8fd8ff" });
   if (!upCost) {
     hudText(hud, `Tier ${roman} — top tier reached`, x + 12 * S, gy + 8 * S, 8 * S, "#9fe8a8", "left");
     return;
   }
   const canPay = canAfford(player.bag, upCost, homeChests(p.game));
   const bw = 150 * S;
-  const bx = x + w - bw - 12 * S;
+  const bx = x + w - bw - moveW - 16 * S;
   const by = gy + 2 * S;
   const bh = 14 * S;
   const hot = hovering(p, bx, by, bw, bh);
@@ -2125,8 +2150,8 @@ function drawTest(p: PanelInput): void {
     hud.ctx.fillStyle = hot ? "rgba(202,162,58,.25)" : "rgba(0,0,0,.22)";
     hud.ctx.fillRect(cx, cy, cell - 1 * S, cell - 1 * S);
     const spr = itemSprite(kind);
-    const sc = Math.max(1, Math.floor((cell - 4 * S) / iconH(spr, 1)));
-    icon(p, spr, cx + (cell - 1 * S - iconH(spr, sc)) / 2, cy + (cell - 1 * S - iconH(spr, sc)) / 2, sc);
+    const sc = Math.max(1, Math.floor((cell - 4 * S) / Math.max(iconW(spr, 1), iconH(spr, 1))));
+    icon(p, spr, cx + (cell - 1 * S - iconW(spr, sc)) / 2, cy + (cell - 1 * S - iconH(spr, sc)) / 2, sc);
     if (hot) hudText(hud, ITEMS[kind].name, x + w / 2, y + h - 9 * S, 8 * S, "#ffe9a8", "center", true);
     const k = kind;
     p.hotspots.push({ x: cx, y: cy, w: cell - 1 * S, h: cell - 1 * S, fn: () => p.act.testGrant(k) });

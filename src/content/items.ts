@@ -3,9 +3,9 @@
  * else. Its icon is found by its key (gfx/icons.ts).
  *
  * What is here for good: the crystals (the runes), the trophies, the arrows, the
- * coins, the potion and the materials. What stands in until the packs land:
- * the "Test" gear, the rings and amulets and the food, which pack 5 and the three
- * equipment packs replace.
+ * coins, the potion and the materials. What stands in until the packs land: the
+ * "Test" gear, which the equipment packs replace, and what the rings, the amulets
+ * and the food do. The rings and amulets keep their icons.
  */
 import { BAG_SIZE, TILE } from "../config.ts";
 import type { ItemDef } from "../items.ts";
@@ -29,6 +29,8 @@ const TABLE = {
   steel: { name: "Steel", stack: 9999, value: 0, weight: 6 },
   essentialGem: { name: "Essential Gem", stack: 999, value: 0, weight: 3 },
   magicEssence: { name: "Essence of Magic", stack: 99, value: 0, weight: 2 },
+  /** Broken off the crystals in a cave. */
+  quartz: { name: "Quartz", stack: 9999, value: 8, weight: 2 },
 
   /* ---------------- trophies: three different kinds cut an Essential Gem ---------------- */
   ratTail: { name: "Rat Tail", stack: 9999, value: 30, weight: 1, trophy: true },

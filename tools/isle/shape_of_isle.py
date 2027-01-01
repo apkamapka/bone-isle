@@ -20,7 +20,7 @@ import numpy as np
 from scipy.ndimage import binary_fill_holes
 
 from paint import Paint
-from shapes import grow, tidy
+from shapes import big, grow, tidy, wavy
 
 W = H = 200
 P = Paint(W, H, 7)
@@ -49,19 +49,26 @@ def land() -> np.ndarray:
         a |= P.blob(x, y, rx, ry, n, 0.25)
     a &= ~P.poly([(70, 139), (130, 139), (134, 148), (131, 160), (121, 169), (113, 177), (110, 187), (116, 200), (80, 200),
                   (86, 188), (84, 177), (77, 168), (69, 160), (65, 149)], 16, 1.4)
+    # Room between the mountains and the sea in the north.
+    a |= P.blob(135, 21, 19, 12, 17, 0.42, 2.2) | P.blob(112, 16, 14, 7, 18, 0.3, 2.4)
     a[121:QUAY_Y, 66:135] = True
     a[QUAY_Y:151, 69:132] = False
-    return binary_fill_holes(tidy(a))
+    # Left as they are: the harbour, the river's mouths, and where boats and a jetty lie.
+    keep = P.none()
+    for x0, y0, x1, y1 in ((60, 116, 142, 162), (0, 78, 22, 94), (84, 4, 100, 16), (14, 156, 38, 172), (170, 54, 199, 68), (155, 160, 163, 184), (164, 160, 178, 170), (136, 176, 148, 186)):
+        keep |= P.box(x0, y0, x1, y1)
+    return big(binary_fill_holes(wavy(tidy(a), 8, keep)), 60)
 
 
 def islets() -> np.ndarray:
     a = np.zeros((H, W), bool)
     for x, y, rx, ry, n in (
-        (190, 186, 5, 3.4, 21), (181, 191, 3, 2.2, 22), (15, 192, 5, 3, 23), (4, 86, 2.6, 2.2, 24), (118, 5, 3.4, 2, 25),
-        (195, 84, 2.6, 3, 26), (34, 191, 3, 2, 27), (12, 24, 3, 2.4, 28),
+        (190, 186, 5.4, 4, 21), (180, 192, 4, 3, 22), (15, 191, 5.4, 3.8, 23), (4, 86, 2.6, 2.2, 24), (119, 4.6, 4.6, 2.8, 25),
+        (193.6, 73, 3.4, 4, 26), (34, 191, 4.2, 3, 27), (11, 24, 4.4, 3.6, 28),
     ):
         a |= P.blob(x, y, rx, ry, n, 0.2, 2)
-    return tidy(a)
+    # Water all round, or the two coasts grow together.
+    return tidy(a & ~grow(land(), 3))
 
 
 def highland() -> np.ndarray:
@@ -74,7 +81,7 @@ def highland() -> np.ndarray:
 
 
 def summit() -> np.ndarray:
-    a = P.poly([(86, 21), (92, 18), (112, 17), (124, 19), (127, 24), (122, 27), (110, 28), (96, 28), (88, 26)], 33, 1.0, 2.5)
+    a = P.poly([(86, 22), (92, 20), (104, 19), (114, 19), (123, 20), (127, 24), (122, 27), (110, 28), (96, 28), (88, 26)], 33, 1.0, 2.5)
     a[26:29, 92:115] = True
     a[29:, 86:128] = False
     return tidy(a) & highland()
@@ -82,30 +89,35 @@ def summit() -> np.ndarray:
 
 #: Where the water falls over an edge: the left square of the two it is wide, and
 #: the last row of the high ground.
-FALLS = ((109, 28), (109, 42), (72, 37), (139, 34))
+FALLS = ((109, 28), (109, 42), (72, 37), (139, 33))
 #: The same for the stairs.
 STEPS = ((97, 42), (95, 28))
 
 
 def rivers() -> np.ndarray:
-    a = P.blob(110, 22, 5, 2.6, 41, 0.15, 2)                                # the tarn on the summit
-    a |= P.box(109, 22, 110, 28)
+    a = P.blob(110, 24, 4.6, 2, 41, 0.15, 2)                                # the tarn on the summit
+    a |= P.box(109, 24, 110, 28)
     a |= P.box(109, 31, 110, 42) | P.blob(110, 33, 3.4, 2, 42, 0.15, 2)     # between the two falls
     a |= P.blob(112, 52, 10, 5.6, 43, 0.22, 2.5) | P.box(108, 45, 111, 50)  # the lake
     a |= P.box(CANAL[0], 55, CANAL[1], 68)
     # the western river, from the highland through the forests into the swamp
     a |= P.blob(72.5, 31, 3.4, 2.4, 44, 0.15, 2) | P.box(72, 31, 73, 37)
     a |= P.blob(72.5, 42, 3.6, 2.4, 45, 0.15, 2)
-    a |= P.way([(72, 42), (67, 47), (60, 52), (57, 60), (52, 67), (47, 74), (46, 84), (43, 92), (44, 101), (40, 109), (41, 118), (38, 126)], 3.1)
+    a |= P.way([(72, 42), (67, 47), (60, 52), (57, 60), (52, 67), (47, 74), (46, 84), (43, 92), (44, 101), (40, 109), (41, 116), (38, 122), (33, 127)], 3.1)
     # out of the swamp to the sea
-    a |= P.way([(34, 150), (29, 156), (26, 163), (20, 168)], 3.2)
+    a |= P.way([(33, 149), (31, 153), (28, 158), (25, 163), (20, 168)], 3.2)
     # the eastern river
-    a |= P.blob(140, 28, 3.6, 2.2, 46, 0.15, 2) | P.box(139, 28, 140, 34)
-    a |= P.blob(140, 40, 4, 3, 47, 0.15, 2)
+    a |= P.blob(140, 28, 3.6, 2.2, 46, 0.15, 2) | P.box(139, 28, 140, 33)
+    a |= P.blob(140, 40, 4, 3, 47, 0.15, 2) | P.box(139, 36, 140, 40)
     a |= P.way([(140, 41), (143, 48), (145, 55), (151, 59)], 3.1)
     a |= P.box(150, 58, 178, 60)
     a |= P.way([(177, 59), (184, 61), (192, 63), (199, 63)], 3.2)
     return tidy(a, 1)
+
+
+def mouths() -> np.ndarray:
+    """Where the river runs into the swamp and out of it: only here the two touch."""
+    return P.blob(33, 127.6, 5.4, 4.4, 0, 0) | P.blob(33, 148.6, 4.4, 3.4, 0, 0)
 
 
 def bog() -> np.ndarray:
@@ -164,7 +176,9 @@ def beaches(ground: np.ndarray, inland: np.ndarray) -> np.ndarray:
     """Sand along the sea: narrow in most places, wide in the south east."""
     from scipy.ndimage import distance_transform_edt
     away = distance_transform_edt(ground)
-    width = 1.6 + 1.3 * P.noise(6, 81)
+    width = 1.6 + 1.3 * P.noise(6, 81) + 0.7 * P.noise(2.2, 82)
     for x, y, rx, ry, more in ((160, 164, 30, 22, 9), (178, 176, 14, 10, 9), (14, 86, 10, 12, 4), (104, 12, 20, 6, 2.5), (188, 124, 8, 16, 3), (18, 122, 8, 10, 2)):
         width = width + more * np.clip(1.25 - np.hypot((P.xx - x) / rx, (P.yy - y) / ry), 0, 1)
-    return tidy((away <= width) & ground & ~inland)
+    sand = tidy((away <= width) & ground & ~inland)
+    # Only the side towards the grass: the other one is the coast itself.
+    return wavy(sand, 9, away <= 1.5) & ground & ~inland

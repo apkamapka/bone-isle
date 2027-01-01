@@ -1,11 +1,11 @@
 /** What a player asks of the sea and of their ship: to set sail, to refit it, to
  *  haul something aboard, to glue a piece onto the map. */
-import { homeChests, onHome, type Game } from "../game.ts";
+import { aboard, homeChests, homeWorld, type Game } from "../game.ts";
 import { TILE } from "../config.ts";
 import { HOME_PIECE, SEA, SHIP, type PieceKey, type ShipPart } from "../content/sea.ts";
 import { TALKS, type TalkKey } from "../content/talks.ts";
 import { TOWN } from "../content/maps.ts";
-import { ITEMS, removeItem, type ItemKind } from "../items.ts";
+import { amount, removeItem, type ItemKind } from "../items.ts";
 import { NPC_DEFS } from "../entities/npcs.ts";
 import { dist } from "../util.ts";
 import { canAfford, payCost } from "../systems/building.ts";
@@ -29,16 +29,16 @@ export const NO_WAY: Readonly<Record<NoWay, string>> = {
   hull: "Rough seas: the ship needs a stronger hull.",
 };
 
-/** Weigh anchor. Only from the deck: the ship does not leave without you. */
+/** Weigh anchor. Only from aboard: the ship does not leave without you. */
 export function setSail(g: Game, to: PieceKey): boolean {
   if (!(to in SEA)) return false;
   const why = noWayTo(to);
   if (why) { tell(g, NO_WAY[why], NO); return false; }
-  if (!onHome(g)) { tell(g, "go aboard your ship first", NO); return false; }
+  if (!aboard(g)) { tell(g, "go aboard your ship first", NO); return false; }
   const s = sea();
   const of = voyageSeconds();
   s.voyage = { from: s.moored, to, left: of, of };
-  g.current.passage = undefined;
+  homeWorld(g).passage = undefined;
   tell(g, `anchor up: ${SEA[to].name}`, "#8ab6ff");
   sound("gust");
   saveNow(g);
@@ -47,7 +47,7 @@ export function setSail(g: Game, to: PieceKey): boolean {
 
 /** Can the ship be worked on right now? Only in the harbour, with you there. */
 export function atShipyard(g: Game): boolean {
-  return !atSea() && sea().moored === HOME_PIECE && (onHome(g) || g.current.key === TOWN);
+  return !atSea() && sea().moored === HOME_PIECE && (aboard(g) || g.current.key === TOWN);
 }
 
 /** Raise one part of the ship by a level. */
@@ -84,7 +84,7 @@ export function haul(g: Game, id: number): void {
   if (!p || !d) return;
   if (dist(P.x, P.y, d.x, d.y) > HOOK_PX) { tell(g, "too far for the boathook", NO); return; }
   p.drift.splice(p.drift.indexOf(d), 1);
-  tell(g, `hauled aboard: ${d.items.map((s) => `${s.n} ${ITEMS[s.kind].name}`).join(", ")}`, "#ffe9a8");
+  tell(g, `hauled aboard: ${d.items.map((s) => amount(s.kind, s.n)).join(", ")}`, "#ffe9a8");
   for (const s of d.items) handOver(g, s.kind, s.n);
   sound("splash", { world: g.current, x: d.x, y: d.y });
 }

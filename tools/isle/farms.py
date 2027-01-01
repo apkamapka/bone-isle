@@ -156,7 +156,7 @@ def rats(m: Land) -> None:
         put("fh:rat_mounds", x, y, v)
     for x, y, v in ((150, 105.6, 0), (154.6, 103.6, 1), (146.4, 109.6, 2), (174.6, 78.6, 3)):
         put("fh:food_scraps", x, y, v)
-    for x, y, v in ((145, 114, 0), (149.4, 113.6, 1), (174, 88, 2)):
+    for x, y, v in ((145, 114, 0), (149.4, 113.6, 1), (171.4, 88.6, 2)):
         put("fh:straw_bales", x, y, v)
 
 

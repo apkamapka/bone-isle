@@ -173,3 +173,37 @@ export function drawNpcTag(ctx: NameCtx, cx: number, spriteTop: number, name: st
   outlined(ctx, cx, spriteTop - NPC_LABEL_LIFT, NPC_LABEL, NPC_LABEL_COLOR);
   outlined(ctx, cx, spriteTop - NPC_NAME_LIFT, name, NPC_NAME_COLOR);
 }
+
+/** A way in or out, and its dot on the minimap. */
+export const WAY_COLOR = "#8fd8ff";
+
+/** Where a way leads, over its square, and a small arrow under it: down into the rock
+ *  or up out of it. `y` is the top edge of the square, in SCREEN pixels; `lift` lets the
+ *  arrow bob. */
+export function drawWayTag(ctx: NameCtx & ArrowCtx, cx: number, y: number, name: string, way: "down" | "up" | "in", lift: number): void {
+  const tall = way === "in" ? 0 : 9;
+  outlined(ctx, cx, y - 4 - tall, name, WAY_COLOR);
+  if (way === "in") return;
+  const x = Math.round(cx);
+  const [tip, base] = way === "down" ? [y - 1, y - 8] : [y - 8, y - 1];
+  const at = Math.round(lift);
+  for (const [grow, color] of [[2, "#000"], [0, WAY_COLOR]] as const) {
+    const out = way === "down" ? grow : -grow;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x - 6 - grow, base - out / 2 + at);
+    ctx.lineTo(x + 6 + grow, base - out / 2 + at);
+    ctx.lineTo(x, tip + out + at);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+/** What an arrow needs besides lettering. */
+export interface ArrowCtx {
+  beginPath(): void;
+  moveTo(x: number, y: number): void;
+  lineTo(x: number, y: number): void;
+  closePath(): void;
+  fill(): void;
+}

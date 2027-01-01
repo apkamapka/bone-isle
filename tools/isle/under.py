@@ -21,6 +21,9 @@ SW = "terrain/sw_%s.png"
 #: Which filling of a wall comes next, so that none stands beside itself.
 FILL = (0, 1, 0, 3, 0, 0, 3, 0, 1, 0, 2, 0, 3)
 SMALL = 8 / TILE
+#: Pictures of a set that are not strewn about, because one would try to pick them up:
+#: blue glass, something like nuggets, golden forks.
+TEMPTING = {"litter": (0, 5), "stolen_things": (0,)}
 
 
 class Under:
@@ -206,7 +209,7 @@ class Under:
         for x, y in self.p.scatter(where & self.floor & ~m.taken & (m.solid == FREE), apart, n):
             name = names[int(rng.choice(len(names), p=odds))]
             p = m.packs.pic(f"sw:{name}")
-            v = int(rng.integers(len(p.day))) if p.is_set else 0
+            v = int(rng.choice([i for i in range(len(p.day)) if i not in TEMPTING.get(name, ())])) if p.is_set else 0
             if p.solid and not self._leaves_room(x, y, p, v):
                 continue
             m.put(f"sw:{name}", x + 0.5, y + 1, v)

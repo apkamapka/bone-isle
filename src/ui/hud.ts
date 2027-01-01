@@ -5,6 +5,7 @@ import {
   HASTE_RUNE_S, MIRE_RUNE_S,
 } from "../config.ts";
 import { iconW, iconH, itemSprite } from "../gfx/icons.ts";
+import { WAY_COLOR } from "../gfx/lifeBar.ts";
 import { SEA } from "../content/sea.ts";
 import { shipAboard, voyageDone } from "../systems/sea.ts";
 import { clamp, clockText } from "../util.ts";
@@ -275,9 +276,13 @@ export function drawMinimapAt(
     const pty = Math.floor(pt.y / TILE);
     if (!w.explored[pty * w.w + ptx]) continue;
     const [dx, dy] = at(pt.x, pt.y);
-    if (dx < x + 1 || dy < y + 1 || dx > x + size - 2 || dy > y + mh - 2) continue;
-    ctx.fillStyle = "#7fd0ff";
-    ctx.fillRect(dx - 1, dy - 1, 3, 3);
+    const r = Math.max(2, Math.round(1.6 * S));
+    if (dx < x + r || dy < y + r || dx > x + size - r - 1 || dy > y + mh - r - 1) continue;
+    const [px, py] = [Math.round(dx), Math.round(dy)];
+    ctx.fillStyle = "#0a1622";
+    ctx.fillRect(px - r - 1, py - r - 1, 2 * r + 3, 2 * r + 3);
+    ctx.fillStyle = WAY_COLOR;
+    ctx.fillRect(px - r, py - r, 2 * r + 1, 2 * r + 1);
   }
   // player
   const [mx, my] = at(p.x, p.y);

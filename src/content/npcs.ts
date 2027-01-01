@@ -74,7 +74,7 @@ const TABLE = {
     name: "Merchant", title: "Merchant", look: "merchant",
     role: "shop", greeting: "I buy what others throw away. And I sell it again.",
     sells: ["backpack", "arrow", "amulet", "aolAmulet"],
-    buys: ["wood", "stone", "bones", "coal", ...TROPHIES, ...JEWELS],
+    buys: ["wood", "stone", "bones", "coal", "quartz", ...TROPHIES, ...JEWELS],
     voice: ["Tails, tusks, skins! I buy it all!", "Best price on the island!"],
   },
   innkeeper: {
@@ -112,7 +112,7 @@ const TABLE = {
   sewerKeeper: {
     name: "Sewer Keeper", title: "Sewer keeper", look: "sewerKeeper",
     role: "talk", talk: "sewerKeeper",
-    voice: ["Hear that? Down there?", "Mind the hole."],
+    voice: ["Hear that? Down there?", "Mind the hole.", "Any grate will do. Down you go."],
   },
   guardNorth: {
     name: "Guard", title: "Guard of the north gate", look: "guard",

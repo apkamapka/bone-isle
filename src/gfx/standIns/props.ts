@@ -214,7 +214,7 @@ export function standInTree(tx: number, ty: number): HTMLCanvasElement {
 }
 
 const BUILDINGS: Readonly<Record<StructKey | "treasure", () => HTMLCanvasElement>> = {
-  forge, tower, range, dummy, chest, treasure,
+  forge, tower, depot: chest, range, dummy, chest, treasure,
 };
 
 export function standInBuilding(key: string): HTMLCanvasElement {

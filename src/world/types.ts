@@ -80,6 +80,8 @@ export interface RockNode {
   depleted: boolean;
   respawnT: number;
   hurtT: number;
+  /** What it gives, when that is not stone. */
+  gives?: ItemKind;
   look?: MapLook;
 }
 
@@ -127,7 +129,7 @@ export interface Structure {
   tier?: number;
   anim: number;
   hurtT?: number;
-  /** Storage chests: what is inside this one. */
+  /** Storage chests and the depot: what is inside this one. */
   inv?: Bag;
   look?: MapLook;
   /** One-time treasure: what it pays, once per character, and the key it takes. */
@@ -135,6 +137,8 @@ export interface Structure {
   locked?: ItemKind;
   /** A treasure chest: shut while one of these is alive on the map. */
   guarded?: MonsterKind;
+  /** No chest but the treasure itself, lying there: nothing is left once it is taken. */
+  loose?: boolean;
 }
 
 /** An item stack lying on the ground. */

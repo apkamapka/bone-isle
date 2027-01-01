@@ -5,7 +5,7 @@ import { NPC_DEFS } from "../content/npcs.ts";
 import { npcRest } from "../entities/npcs.ts";
 import { nextEntityId } from "./entities.ts";
 import { groupBarriers, isWay } from "./barriers.ts";
-import { CHEST_SLOTS, applyStructureSolidity } from "../systems/building.ts";
+import { CHEST_SLOTS, applyStructureSolidity, depotRoom } from "../systems/building.ts";
 import { emptyStash } from "../items.ts";
 import { Tile } from "./types.ts";
 import type { World } from "./types.ts";
@@ -129,7 +129,7 @@ function put(w: World, t: Thing, x: number, y: number): void {
       w.solid[y][x] = true;
       return;
     case "rock":
-      w.rocks.push({ tx: x, ty: y, hp: 4, maxhp: 4, depleted: false, respawnT: 0, hurtT: 0, look: t.look });
+      w.rocks.push({ tx: x, ty: y, hp: 4, maxhp: 4, depleted: false, respawnT: 0, hurtT: 0, gives: t.gives, look: t.look });
       w.solid[y][x] = true;
       return;
     case "monster":
@@ -182,14 +182,17 @@ function put(w: World, t: Thing, x: number, y: number): void {
       w.solid[y][x] = true;
       return;
     case "treasure":
-      w.structures.push({ id: nextEntityId(), key: "treasure", tx: x, ty: y, anim: 0, prize: t.prize, locked: t.locked, guarded: t.guarded, look: t.look });
-      w.solid[y][x] = true;
+      w.structures.push({
+        id: nextEntityId(), key: "treasure", tx: x, ty: y, anim: 0,
+        prize: t.prize, locked: t.locked, guarded: t.guarded, loose: t.loose, look: t.look,
+      });
+      if (!t.loose) w.solid[y][x] = true;
       return;
     case "structure": {
       const tier = t.tier ?? 1;
       w.structures.push({
         id: nextEntityId(), key: t.key, tx: x, ty: y, tier, anim: 0, hurtT: 0, look: t.look,
-        ...(t.key === "chest" ? { inv: emptyStash(CHEST_SLOTS[tier - 1]) } : {}),
+        ...(t.key === "chest" ? { inv: emptyStash(CHEST_SLOTS[tier - 1]) } : t.key === "depot" ? { inv: depotRoom([]) } : {}),
       });
       return;
     }

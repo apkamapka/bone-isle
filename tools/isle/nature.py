@@ -45,6 +45,9 @@ def cliff(m: Land, high: np.ndarray, level: int, wet: np.ndarray, steps=(), fall
     the ground before it."""
     cave = pack == "wc"
     h, w = high.shape
+    for x, y in (*steps, *falls):
+        if not high[y, x:x + 2].all() or high[y + 1, x:x + 2].any():
+            raise ValueError(f"the high ground does not end at {x},{y}, where stairs or a waterfall are to be")
     at = lambda y, x: bool(high[min(max(y, 0), h - 1), min(max(x, 0), w - 1)])
     shade, face, edge = (f"{n} {level}" for n in ("shade", "face", "edge"))
     file = "cliffs/ww_%s.png"

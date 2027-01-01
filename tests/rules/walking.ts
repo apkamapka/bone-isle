@@ -1,10 +1,14 @@
 import { ok, section } from "../kit.ts";
+import { TOWN } from "../../src/content/maps.ts";
+import { createGame, travelTo } from "../../src/game.ts";
+import { tickGame } from "../../src/tick/tick.ts";
+import { portalTiles } from "../../src/world/collision.ts";
 import { arena, fighter, mob, pass, room } from "../arena.ts";
 import { MONSTER_SLEEP_TILES, MONSTER_AGGRO_HIT_S, PLAYER_BASE_SPEED, SPEED_PER_LEVEL } from "../../src/config.ts";
 import { playerSpeed } from "../../src/entities/player.ts";
 import { Crowd } from "../../src/world/crowd.ts";
 import {
-  atCenter, chebTiles, findPath, glideWalker, stepDir, tileCenter, tryStep, walkable,
+  atCenter, chebTiles, findPath, glideWalker, placeWalker, stepDir, tileCenter, tryStep, walkable,
 } from "../../src/world/grid.ts";
 
 const at = (tx: number, ty: number) => ({ x: tileCenter(tx), y: tileCenter(ty), tx, ty });
@@ -122,4 +126,34 @@ section("monsters far away sleep", () => {
   m.seen = { tx: 20, ty: 4 };
   pass(w, 2, prey);
   ok(m.tx > 2, "unless it is after someone");
+});
+
+section("nobody falls down a manhole by the way", () => {
+  const g = createGame();
+  travelTo(g, TOWN);
+  const P = g.player;
+  const still = { axis: () => ({ dx: 0, dy: 0 }), reading: () => false, arrive: () => {} };
+  const holes = g.current.portals.filter((p) => p.dest === "sewers" && p.span === 1);
+  ok(holes.length >= 9, `there is one in every street (${holes.length})`);
+  const links = new Set(holes.map((p) => p.link));
+  ok(links.size === holes.length && g.worlds.sewers.portals.filter((p) => p.dest === TOWN).every((p) => links.has(p.link)),
+    "and each comes out at a ladder of its own");
+  for (const hole of holes) {
+    const { tx, ty } = portalTiles(hole)[0];
+    const sides = [[-2, 0, 2, 0], [0, -2, 0, 2]].filter(([a, b, c, d]) =>
+      [[a, b], [c, d]].every(([ox, oy]) => walkable(g.current, tx + ox, ty + oy) && walkable(g.current, tx + ox / 2, ty + oy / 2)));
+    for (const [a, b, c, d] of sides) {
+      placeWalker(P, tileCenter(tx + a), tileCenter(ty + b));
+      P.dest = { x: tileCenter(tx + c), y: tileCenter(ty + d) };
+      for (let i = 0; i < 300 && P.dest; i++) tickGame(g, 1 / 30, still);
+      ok(g.current.key === TOWN && P.tx === tx + c && P.ty === ty + d, `past the one at ${tx},${ty} one walks round it`);
+    }
+    placeWalker(P, tileCenter(tx), tileCenter(ty - 3));
+    if (!walkable(g.current, tx, ty - 3)) placeWalker(P, tileCenter(tx), tileCenter(ty + 2));
+    P.tpCd = 0;
+    P.dest = { x: hole.x, y: hole.y };
+    for (let i = 0; i < 300 && g.current.key === TOWN; i++) tickGame(g, 1 / 30, still);
+    ok(g.current.key === "sewers", `whoever means the one at ${tx},${ty} goes down it`);
+    travelTo(g, TOWN);
+  }
 });

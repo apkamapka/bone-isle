@@ -4,7 +4,7 @@
  */
 import "./style.css";
 import { VIEW_W, VIEW_H, TILE, MIN_VIEW_W, MIN_VIEW_H, NPC_TALK_HOLD_S, worldZoom } from "./config.ts";
-import { unstick } from "./world/collision.ts";
+import { blockedAt, unstick } from "./world/collision.ts";
 import { carryCap, carriedWeight } from "./entities/player.ts";
 import { toTile } from "./world/grid.ts";
 import { nearestHit, footprintHit } from "./world/pick.ts";
@@ -12,7 +12,7 @@ import { dashed, itemSprite, iconW, iconH } from "./gfx/icons.ts";
 import { loadSheets, piece, pieceInfo } from "./gfx/sheets.ts";
 import { pictureOf } from "./gfx/ground.ts";
 import { hitBox } from "./gfx/actors.ts";
-import { drawWorld, type Marks } from "./gfx/worldView.ts";
+import { drawWorld, WAY_NEAR, wayGoes, type Marks } from "./gfx/worldView.ts";
 import { MONSTER_DEFS } from "./content/monsters.ts";
 import { TALKS, type TalkKey } from "./content/talks.ts";
 import { BARRIERS } from "./content/barriers.ts";
@@ -25,7 +25,7 @@ import { clamp, dist } from "./util.ts";
 import { refreshDerived } from "./entities/player.ts";
 import type { Target } from "./entities/player.ts";
 import { mobName, mobLabel } from "./entities/monsters.ts";
-import { STRUCTS, structCenter, canPlaceAt, footprint, solidRows } from "./systems/building.ts";
+import { STRUCTS, structCenter, canMoveTo, canPlaceAt, footprint, isMovable, solidRows } from "./systems/building.ts";
 import { setActiveBonus } from "./systems/derived.ts";
 import { type OutfitZone } from "./systems/outfit.ts";
 import { crystalCooldownLeft, isAimedCrystal } from "./systems/crystals.ts";
@@ -52,7 +52,7 @@ import { hasPiece, leadsTo, placeOf, type Access } from "./systems/sea.ts";
 import { markGlued } from "./ui/seaWindows.ts";
 import { corpseById, groundById, structureById } from "./world/entities.ts";
 import { NPC_DEFS, hasRole } from "./entities/npcs.ts";
-import { ITEMS, bagCount, isContainer, compactBag } from "./items.ts";
+import { ITEMS, amount, bagCount, isContainer, compactBag } from "./items.ts";
 import { updateFx } from "./fx.ts";
 import { PLAYER_ID } from "./systems/fxEvents.ts";
 import {
@@ -67,7 +67,7 @@ import { installFxClient, setWindowOpener } from "./fxClient.ts";
 import { unlockAudio, beep, setAmbient, ambientFor, hearSky } from "./audio.ts";
 import { initInput, moveAxis, spellKeyLabel } from "./input.ts";
 import { initTouch, drawJoystick, isTouchDevice } from "./ui/touch.ts";
-import { createGame, travelTo, homeChests, homeWorld, onHome, type Game } from "./game.ts";
+import { aboard, createGame, travelTo, homeChests, homeWorld, onHome, type Game } from "./game.ts";
 import { saveGame, loadGame } from "./save.ts";
 import { push as pushSave, sendOnLeave, checkIn, startAutosave } from "./net/cloudSave.ts";
 import { VITALS_FLOAT, VITALS_H, VITALS_W, drawHud, drawVitals, drawGoldTP, drawMinimapAt, hudText, hudFont, write, zoneLine, whereText, minimapPart, revealMinimap, type HudCtx } from "./ui/hud.ts";
@@ -92,7 +92,7 @@ import {
 import {
   openDialogue, closeDialogue, dialogueOpen, dialogueTap, advanceDialogue, tickDialogue, drawDialogue,
 } from "./ui/dialogue.ts";
-import type { Vec, World, Corpse, GroundItem, Npc, NpcKey, Structure } from "./world/types.ts";
+import type { Vec, World, Corpse, GroundItem, Npc, NpcKey, Portal, Structure } from "./world/types.ts";
 import type { EqSlot, ItemKind, Recipe } from "./items.ts";
 import { slotsOf, baseOf, rootOf, sameRef, isInside } from "./systems/containers.ts";
 import { tell, withinReach, structInReach, atWorkshop, nearNpc } from "./intents/actor.ts";
@@ -103,11 +103,11 @@ import {
 import { throwGroundItem, pickupGround, dropFromEq } from "./intents/ground.ts";
 import { useItem, equipItem, unequip, cycleAmmo, changeCoins, swapWeapon } from "./intents/use.ts";
 import { buy, sell, testGrant } from "./intents/trade.ts";
-import { craft, smelt, makeGem, upgrade, build } from "./intents/craft.ts";
+import { craft, smelt, makeGem, upgrade, build, rebuild } from "./intents/craft.ts";
 import { buyOffer, research, buyCrystal } from "./intents/tower.ts";
 import { castCrystal, recall } from "./intents/cast.ts";
 import { takeTask, dropTask, turnInTask, buyFromShelf, changeOutfit, dyeOutfit, resetDyes } from "./intents/npcs.ts";
-import { openTreasure } from "./intents/treasure.ts";
+import { openTreasure, treasureOpened } from "./intents/treasure.ts";
 import { haul, letAboard, refit, setSail, takeOffered } from "./intents/sea.ts";
 import { orderIt, pickCompanion, recolor, setGem } from "./intents/companion.ts";
 import { useBarrier } from "./intents/barriers.ts";
@@ -272,7 +272,7 @@ let pendingLoot: Corpse | null = null;
 let saveTimer = 0;
 let last = performance.now();
 
-const ui: UiState = { windows: [], placing: null, selSlot: null, loot: null, npc: null, stash: null, floor: null, shopTab: "buy", taskTab: "tasks",
+const ui: UiState = { windows: [], placing: null, moving: null, selSlot: null, loot: null, npc: null, stash: null, floor: null, shopTab: "buy", taskTab: "tasks",
   forgeTab: "craft",
   testPage: 0,
   towerTab: "fire",
@@ -481,11 +481,8 @@ function cursorOver(): CursorName {
   if (world.ground.some((gi) => Math.abs(w.x - gi.x) < 18 && w.y > gi.y - 28 && w.y < gi.y + 8)) return "pick";
   if (world.corpses.some((c) => Math.abs(w.x - c.x) < 20 && Math.abs(w.y - c.y) < 16)) return "pick";
   const tx = toTile(w.x), ty = toTile(w.y);
-  const structure = world.structures.some((s) => {
-    const c = structCenter(s);
-    return Math.abs(w.x - c.x) < (footprint(s.key) * TILE) / 2 && w.y > c.baseY - Math.max(TILE, solidRows(s.key) * TILE) && w.y < c.baseY + 8;
-  });
-  if (structure || barrierAt(world, tx, ty)) return "use";
+  if (structureUnder(world, w)?.loose) return "pick";
+  if (structureUnder(world, w) || barrierAt(world, tx, ty) || wayUnder(world, w)) return "use";
   if (world.passage?.drift.some((q) => Math.abs(q.x - w.x) < 22 && Math.abs(q.y - w.y) < 22)) return "pick";
   if (world.trees.some((t) => t.tx === tx && !t.stump && w.y > t.ty * TILE - 22 && w.y < t.ty * TILE + 36)) return "use";
   if (world.rocks.some((r) => r.tx === tx && r.ty === ty && !r.depleted)) return "use";
@@ -573,7 +570,7 @@ function closeWindow(kind: PanelKind): void {
 }
 
 function toggleWindow(kind: PanelKind): void {
-  ui.placing = null;
+  stopPlacing();
   if (hasWindow(kind)) closeWindow(kind);
   else openWindow(kind);
 }
@@ -585,7 +582,7 @@ function togglePanel(which: PanelKind): void {
 
 /** The backpack button (and its key). */
 function toggleBag(): void {
-  ui.placing = null;
+  stopPlacing();
   if (!P.pack) { toggleWindow("bag"); return; } // the "no backpack" notice
   const showing = windowShowing({ c: "bag" });
   if (showing) {
@@ -611,7 +608,13 @@ function panelOn(kind: PanelKind): boolean {
 /* ---------------- panel actions ---------------- */
 
 const act: PanelActions = {
-  startPlacing: (key: StructKey) => { ui.placing = key; placeGhost = null; closeWindow("build"); },
+  startPlacing: (key: StructKey, s?: Structure) => {
+    ui.placing = key;
+    ui.moving = s ?? null;
+    placeGhost = null;
+    if (hasWindow("build")) closeWindow("build");
+    if (!onHome(game)) flash("go out on deck and pick a square", "#9fe8a8");
+  },
   useItem: (kind: ItemKind, slotIndex: number, from?: ContainerRef) => {
     /* The rules are in intents/use.ts. */
     const r = useItem(game, kind, from);
@@ -935,7 +938,7 @@ function useCrystalItem(kind: ItemKind): void {
  *  It moves the player and saves, and touches nothing else. */
 function tpHome(): void {
   if (P.dead) return;
-  if (onHome(game)) { flash("already on your ship", "#8ab6ff"); return; }
+  if (aboard(game)) { flash("already on your ship", "#8ab6ff"); return; }
   travelTo(game, HOME);
   flash("back on your ship", "#c9a6ff");
   saveGame(game);
@@ -1004,10 +1007,23 @@ function pointInOpenPanel(sx: number, sy: number): boolean {
   return false;
 }
 
+/** Is it still there for this player? Gold they have taken is not. */
+const thereStill = (s: Structure): boolean => !(s.loose && treasureOpened(game, s));
+
+/** The structure under a world point: its footprint, down to its feet and up to its head. */
+function structureUnder(world: World, w: Vec): Structure | undefined {
+  return world.structures.find((s) => {
+    const c = structCenter(s);
+    const tall = STRUCTS[s.key as keyof typeof STRUCTS]?.tall ?? 0;
+    const up = s.loose ? TILE + 8 : Math.max(TILE, solidRows(s.key) * TILE, tall);
+    return thereStill(s) && Math.abs(w.x - c.x) < (footprint(s.key) * TILE) / 2 && w.y > c.baseY - up && w.y < c.baseY + 8;
+  });
+}
+
 /** What a structure is called, tier and all. */
 function structureName(s: Structure): string {
   const def = STRUCTS[s.key as keyof typeof STRUCTS];
-  if (!def) return s.key === "treasure" ? "a treasure chest" : "something built here";
+  if (!def) return s.key !== "treasure" ? "something built here" : s.loose ? "gold, there for the taking" : "a treasure chest";
   const tier = (s.tier ?? 1) > 1 ? ` (tier ${s.tier})` : "";
   return `${def.name}${tier}`;
 }
@@ -1043,13 +1059,13 @@ function lookAtTile(at: Vec): void {
   const n = nearestHit(world.npcs, at);
   if (n) { logServer(`You see ${n.name}.`); return; }
   const gi = nearestHit(world.ground, at);
-  if (gi) { logServer(`You see ${gi.n > 1 ? `${gi.n} ` : ""}${ITEMS[gi.kind].name}.`); return; }
+  if (gi) { logServer(`You see ${amount(gi.kind, gi.n)}.`); return; }
   const c = nearestHit(world.corpses, at);
   if (c) { logServer(`You see the remains of ${mobName(c.name)}.`); return; }
 
   /* Everything below is found by tile, and each has a footprint bigger than the square that names
    * it. */
-  const st = footprintHit(world.structures, tx, ty,
+  const st = footprintHit(world.structures.filter(thereStill), tx, ty,
     (s) => { const k = footprint(s.key); return { w: k, h: k }; });
   if (st) { logServer(`You see ${structureName(st)}.`); return; }
   const tr = world.trees.find((t) => t.tx === tx && t.ty === ty);
@@ -1171,6 +1187,12 @@ function openContextMenu(sx: number, sy: number): void {
     entries.push({ verb: "trade", label: `Trade with ${n.name}`, enabled: false,
       why: "Trading opens with the world." });
   }
+  /* What stands on your own deck can be carried somewhere else. */
+  const st = structureUnder(world, at);
+  if (st && onHome(game) && isMovable(world, st)) {
+    entries.push({ verb: "move", label: `Move the ${STRUCTS[st.key as StructKey].name}`, enabled: true,
+      run: () => { act.startPlacing(st.key as StructKey, st); } });
+  }
   /* Walk, and Look for a mouse only: on a phone the menu would cover the very thing described, so
    * touch has its LOOK toggle instead. */
   entries.push(...(deck.on
@@ -1198,6 +1220,13 @@ function contextMenuTap(sx: number, sy: number): boolean {
   }
   closeContextMenu();
   return true; // the dismissing tap is spent on dismissing; it does not also walk
+}
+
+/** Leave the mode in which the next click puts something down. */
+function stopPlacing(): void {
+  ui.placing = null;
+  ui.moving = null;
+  placeGhost = null;
 }
 
 function handleWorldTap(sx: number, sy: number): void {
@@ -1260,12 +1289,14 @@ function handleWorldTap(sx: number, sy: number): void {
   }
   if (ui.placing) {
     if (!onHome(game)) {
+      // From the cabin one still has to get out on deck.
+      if (aboard(game)) { worldClick(w); return; }
       flash("you can only build on your ship", "#e0a06a");
-      ui.placing = null;
-      placeGhost = null;
+      stopPlacing();
       return;
     }
     const key = ui.placing;
+    const moving = ui.moving;
     const n = STRUCTS[key].single ? 1 : 2;
     const tx = Math.round(w.x / TILE - n / 2);
     const ty = Math.round(w.y / TILE - n / 2);
@@ -1273,16 +1304,13 @@ function handleWorldTap(sx: number, sy: number): void {
     // (No hover on a phone — without this the preview never showed at all.)
     if (isTouchDevice() && !(placeGhost && placeGhost.tx === tx && placeGhost.ty === ty)) {
       placeGhost = { tx, ty };
-      if (!canPlaceAt(homeWorld(game), key, tx, ty)) flash("can't build here — pick another tile", "#e0a06a");
-      else flash("tap again to build", "#9fe8a8");
+      const fits = moving ? canMoveTo(homeWorld(game), moving, tx, ty) : canPlaceAt(homeWorld(game), key, tx, ty);
+      flash(fits ? "tap again to put it here" : "it can't stand here: pick another square", fits ? "#9fe8a8" : "#e0a06a");
       return;
     }
     /* Built, or nothing to build it with: build mode ends. A square it will
      * not stand on keeps the mode, so the player can try another. */
-    if (build(game, key, w.x, w.y) !== "blocked") {
-      ui.placing = null;
-      placeGhost = null;
-    }
+    if ((moving ? rebuild(game, moving, w.x, w.y) : build(game, key, w.x, w.y)) !== "blocked") stopPlacing();
     return;
   }
   /* Look mode: the tap DESCRIBES what it landed on and does nothing else. */
@@ -1390,7 +1418,7 @@ initInput(screen, {
     if (assignSlot !== null) { assignSlot = null; return; }
     if (ui.split) { ui.split = null; return; }
     if (ui.inspect) { ui.inspect = null; return; }
-    if (ui.placing) { ui.placing = null; placeGhost = null; return; }
+    if (ui.placing) { stopPlacing(); return; }
     // close the top-most open panel, one press at a time
     const top = ui.windows[ui.windows.length - 1];
     if (top) closeWindow(top.kind);
@@ -1861,17 +1889,12 @@ function worldClick(w: Vec): void {
     }
   }
   // structures (dummy to hit, forge/chest to use).
-  for (const s of world.structures) {
-    const c = structCenter(s);
-    const n = footprint(s.key);
-    const half = (n * TILE) / 2;
-    const reach = Math.max(TILE, solidRows(s.key) * TILE);
-    if (Math.abs(w.x - c.x) < half && w.y > c.baseY - reach && w.y < c.baseY + 8) {
-      // re-clicking the dummy you're training on stops the attack (toggle)
-      const kind = s.key === "dummy" || s.key === "range" ? "dummy" : "structure";
-      if (setTarget(game, { kind, id: s.id }) === "marked") moveMarker = null;
-      return;
-    }
+  const s = structureUnder(world, w);
+  if (s) {
+    // re-clicking the dummy you're training on stops the attack (toggle)
+    const kind = s.key === "dummy" || s.key === "range" ? "dummy" : "structure";
+    if (setTarget(game, { kind, id: s.id }) === "marked") moveMarker = null;
+    return;
   }
   if (useAt(world, w, isTouchDevice() ? 40 : 22)) return;
   // trees
@@ -1895,10 +1918,31 @@ function worldClick(w: Vec): void {
       return;
     }
   }
-  // otherwise: walk there
-  P.dest = { x: w.x, y: w.y };
+  // otherwise: walk there. Meant for a way in, a click beside it still finds it.
+  const way = wayUnder(world, w);
+  const r = way ? ((way.span - 1) * TILE) / 2 : 0;
+  const to = way ? { x: clamp(w.x, way.x - r, way.x + r), y: clamp(w.y, way.y - r, way.y + r) } : { x: w.x, y: w.y };
+  P.dest = to;
   P.target = null; P.gather = null; pendingLoot = null;
-  moveMarker = { x: w.x, y: w.y, t: 0.5 };
+  moveMarker = { ...to, t: 0.5 };
+}
+
+/** The way in or out under a world point, give or take the edge of its picture. The
+ *  sign over it counts too, and so do the rungs or the door on the wall behind it. */
+function wayUnder(world: World, w: Vec): Portal | undefined {
+  const by = touchUI ? 12 : 5;
+  const on = world.portals.find((p) => {
+    const half = (p.span * TILE) / 2 + by;
+    return Math.abs(w.x - p.x) < half && Math.abs(w.y - p.y) < half;
+  });
+  if (on) return on;
+  const wall = blockedAt(world, w.x, w.y);
+  return world.portals.find((p) => {
+    const above = p.y - (p.span * TILE) / 2 - w.y;
+    if (above < 0 || Math.abs(w.x - p.x) > 18 || dist(P.x, P.y, p.x, p.y) > WAY_NEAR) return false;
+    const to = leadsTo(p, world.key);
+    return above < 32 || (wall && to && above < 2.5 * TILE && wayGoes(p, world.key, to) !== "down");
+  });
 }
 
 /* ---------------- interaction ranges ---------------- */
@@ -1955,6 +1999,12 @@ function forgivingTap(world: World, w: Vec): boolean {
     moveMarker = null;
     return true;
   }
+  const gold = pick(world.structures.filter((s) => s.loose && thereStill(s)).map((s) => ({ ...structCenter(s), id: s.id })));
+  if (gold) {
+    setTarget(game, { kind: "structure", id: gold.id });
+    moveMarker = null;
+    return true;
+  }
   return false;
 }
 
@@ -2007,8 +2057,7 @@ function tickProximityPanels(dt: number): void {
     ["tower", () => atWorkshop(game, "tower")],
     ["stash", () => {
       const st = ui.stash;
-      if (!st || !onHome(game) || !homeWorld(game).structures.includes(st)) return false;
-      return structInReach(game, st);
+      return !!st && aboard(game) && cw().structures.includes(st) && structInReach(game, st);
     }],
     ["shop", () => !!ui.npc && cw().npcs.includes(ui.npc) && nearNpc(game, (n) => n === ui.npc)],
     ["tasks", () => nearNpc(game, (n) => hasRole(n, "tasks"))],
@@ -2121,7 +2170,7 @@ function useArrived(t: Target): void {
     if (!st) return;
     if (st.key === "forge") openWindow("forge");
     else if (st.key === "tower") openWindow("tower");
-    else if (st.key === "chest") { ui.stash = st; openWindow("stash"); }
+    else if (st.key === "chest" || st.key === "depot") { ui.stash = st; openWindow("stash"); }
     else if (st.key === "treasure") openTreasure(game, st);
   } else if (t.kind === "barrier") {
     const b = targetBarrier(game, t);
@@ -2138,12 +2187,12 @@ function marks(): Marks {
   if (ui.placing && onHome(game)) {
     const n = STRUCTS[ui.placing].single ? 1 : 2;
     // A finger does not hover: only the square it parked the ghost on shows.
-    if (placeGhost) placing = { key: ui.placing, ...placeGhost };
+    if (placeGhost) placing = { key: ui.placing, moving: ui.moving, ...placeGhost };
     else if (!isTouchDevice()) {
-      placing = { key: ui.placing, tx: Math.round(at.x / TILE - n / 2), ty: Math.round(at.y / TILE - n / 2) };
+      placing = { key: ui.placing, moving: ui.moving, tx: Math.round(at.x / TILE - n / 2), ty: Math.round(at.y / TILE - n / 2) };
     }
   }
-  return { placing, aiming: aimPending ? { kind: aimPending, ...at } : null, walk: moveMarker };
+  return { placing, open: hasWindow("stash") ? ui.stash : null, aiming: aimPending ? { kind: aimPending, ...at } : null, walk: moveMarker };
 }
 
 function render(): void {

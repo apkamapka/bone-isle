@@ -101,8 +101,8 @@ def build(packs: Packs) -> Land:
     # ---- where it is worth looking
     m.chest(39, 44, [["platinumCoin", 4], ["healCrystal", 8]])
     m.chest(17, 11, [["platinumCoin", 2], ["hpPotion", 10]])
-    for x, y, v in ((36.4, 45, 0), (42.4, 44.6, 1)):
-        put("hoard", x, y, v)
+    for x, y, v, n in ((36.4, 45, 0, 90), (42.4, 44.6, 1, 110)):
+        m.find("wc:hoard", x, y, [["goldCoin", n]], v)
     put("campfire", 71.5, 33); put("bones", 62.6, 32, 1); put("bones", 34, 14, 2)
     # ---- daylight at both ends
     for x, y in (WEST, EAST):
@@ -139,6 +139,8 @@ def strew(m: Land, p: Paint, floor: np.ndarray, front: np.ndarray, moss: np.ndar
                 continue
             if name == "boulders":
                 m.rock("wc:boulders", x, y, v, ("wc:pebbles", 0))
+            elif name.startswith("crystals"):
+                m.rock(f"wc:{name}", x, y, v, ("wc:pebbles", 0), "quartz")
             else:
                 m.put(f"wc:{name}", x + 0.5, y + 1, v)
             m.taken[y, x] = True

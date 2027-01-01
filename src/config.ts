@@ -120,6 +120,8 @@ export const NPC_TALK_HOLD_S = 2.5;
 /** Seconds until a felled tree or a spent rock is back. */
 export const TREE_REGROW_S = 90;
 export const ROCK_REGROW_S = 120;
+/** A crystal in a cave takes its time. */
+export const CRYSTAL_REGROW_S = 600;
 
 /* ---------------------------------------------------------------- *
  *  Crystals (used up one charge at a time; there is no mana)

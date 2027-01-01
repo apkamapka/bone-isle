@@ -1,7 +1,7 @@
 /** Putting things down, throwing them and picking them up. */
 import { comesOut, type Game } from "../game.ts";
 import type { Bag, EqSlot, ItemKind, ItemStack } from "../items.ts";
-import { ITEMS, addItem, addStack, bagWeight, itemWeight, isContainer, compactBag } from "../items.ts";
+import { ITEMS, addItem, addStack, amount, bagWeight, itemWeight, isContainer, compactBag } from "../items.ts";
 import type { WorldKey } from "../content/maps.ts";
 import { Tile, type GroundItem, type World } from "../world/types.ts";
 import { TILE, THROW_RANGE_PX } from "../config.ts";
@@ -45,7 +45,7 @@ export function resolveThrowTarget(g: Game, tx: number, ty: number): { x: number
 /** Swallow a stack thrown into the sea. Nothing is recoverable. */
 export function sink(g: Game, kind: ItemKind, n: number, x: number, y: number): void {
   floatAt(g.current, x, y - 12, "splash", "#8ecfff");
-  tell(g, `${n} ${ITEMS[kind].name} sank`, "#8ecfff");
+  tell(g, `${amount(kind, n)} sank`, "#8ecfff");
   // the splash is the sea's, heard by whoever stands by it
   sound("splash", { world: g.current, x, y });
 }
@@ -59,7 +59,7 @@ export function sendThroughPortal(g: Game, kind: ItemKind, n: number, pt: { dest
    * arrives on top of whatever is already lying by the far portal, and a pack
    * shoved through arrives WITH what is in it and never merges. */
   placeOnGround(dest, kind, n, at.x, at.y, { items: contents });
-  tell(g, `whoosh — ${n} ${ITEMS[kind].name} through the portal!`, "#8ab6ff");
+  tell(g, `whoosh — ${amount(kind, n)} through the portal!`, "#8ab6ff");
   sound("portal");
 }
 
@@ -95,7 +95,7 @@ export function dropToGround(g: Game, kind: ItemKind, n: number, tx?: number, ty
   // one square, one pile, newest on top — and loose material joins the stack
   // already on top of it rather than one buried under a helmet
   placeOnGround(world, kind, n, gx, gy);
-  tell(g, `dropped ${n} ${ITEMS[kind].name}`, "#cfa86a");
+  tell(g, `dropped ${amount(kind, n)}`, "#cfa86a");
   tone(200, 0.06, "sine", 0.04, -60);
 }
 

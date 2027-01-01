@@ -1,6 +1,6 @@
 /** Opening a one-time chest. It pays every character once, and stays empty. */
 import type { Game } from "../game.ts";
-import { ITEMS, bagCount, removeItem } from "../items.ts";
+import { ITEMS, amount, bagCount, removeItem } from "../items.ts";
 import { DIAMONDS } from "../content/companions.ts";
 import type { Prize } from "../content/maps.ts";
 import type { ItemKind } from "../content/items.ts";
@@ -33,7 +33,7 @@ function give(g: Game, p: Prize): string | null {
   if (typeof p === "string" || "length" in p) {
     const [kind, n] = goods([p])[0];
     handOver(g, kind, n);
-    return n > 1 ? `${n} ${ITEMS[kind].name}` : ITEMS[kind].name;
+    return amount(kind, n);
   }
   if ("chart" in p) {
     if (!gainPiece(p.chart)) return null;
@@ -53,7 +53,11 @@ function give(g: Game, p: Prize): string | null {
 export function openTreasure(g: Game, s: Structure): void {
   const P = g.player;
   if (s.key !== "treasure" || !g.current.structures.includes(s) || !structInReach(g, s)) return;
-  if (treasureOpened(g, s)) { tell(g, "the chest is empty", "#bdb59c"); return; }
+  if (treasureOpened(g, s)) {
+    // What lay there loose is gone: there is nothing to say about it.
+    if (!s.loose) tell(g, "the chest is empty", "#bdb59c");
+    return;
+  }
   if (s.locked && bagCount(P.bag, s.locked) <= 0) {
     tell(g, `locked: it takes the ${ITEMS[s.locked].name}`, "#e0a06a");
     return;
@@ -72,6 +76,6 @@ export function openTreasure(g: Game, s: Structure): void {
   g.opened.push(treasureId(g, s));
   const parts = prize.map((p) => give(g, p)).filter((x): x is string => x !== null);
   tell(g, parts.length ? `You have found ${parts.join(", ").replace(/, ([^,]*)$/, " and $1")}.` : "the chest is empty", "#ffe9a8");
-  sound("reward");
+  sound(s.loose ? "coins" : "reward");
   saveNow(g);
 }

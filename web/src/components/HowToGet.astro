@@ -34,7 +34,13 @@ const drops = item.sources
   }))
   .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
 const shops = item.sources.flatMap((s) => (s.type === "shop" ? [{ ...townsperson(s.npc), price: s.price }] : []));
-const others = item.sources.filter((s) => s.type !== "drop" && s.type !== "shop");
+const others = item.sources.filter((s) => s.type !== "drop" && s.type !== "shop" && s.type !== "chest");
+// One line for every place, however many chests there hold it.
+const chests = [...new Set(item.sources.flatMap((s) => (s.type === "chest" ? [s.place] : [])))].map((place) => {
+  const ns = item.sources.flatMap((s) => (s.type === "chest" && s.place === place ? [s.n] : []));
+  const n: [number, number] = [Math.min(...ns), Math.max(...ns)];
+  return { place: PLACE.get(place)?.name ?? place, how: ns.length > 1 ? `In ${num(ns.length)} one-time chests` : "In a one-time chest", n };
+});
 ---
 <section class="entry-part" aria-labelledby="get">
   <h2 class="entry-part__title" id="get">How to get it</h2>
@@ -75,14 +81,12 @@ const others = item.sources.filter((s) => s.type !== "drop" && s.type !== "shop"
     </>
   )}
 
-  {others.length > 0 && (
+  {others.length + chests.length > 0 && (
     <>
       {drops.length + shops.length > 0 && <h3 class="entry-part__sub">Other ways</h3>}
       <ul class="entry-ways">
+        {chests.map((c) => <li>{c.how} in {c.place}{c.n[1] > 1 ? `, ${span(c.n)} at once` : ""}.</li>)}
         {others.map((s) => {
-          if (s.type === "chest") {
-            return <li>In the one-time chest of {PLACE.get(s.place)?.name ?? s.place}{s.n > 1 ? `, ${num(s.n)} at once` : ""}.</li>;
-          }
           if (s.type === "tower") {
             const cost = Object.entries(s.cost).map(([k, n]) => ({ ...ref(k), n: n ?? 0 }));
             const research = s.research ? Object.entries(s.research.cost).map(([k, n]) => ({ ...ref(k), n: n ?? 0 })) : [];
@@ -129,7 +133,11 @@ const others = item.sources.filter((s) => s.type !== "drop" && s.type !== "shop"
             );
           }
           if (s.type === "flotsam") return <li>Hauled out of the sea on a voyage.</li>;
-          if (s.type === "gather") return <li>{s.from === "tree" ? "Chopped from trees." : "Mined from rocks."}</li>;
+          if (s.type === "gather") return <li>{{ tree: "Chopped from trees.", rock: "Mined from rocks.", crystal: "Broken off the crystals that grow in caves." }[s.from]}</li>;
+          if (s.type === "found") {
+            const names = s.places.map((p) => PLACE.get(p)?.name ?? p);
+            return <li>Lying about in {names.join(", ").replace(/, ([^,]*)$/, " and $1")}, once for every character.</li>;
+          }
           if (s.type === "exchange") {
             const m = townsperson(s.npc);
             return <li>Changed for other coins by {m.href ? <a href={m.href}>{m.name}</a> : m.name}{m.at && ` in ${m.at}`}.</li>;

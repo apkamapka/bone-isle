@@ -47,7 +47,7 @@ python3 tools/sheets.py folder_z_paczkami            wszystkie arkusze
 python3 tools/sheets.py folder_z_paczkami harbour    tylko jeden
 ```
 
-Powstaje arkusz w `public/sheets/` i jego spis w `src/content/sheets/`. Nowy arkusz to jeszcze jedna linia w `src/content/sheets.ts`. Pojedynczy folder z małymi obrazkami skleja `tools/glue.py`. Czego nie ma jeszcze żadna paczka (monety, strzały, materiały, pierścienie), to składa z drobiazgów z map albo rysuje `tools/stopgap.py`. Zniknie razem z paczką 5. Gra szuka obrazków po nazwach:
+Powstaje arkusz w `public/sheets/` i jego spis w `src/content/sheets/`. Nowy arkusz to jeszcze jedna linia w `src/content/sheets.ts`. Pojedynczy folder z małymi obrazkami skleja `tools/glue.py`. Czego nie ma jeszcze żadna paczka (monety, materiały, sprzęt), to składa z drobiazgów z map albo rysuje `tools/stopgap.py`. Te ikony znikną razem z paczką 5 i sprzętem, a strzały, amulety i pierścienie z tego skryptu zostają. Gra szuka obrazków po nazwach:
 
 | Nazwa | Co to jest |
 |---|---|
@@ -116,6 +116,7 @@ python3 tools/isle/isle.py folder_z_paczkami --look mapa.png     tylko podgląd 
 python3 tools/isle/sewers.py folder_z_paczkami                   kanały: trzy piętra i sala Króla Szczurów
 python3 tools/isle/mine.py folder_z_paczkami                     stara kopalnia pod górami
 python3 tools/isle/deck.py folder_z_paczkami                     pokład statku
+python3 tools/isle/cabin.py folder_z_paczkami                    kajuta z depozytem
 ```
 
 | Plik w `tools/isle/` | Co w nim jest |
@@ -127,6 +128,7 @@ python3 tools/isle/deck.py folder_z_paczkami                     pokład statku
 | `rules.py` | kto gdzie stoi, potwory i ile ich jest, skrzynie, zejścia pod ziemię, bezpieczne miejsca, nazwy okolic |
 | `under.py` | wspólne dla podziemi miasta: wycinanie sal z litej skały, ściany, kanały, mostki, lampy |
 | `sewers.py`, `mine.py` | same podziemia: sale, przejścia, co gdzie stoi i kto tam mieszka |
+| `deck.py`, `cabin.py` | statek gracza: pokład i kajuta |
 | `land.py`, `nature.py`, `paint.py`, `shapes.py` | wspólne: kafelki, klify, kształty |
 
 | W `maps.ts` | Co robi |
@@ -140,7 +142,11 @@ python3 tools/isle/deck.py folder_z_paczkami                     pokład statku
 | `own` | loch: osobna kopia dla każdej ekipy |
 | `pier` | koniec pomostu, przy którym staje statek |
 | `barrier` | przeszkoda na jeden żywioł (`barriers.ts`). Mechanizm otwiera bramy z tym samym `id`, wiatr niesie do wiru z tym samym `id` |
-| `treasure` | skrzynia, raz na postać: przedmioty, część mapy (`chart`), kompan, diament, gniazdo. `locked` to klucz, którego wymaga, a `guarded` to potwór, za którego życia się nie otworzy |
+| `treasure` | skrzynia, raz na postać: przedmioty, część mapy (`chart`), kompan, diament, gniazdo. `locked` to klucz, którego wymaga, a `guarded` to potwór, za którego życia się nie otworzy. `loose` to skarb bez skrzyni: złoto leżące na ziemi, które znika po zabraniu. Złota tylko do ozdoby na mapach nie ma |
+| `rock` | skała do kopania; `gives` to coś innego niż kamień, na przykład `quartz` z kryształów |
+| `depot` | skrzynia w kajucie, bez limitu miejsc. Otwiera ją tylko właściciel statku |
+
+**Statek.** Kajuta (`cabin`) jest zawsze tego, kto w niej stoi: goście z pokładu tam nie wejdą (`leadsTo` w `systems/sea.ts`). Manekin, tarczę i skrzynie gracz stawia sam z okna Build i może je potem przestawić (`tryMove` w `systems/building.ts`). Pierwszy manekin i tarcza są za darmo. Depozyt ma techniczny koniec na 10 000 stosów (`DEPOT_MAX`), bo baza nie przyjmie zapisu większego niż 1 MB.
 
 **Wyspa.** Mapa w `maps.ts` i jedna linia w `src/content/sea.ts`: gdzie leży na mapie morskiej, jaki ma obrazek, poziomy i exp za odkrycie. Wyspa ukryta ma tam też `scraps`: przedmiot, który jest jej fragmentem, i ile ich trzeba. Gra nigdzie nie pokazuje, ile jest wysp.
 

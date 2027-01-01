@@ -10,6 +10,7 @@ export type MenuVerb =
   | "talk"
   | "trade"
   | "use"
+  | "move"
   | "open";
 
 export interface MenuEntry {

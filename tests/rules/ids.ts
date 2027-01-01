@@ -1,4 +1,5 @@
 import { ok, section } from "../kit.ts";
+import { chestOn } from "../arena.ts";
 import * as cont from "../../src/systems/containers.ts";
 import * as items from "../../src/items.ts";
 import { createGame } from "../../src/game.ts";
@@ -77,8 +78,8 @@ section("a container is addressed by id", () => {
     "a ground address for a stack nobody ever dropped resolves to null",
   );
   ok(cont.slotsOf({ c: "stash", id: 424242 }, ctx) === null, "…likewise a chest that does not exist");
-  const chest = g.worlds[HOME].structures.find((st) => st.key === "chest");
-  if (chest) {
+  const chest = chestOn(g.worlds[HOME]);
+  {
     const away = { bag: g.player.bag, world: g.worlds.cave, home: g.worlds[HOME] };
     ok(
       cont.slotsOf({ c: "stash", id: chest.id }, away) !== null,

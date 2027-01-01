@@ -5,11 +5,12 @@ import { contentsOf, isContainer } from "../items.ts";
 import type { Bag, ItemStack } from "../items.ts";
 import type { GroundItem, World } from "../world/types.ts";
 import { corpseById, groundById, structureById } from "../world/entities.ts";
+import { depotRoom } from "./building.ts";
 
 export type ContainerRef =
   /** The slots inside the backpack the player is wearing. */
   | { c: "bag" }
-  /** One Storage Chest's own inventory, by entity id. */
+  /** What is in one Storage Chest or in the depot, by entity id. */
   | { c: "stash"; id: number }
   /** A lootable body, by entity id. */
   | { c: "corpse"; id: number }
@@ -90,7 +91,10 @@ export interface RefWorld {
 export function slotsOf(ref: ContainerRef, w: RefWorld): Bag | null {
   switch (ref.c) {
     case "bag": return w.bag;
-    case "stash": return structureById(w.world, ref.id, w.home)?.inv ?? null;
+    case "stash": {
+      const s = structureById(w.world, ref.id, w.home);
+      return s?.inv ? (s.key === "depot" ? depotRoom(s.inv) : s.inv) : null;
+    }
     case "corpse": return corpseById(w.world, ref.id)?.items ?? null;
     case "loose": return ref.slots;
     case "ground": {

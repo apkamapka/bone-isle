@@ -31,7 +31,11 @@ const TABLE = {
   },
   sailorPiece: only("talk.sailor.take"),
   harbourMaster: only("talk.harbourMaster"),
-  deckhand: only("talk.deckhand"),
+  deckhand: {
+    says: "talk.deckhand",
+    answers: [{ text: "talk.deckhand.things", to: "deckhandCabin" }, { text: "talk.bye" }],
+  },
+  deckhandCabin: only("talk.deckhand.cabin"),
   fisherman: only("talk.fisherman"),
 
   guardNorth: only("talk.guardNorth"),
@@ -43,8 +47,9 @@ const TABLE = {
   baker: only("talk.baker"),
   sewerKeeper: {
     says: "talk.sewerKeeper",
-    answers: [{ text: "talk.sewerKeeper.below", to: "sewerKeeperKing" }, { text: "talk.bye" }],
+    answers: [{ text: "talk.sewerKeeper.how", to: "sewerKeeperWays" }, { text: "talk.sewerKeeper.below", to: "sewerKeeperKing" }, { text: "talk.bye" }],
   },
+  sewerKeeperWays: only("talk.sewerKeeper.ways"),
   sewerKeeperKing: only("talk.sewerKeeper.king"),
 
   farmer: only("talk.farmer"),

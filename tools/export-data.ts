@@ -59,6 +59,8 @@ export type ItemSource =
   | { type: "shop"; npc: string; price: number }
   /** The one-time chest of a place, `n` at a time. */
   | { type: "chest"; place: string; n: number }
+  /** Lying about in these places, once for every character. */
+  | { type: "found"; places: string[] }
   /** Bought at the Alchemy Tower: `batch` charges for `gold` plus `cost`. */
   | {
       type: "tower";
@@ -78,8 +80,8 @@ export type ItemSource =
   | { type: "forge"; method: "craft"; forgeTier: 1; batch: number; cost: Cost }
   /** Cut at a tier-III Forge from coal and `kinds` different trophies. */
   | { type: "forge"; method: "gem"; forgeTier: 3; coal: number; kinds: number; trophies: readonly ItemKind[] }
-  /** Chopped from trees or mined from rocks. */
-  | { type: "gather"; from: "tree" | "rock" }
+  /** Chopped from trees, mined from rocks or broken off crystals. */
+  | { type: "gather"; from: "tree" | "rock" | "crystal" }
   /** Hauled out of the water on a voyage. */
   | { type: "flotsam" }
   /** Changed for other coins by a townsperson. */
@@ -338,16 +340,19 @@ function itemSources(): Map<ItemKind, ItemSource[]> {
       add(e.good.item, { type: "shelf", npc: npcWith("tasks"), points: e.price, rank: RANKS[e.rank].name });
     }
   }
+  const lying = new Map<ItemKind, Set<string>>();
   for (const w of worlds) {
     for (const s of w.structures) {
       for (const p of s.prize ?? []) {
         // A piece of the sea map or a diamond is not a thing for the backpack.
         if (typeof p !== "string" && !("length" in p)) continue;
         const [item, n] = typeof p === "string" ? [p, 1] : p;
-        add(item, { type: "chest", place: w.key, n });
+        if (s.loose) lying.set(item, (lying.get(item) ?? new Set()).add(w.key));
+        else add(item, { type: "chest", place: w.key, n });
       }
     }
   }
+  for (const [item, places] of lying) add(item, { type: "found", places: [...places] });
   for (const r of RESEARCH) {
     add(r.crystal, {
       type: "tower", towerTier: towerTierFor(r), gold: r.buyGold ?? 0, cost: { ...r.buyCost }, batch: r.buyN,
@@ -368,6 +373,7 @@ function itemSources(): Map<ItemKind, ItemSource[]> {
   for (const k of new Set(VOYAGE.flotsam.flatMap((f) => f.items.map(([kind]) => kind)))) add(k, { type: "flotsam" });
   add("wood", { type: "gather", from: "tree" });
   add("stone", { type: "gather", from: "rock" });
+  add("quartz", { type: "gather", from: "crystal" });
   for (const coin of ["goldCoin", "platinumCoin"] as const) add(coin, { type: "exchange", npc: npcWith("exchange") });
   return out;
 }

@@ -11,7 +11,7 @@ import type { Altar, World } from "../world/types.ts";
 import { portalCovers } from "../world/collision.ts";
 import { chebTiles } from "../world/grid.ts";
 import { isAttuned, markAttuned } from "../systems/tower.ts";
-import { hasPiece, leadsTo, pieceOf, sea, shipToPort, shore } from "../systems/sea.ts";
+import { hasPiece, leadsTo, pieceOf, sea, shipToPort, shore, shutBecause } from "../systems/sea.ts";
 import { grantExp } from "../systems/combat.ts";
 import { ELEMENT_LABEL, ELEMENT_COLOR } from "../systems/elements.ts";
 import { lang } from "../systems/panelPrefs.ts";
@@ -70,7 +70,7 @@ export function checkPortals(g: Game, c: TickControls): void {
   const from = g.current.key;
   const to = leadsTo(pt, from);
   if (!to) {
-    tell(g, pt.closed ?? "the ship is under way", "#b9a6d8");
+    tell(g, shutBecause(pt), "#b9a6d8");
     P.tpCd = 1.6;
     return;
   }

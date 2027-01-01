@@ -7,7 +7,7 @@
  * the browser there is nobody to ask, so nothing here is called yet: it waits
  * for the server.
  */
-import { HOME, MAPS, type WorldKey } from "../content/maps.ts";
+import { CABIN, HOME, MAPS, type WorldKey } from "../content/maps.ts";
 
 export const PARTY_MAX = 4;
 
@@ -54,9 +54,10 @@ export function leave(p: Party, who: number, by: number = who): boolean {
  * Which copy of a map this player walks into. An island is one place for
  * everybody. A dungeon marked `own` (content/maps.ts) is one per party, named
  * after its leader, so a friend asked in halfway joins the same one. A deck is
- * its owner's: ask for the owner to come aboard their ship.
+ * its owner's: ask for the owner to come aboard their ship. So is the cabin on it,
+ * but nobody else ever walks in there (systems/sea.ts).
  */
 export function copyOf(map: WorldKey, who: number, party: Party | null = null): string {
-  if (map === HOME) return `${map}:${who}`;
+  if (map === HOME || map === CABIN) return `${map}:${who}`;
   return MAPS[map].own ? `${map}:${party?.members[0] ?? who}` : map;
 }

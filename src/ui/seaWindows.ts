@@ -11,7 +11,7 @@
  */
 import { HOME_PIECE, PIECE_KEYS, SEA, SHIP, SHIP_PARTS, type PieceKey, type ShipLevel } from "../content/sea.ts";
 import { MAPS } from "../content/maps.ts";
-import { homeChests, onHome } from "../game.ts";
+import { aboard, homeChests } from "../game.ts";
 import { standInIsle, standInPart, standInRose, standInShip } from "../gfx/standIns/sea.ts";
 import { painted } from "../gfx/pixels.ts";
 import { piece } from "../gfx/sheets.ts";
@@ -339,12 +339,12 @@ function drawPicked(p: PanelInput, x: number, y: number, w: number, narrow: bool
   const below = hudLines(hud, lines, x, y + 18 * S, 7 * S, "rgba(220,214,190,.75)");
 
   const why = noWayTo(pick);
-  const aboard = onHome(p.game);
+  const here = aboard(p.game);
   const bx = narrow ? x : x + w - btnW;
   const by = narrow ? below + 4 * S : y;
   textButton(p, bx, by, btnW, 18 * S, why === "here" ? "YOU ARE HERE" : `SET SAIL ${clockText(voyageSeconds())}`,
-    () => p.act.setSail(pick), { off: why !== null || !aboard, color: "#9fe8a8" });
-  const reason = why && why !== "here" && hasPiece(pick) ? NO_WAY[why] : !why && !aboard ? "Go aboard your ship first." : "";
+    () => p.act.setSail(pick), { off: why !== null || !here, color: "#9fe8a8" });
+  const reason = why && why !== "here" && hasPiece(pick) ? NO_WAY[why] : !why && !here ? "Go aboard your ship first." : "";
   if (reason) hudLines(hud, wrapText(hud, reason, 6.5 * S, btnW).slice(0, 3), bx, by + 25 * S, 6.5 * S, "#e0a06a");
 }
 
@@ -391,7 +391,7 @@ export function drawShip(p: PanelInput): void {
     if (ready) p.hotspots.push({ x: x + 4 * S, y: ry, w: w - 8 * S, h: rowH - 2 * S, fn: () => p.act.refit(part) });
     ry += rowH;
   }
-  hudText(hud, "Who may come aboard (your chests stay yours)", x + 12 * S, ry + 5 * S, 7 * S, "rgba(220,214,190,.7)");
+  hudText(hud, "Who may come aboard (your cabin and chests stay yours)", x + 12 * S, ry + 5 * S, 7 * S, "rgba(220,214,190,.7)");
   const bw = (w - 20 * S) / ACCESS.length;
   ACCESS.forEach((a, i) => {
     textButton(p, x + 10 * S + i * bw, ry + 11 * S, bw - 3 * S, 14 * S, BOARDERS[a], () => p.act.letAboard(a), { on: s.access === a });

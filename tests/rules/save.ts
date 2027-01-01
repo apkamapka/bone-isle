@@ -1,6 +1,7 @@
 import { ok, section } from "../kit.ts";
+import { chestOn } from "../arena.ts";
 import { HOME, TOWN } from "../../src/content/maps.ts";
-import { createGame, homeWorld, travelTo, type Game } from "../../src/game.ts";
+import { createGame, depot, homeWorld, travelTo, type Game } from "../../src/game.ts";
 import * as items from "../../src/items.ts";
 import { SAVE_V, deleteSave, hasSave, loadGame, saveGame } from "../../src/save.ts";
 import { footprint } from "../../src/systems/building.ts";
@@ -34,7 +35,8 @@ function lived(): Game {
   items.addStack(P.bag, inner);
   skills.sword.lv = 33;
   markAttuned("storm");
-  items.addItem(homeWorld(g).structures.find((s) => s.key === "chest")!.inv!, "iron", 9);
+  items.addItem(chestOn(homeWorld(g)).inv!, "iron", 9);
+  depot(g)[37] = { kind: "coal", n: 5 };
   g.opened.push("treasure:cave:26,20");
   placeOnGround(g.current, "stone", 2, tileCenter(22), tileCenter(19));
   g.current.corpses.push({ id: 1, name: PLAYER_BODY, x: 700, y: 640, items: items.corpseBag([{ kind: "wood", n: 1 }]), t: 1200, life: 1800 });
@@ -55,6 +57,7 @@ section("a save brings everything back", () => {
   ok(items.bagCount(P.bag, "wood") === 12 && items.bagCount(P.bag, "steel") === 3, "the backpack, and the pack inside it");
   const chest = homeWorld(b).structures.find((s) => s.key === "chest")!;
   ok(items.bagCount(chest.inv!, "iron") === 9, "the chest at home");
+  ok(depot(b)[37]?.kind === "coal" && depot(b)[37]?.n === 5 && stored().depot.length === 38, "the depot, every thing in its place");
   ok(b.opened.length === 1, "which treasures are empty");
   ok(b.current.ground.some((s) => s.kind === "stone" && s.n === 2), "what lies on the ground");
   const body = b.current.corpses.find((c) => c.name === PLAYER_BODY);
@@ -71,6 +74,16 @@ section("the old game's characters start anew", () => {
   ok(loadGame() === null, "nor a broken one");
   deleteSave();
   ok(!hasSave() && loadGame() === null, "and without one there is nothing to read");
+});
+
+section("a character from before the depot", () => {
+  saveGame(lived());
+  const d = stored();
+  d.v = 20;
+  delete d.depot;
+  store(d);
+  const b = loadGame()!;
+  ok(b.player.level === 23 && depot(b).every((s) => s === null) && depot(b).length > 0, "is read, and finds it empty");
 });
 
 section("a pack may change anything under a save", () => {

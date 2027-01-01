@@ -13,11 +13,12 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+from scipy.ndimage import distance_transform_edt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from mapdraw import TILE, Drawing  # noqa: E402
 from packs import Packs, Pic  # noqa: E402
-from shapes import shapes16, shapes47  # noqa: E402
+from shapes import FULL, shapes16, shapes47  # noqa: E402
 
 RULES = Path(__file__).resolve().parent.parent.parent / "src" / "content" / "maps"
 
@@ -41,8 +42,9 @@ class Land:
         self.taken = np.zeros((h, w), bool)
         self.growing: dict[tuple[int, int], tuple[str, str]] = {}
         self.things: list[dict] = []
-        self.shown: list[tuple[str, float, float]] = []
         self.made: dict[str, Pic] = {}
+        #: Which pack a name on the sheet is from: two of them may use the same one.
+        self.whose: dict[str, str] = {}
         self.pieces: dict[tuple, dict[int, int]] = {}
 
     def none(self) -> np.ndarray:
@@ -83,6 +85,29 @@ class Land:
         for y, x in zip(*np.nonzero(cells)):
             self.d.lay(layer, x, y, self.piece(pack, file, int(n[y, x]), fps=fps, folder=folder))
 
+    def verge(self, layer: str, edge: tuple[str, str], fill: tuple[str, str], cells: np.ndarray, same: np.ndarray, rim: int = 4, side: int = 8) -> None:
+        """One terrain with the edge of another, both as (pack, file): the grass of the
+        wild ending at the paving the way the town's own grass does. Laid as it is, the
+        town's grass would show as a strip of another green all round the walls."""
+        n = shapes47(same | cells)
+        cut = lambda sheet, i, cols: sheet.crop((i % cols * TILE, i // cols * TILE, (i % cols + 1) * TILE, (i // cols + 1) * TILE))
+        for y, x in zip(*np.nonzero(cells)):
+            shape, spot = int(n[y, x]), int(y % side) * side + int(x % side)
+            if shape in FULL:
+                self.d.lay(layer, x, y, self.piece(*fill, spot, side * TILE, side * TILE))
+                continue
+            known = self.pieces.setdefault(("verge", *edge, *fill), {})
+            key = shape * side * side + spot
+            if key not in known:
+                looks = []
+                for night in (False, True):
+                    a = np.asarray(cut(self.packs.sheet(*edge, night), shape, 8).convert("RGBA"))
+                    b = np.asarray(cut(self.packs.sheet(*fill, night), spot, side).convert("RGBA"))
+                    inner = distance_transform_edt(a[..., 3] > 0) > rim
+                    looks.append(Image.fromarray(np.where(inner[..., None], b, a), "RGBA"))
+                known[key] = self.d.piece(looks[:1], 4, looks[1:])
+            self.d.lay(layer, x, y, known[key])
+
     def shapes_16(self, layer: str, pack: str, file: str, cells: np.ndarray, same: np.ndarray | None = None) -> None:
         n = shapes16(cells if same is None else same | cells)
         for y, x in zip(*np.nonzero(cells)):
@@ -94,14 +119,17 @@ class Land:
         if name.startswith("own:"):
             return name[4:], self.made[name[4:]]
         p = self.packs.pic(name).variant(v)
-        n = p.name.partition(":")[2]
+        pack, _, n = p.name.partition(":")
+        if self.whose.setdefault(n, pack) != pack:
+            n = f"{pack} {n}"
+        base = n
         if n not in self.d.things:
             self.d.thing(n, p.day, p.foot, p.fps, None if self.d.dark else p.night, p.night_fps, p.lamps)
         if tree:
             # The rules stand a tree on the lower edge of its square.
             n += "@" if shift == (0, 0) else f"@{shift[0]},{shift[1]}"
             if n not in self.d.other_names:
-                self.d.alias(n, p.name.partition(":")[2], (shift[0], shift[1] - (p.size[1] - p.foot[1])))
+                self.d.alias(n, base, (shift[0], shift[1] - (p.size[1] - p.foot[1])))
         return n, p
 
     def own(self, name: str, pic: Pic) -> str:
@@ -162,12 +190,12 @@ class Land:
         self.growing[x, y] = ("tree", n)
         self.taken[y, x] = True
 
-    def rock(self, name: str, x: int, y: int, v: int = 0, spent: tuple[str, int] = ("ww:pebbles", 0)) -> None:
-        """A rock for the pickaxe."""
+    def rock(self, name: str, x: int, y: int, v: int = 0, spent: tuple[str, int] = ("ww:pebbles", 0), gives: str = "") -> None:
+        """A rock for the pickaxe. It gives stone, or this item."""
         n, _ = self._known(name, v, True)
         s, _ = self._known(*spent, True)
         self.d.alias(f"{n}-off", s)
-        self.growing[x, y] = ("rock", n)
+        self.growing[x, y] = (f"rock {gives}".strip(), n)
         self.taken[y, x] = True
 
     def chest(self, x: int, y: int, prize: list, **more) -> None:
@@ -177,6 +205,23 @@ class Land:
             for name, i in (("chest", 0), ("chest-off", -1)):
                 self.own(name, Pic("", p.size, (p.foot[0], p.size[1]), [p.day[i]], 8, [p.night[i]], 8))
         self.thing(x, y, **{"is": "treasure", "prize": prize, "look": "chest", **more})
+
+    def nothing(self) -> str:
+        """A picture of nothing: what is left of a thing that is gone."""
+        if "nothing" not in self.made:
+            blank = Image.new("RGBA", (TILE, TILE))
+            blank.putpixel((0, 0), (0, 0, 0, 1))
+            self.own("nothing", Pic("", (TILE, TILE), (TILE // 2, TILE), [blank], 8, [blank], 8))
+        return "nothing"
+
+    def find(self, name: str, x: float, y: float, prize: list, v: int = 0, **more) -> None:
+        """Gold, a purse, anything that looks as if one could take it: one can, once,
+        and it is gone. `x`, `y` as for `put`. Nothing that glitters is put any other way."""
+        tx, ty = int(x), int(np.ceil(y)) - 1
+        n, _ = self._known(name, v, True, (round((x - tx - 0.5) * TILE), round((y - ty - 1) * TILE)))
+        if f"{n}-off" not in self.d.other_names:
+            self.d.alias(f"{n}-off", self.nothing())
+        self.thing(tx, ty, **{"is": "treasure", "prize": prize, "look": n, "loose": True, **more})
 
     def daylight(self, x: int, y: int, wide: int, side: str = "s", reach: int = 5, glow: int = 150) -> None:
         """Light that falls in through a way out, along the edge of the map: `wide` squares
@@ -218,7 +263,7 @@ class Land:
         for x, y in self.growing:
             free[y, x] = False
         for t in self.things:
-            if t["is"] == "treasure":
+            if t["is"] == "treasure" and not t.get("loose"):
                 free[t["y"], t["x"]] = False
         return free
 
@@ -240,7 +285,8 @@ class Land:
                 else:
                     row += "#" if s == HIDES else LOW[g]
             out.append(row)
-        return out, {c: {"is": kind, "look": look} for (kind, look), c in legend.items()}
+        said = lambda kind: dict(zip(("is", "gives"), kind.split()))
+        return out, {c: {**said(kind), "look": look} for (kind, look), c in legend.items()}
 
     def save(self, name: str, **more) -> None:
         """`more` goes into the map's entry as it is: its name, its havens."""
@@ -257,4 +303,5 @@ class Land:
     def look(self, night: bool = False):
         """The whole map as a picture, trees and all."""
         more = [(n, (x + 0.5) * TILE, (y + 1) * TILE) for (x, y), (_, n) in self.growing.items()]
-        return self.d.picture(night, 0, [*more, *self.shown])
+        more += [(t["look"], (t["x"] + 0.5) * TILE, (t["y"] + 1) * TILE) for t in self.things if t["is"] == "treasure"]
+        return self.d.picture(night, 0, more)

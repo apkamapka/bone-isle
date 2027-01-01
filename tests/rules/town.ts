@@ -1,28 +1,31 @@
 import { ok, section } from "../kit.ts";
 import { withDice } from "../arena.ts";
 import { TILE } from "../../src/config.ts";
-import { HOME, TOWN } from "../../src/content/maps.ts";
+import { CABIN, HOME, TOWN } from "../../src/content/maps.ts";
 import type { NpcKey } from "../../src/content/npcs.ts";
 import { SHELF, TASKS } from "../../src/content/tasks.ts";
 import { TALKS } from "../../src/content/talks.ts";
 import { SHOPS, bestBuyer, whoseRole } from "../../src/entities/npcs.ts";
-import { createGame, homeChests, homeWorld, onHome, travelTo, type Game } from "../../src/game.ts";
+import { aboard, createGame, depot, homeChests, homeWorld, onHome, travelTo, type Game } from "../../src/game.ts";
 import { castCrystal, recall } from "../../src/intents/cast.ts";
-import { build, craft, makeGem, smelt, upgrade } from "../../src/intents/craft.ts";
+import { moveItems, refUsable } from "../../src/intents/containers.ts";
+import { build, craft, makeGem, rebuild, smelt, upgrade } from "../../src/intents/craft.ts";
 import { buyFromShelf, changeOutfit, dyeOutfit, takeTask, turnInTask } from "../../src/intents/npcs.ts";
 import { buyOffer } from "../../src/intents/tower.ts";
 import { buy, sell } from "../../src/intents/trade.ts";
 import { openTreasure, treasureOpened } from "../../src/intents/treasure.ts";
 import { changeCoins } from "../../src/intents/use.ts";
 import * as items from "../../src/items.ts";
-import { CHEST_SLOTS, canPlaceAt, type StructKey } from "../../src/systems/building.ts";
+import { CHEST_SLOTS, DEPOT_COLS, canMoveTo, canPlaceAt, footprint, type StructKey } from "../../src/systems/building.ts";
 import { clearBlows } from "../../src/systems/blows.ts";
 import { companion } from "../../src/systems/companion.ts";
 import { recordKill } from "../../src/systems/kills.ts";
-import { hasPiece, sea } from "../../src/systems/sea.ts";
+import { gatherTick } from "../../src/systems/gather.ts";
+import { hasPiece, leadsTo, sea } from "../../src/systems/sea.ts";
 import * as T from "../../src/systems/tasks.ts";
 import { markAttuned } from "../../src/systems/tower.ts";
 import { outfitState } from "../../src/systems/outfit.ts";
+import { tickVoyage } from "../../src/tick/voyage.ts";
 import { placeWalker, tileCenter } from "../../src/world/grid.ts";
 
 const go = (g: Game, tx: number, ty: number): void => placeWalker(g.player, tileCenter(tx), tileCenter(ty));
@@ -142,19 +145,21 @@ section("conversations", () => {
 section("building on the ship", () => {
   const g = createGame();
   const home = homeWorld(g);
-  ok(onHome(g) && home.structures.some((s) => s.key === "chest" && s.inv!.length === CHEST_SLOTS[1]), "a new game starts there, with a chest");
+  ok(onHome(g) && home.structures.length === 0, "a new game starts there, on an empty deck");
   const put = (key: StructKey): ReturnType<typeof build> => {
+    const half = footprint(key) / 2;
     for (let y = 5; y < 13; y++) {
-      for (let x = 5; x < 20; x++) if (canPlaceAt(home, key, x, y)) return build(g, key, (x + 1) * TILE, (y + 1) * TILE);
+      for (let x = 5; x < 20; x++) if (canPlaceAt(home, key, x, y)) return build(g, key, (x + half) * TILE, (y + half) * TILE);
     }
     throw new Error("the ship is full");
   };
-  ok(put("chest") === "poor", "nothing is free");
-  const old = homeChests(g)[0];
+  ok(put("dummy") === "built" && put("range") === "built", "the dummy and the target are the player's from the start");
+  ok(put("chest") === "poor", "nothing else is free");
+  const old = depot(g);
   items.addItem(old, "wood", 999);
   items.addItem(old, "stone", 999);
   items.addItem(old, "bones", 400);
-  ok(put("chest") === "built" && homeChests(g).length === 2, "what lies in the chest pays too");
+  ok(put("chest") === "built" && homeChests(g).length === 2, "what lies in the depot pays too");
   ok(build(g, "chest", 1, 1) === "blocked", "not on the water");
   const chest = home.structures[home.structures.length - 1];
   ok(!canPlaceAt(home, "chest", chest.tx + 1, chest.ty), "nor on top of each other");
@@ -162,8 +167,84 @@ section("building on the ship", () => {
   upgrade(g, chest);
   ok(chest.tier === 3 && chest.inv!.length === CHEST_SLOTS[2], "a chest can be raised twice");
   ok(put("forge") === "blocked" && put("tower") === "blocked", "the workshops are the town's");
+  ok(put("depot") === "blocked", "and the depot stays in the cabin");
+
+  // ---- moving
+  const dummy = home.structures.find((s) => s.key === "dummy")!;
+  dummy.tier = 2;
+  const was = [dummy.tx, dummy.ty] as const;
+  const free: [number, number][] = [];
+  for (let y = 5; y < 13; y++) for (let x = 5; x < 20; x++) if (canPlaceAt(home, "dummy", x, y)) free.push([x, y]);
+  const [nx, ny] = free[free.length - 1];
+  ok(rebuild(g, dummy, tileCenter(nx), tileCenter(ny)) === "built" && dummy.tx === nx && dummy.ty === ny, "anything on deck goes where the player wants it");
+  ok(!home.solid[was[1]][was[0]] && home.solid[ny][nx] && dummy.tier === 2, "leaves its old square free, and stays what it is");
+  ok(rebuild(g, dummy, tileCenter(chest.tx), tileCenter(chest.ty + 1)) === "blocked" && dummy.tx === nx, "but not into something else");
+  ok(rebuild(g, dummy, tileCenter(1), tileCenter(1)) === "blocked", "nor overboard");
+  ok(canMoveTo(home, chest, chest.tx + 1, chest.ty) || canMoveTo(home, chest, chest.tx - 1, chest.ty) || !canPlaceAt(home, "chest", chest.tx, chest.ty),
+    "one step to the side does not run into itself");
+  items.addItem(chest.inv!, "coal", 7);
+  const door = home.portals.find((p) => p.dest === CABIN)!;
+  ok(rebuild(g, chest, door.x, door.y + TILE) === "blocked", "nobody blocks the cabin's door");
+  ok(items.bagCount(chest.inv!, "coal") === 7, "and a chest keeps what is in it");
   travelTo(g, "isle");
-  ok(build(g, "chest", 500, 500) === "away", "and nothing is built anywhere else");
+  ok(build(g, "chest", 500, 500) === "away" && rebuild(g, chest, 500, 500) === "away", "nothing is built anywhere else");
+});
+
+section("the cabin and its depot", () => {
+  const g = createGame();
+  const P = g.player;
+  travelTo(g, CABIN);
+  ok(aboard(g) && !onHome(g), "the cabin is aboard, and is not the deck");
+  const box = g.current.structures.find((s) => s.key === "depot")!;
+  const ref = { c: "stash", id: box.id } as const;
+  const bag = { c: "bag" } as const;
+  go(g, box.tx + 5, box.ty + 3);
+  ok(!refUsable(g, ref), "one has to stand at it");
+  go(g, box.tx, box.ty + 1);
+  let stored = 0;
+  for (let i = 0; i < 700; i++) {
+    P.bag[0] = { kind: "testSword1", n: 1 };
+    if (moveItems(g, bag, 0, ref, null, 1)) stored++;
+  }
+  ok(stored === 700 && items.bagCount(depot(g), "testSword1") === 700, "seven hundred swords go in");
+  ok(depot(g).length % DEPOT_COLS === 0 && depot(g).filter((s) => s === null).length >= DEPOT_COLS, "and there is a free row still");
+  depot(g).fill(null, 5);
+  ok(depot(g).length < 100 && items.bagCount(depot(g), "testSword1") === 5, "emptied, it folds up again");
+  P.bag[0] = { kind: "wood", n: 50 };
+  ok(moveItems(g, bag, 0, ref, depot(g).length - 1, 50) && depot(g).some((s) => s?.kind === "wood"), "a thing may lie in any place of it");
+  travelTo(g, HOME);
+  ok(onHome(g) && !refUsable(g, ref), "out on deck it is out of reach");
+  ok(homeChests(g).some((b) => items.bagCount(b, "wood") === 50), "though shops and workshops take from it");
+  sea().voyage = { from: "town", to: "isle", left: 40, of: 60 };
+  travelTo(g, CABIN);
+  tickVoyage(g, 1);
+  ok(sea().voyage!.left === 39, "a voyage goes on while its captain sleeps");
+  tickVoyage(g, 60);
+  ok(sea().voyage === null && sea().moored === "isle" && g.current.key === CABIN, "and ends without throwing anybody out of bed");
+  const out = g.current.portals[0];
+  ok(leadsTo(out, CABIN) === HOME, "from there one comes out on deck, wherever the ship lies");
+});
+
+section("gold on the ground", () => {
+  const g = createGame();
+  travelTo(g, "mine");
+  const P = g.player;
+  const heap = g.current.structures.find((s) => s.loose)!;
+  ok(!g.current.solid[heap.ty][heap.tx], "stops nobody");
+  go(g, heap.tx, heap.ty);
+  const before = P.gold;
+  openTreasure(g, heap);
+  ok(treasureOpened(g, heap) && P.gold > before, "it can be picked up");
+  const had = P.gold;
+  openTreasure(g, heap);
+  ok(P.gold === had, "once");
+  const crystal = g.current.rocks.find((r) => r.gives === "quartz")!;
+  while (!crystal.depleted) gatherTick(g.current, P, { kind: "rock", obj: crystal });
+  ok(count(g, "quartz") === 6 && count(g, "stone") === 0, "and a crystal breaks into quartz");
+  const lying = Object.values(g.worlds).flatMap((w) => w.structures.filter((s) => s.loose));
+  ok(lying.length > 10 && lying.every((s) => s.look && s.prize?.length), "every heap there is pays something");
+  ok(items.amount("goldCoin", 90) === "90 Gold Coins" && items.amount("goldCoin", 1) === "Gold Coin" && items.amount("wood", 12) === "12 Wood",
+    "and what was found is told the way people say it");
 });
 
 /** Stand at a workshop of the town. */
@@ -262,12 +343,19 @@ section("a one-time chest", () => {
 section("what the Rat King keeps", () => {
   const g = createGame();
   travelTo(g, "throne");
-  const chest = g.current.structures.find((s) => s.key === "treasure")!;
+  const chest = g.current.structures.find((s) => s.key === "treasure" && !s.loose)!;
+  const gold = g.current.structures.find((s) => s.loose)!;
   const king = g.current.monsters.find((m) => m.kind === "ratKing")!;
+  go(g, gold.tx, gold.ty);
+  openTreasure(g, gold);
+  ok(!treasureOpened(g, gold), "his gold is his");
   go(g, chest.tx, chest.ty + 1);
   openTreasure(g, chest);
   ok(!treasureOpened(g, chest) && !companion().offered, "nobody gets at it while he lives");
   g.current.monsters.splice(g.current.monsters.indexOf(king), 1);
   openTreasure(g, chest);
   ok(treasureOpened(g, chest) && companion().offered, "and then it is a friend for life");
+  go(g, gold.tx, gold.ty);
+  openTreasure(g, gold);
+  ok(treasureOpened(g, gold), "and the gold is whoever's beat him");
 });

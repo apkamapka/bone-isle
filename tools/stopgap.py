@@ -1,6 +1,7 @@
 """
-Icons of things no pack has yet, for sheets.py: small things off the maps, some of
-them in other colours, and a few drawn here. The items of pack 5 replace them all.
+Icons of things no pack has, for sheets.py: small things off the maps, some of them
+in other colours, and a few drawn here. The arrows, the amulets and the rings are
+here to stay; pack 5 and the equipment packs replace the rest.
 """
 from collections.abc import Callable
 from pathlib import Path
@@ -210,6 +211,118 @@ def key(ramp: tuple[str, ...]) -> Image.Image:
     return outlined(img)
 
 
+LEATHER = ("#3c2018", "#6c3c24", "#a0643c", "#d09c64")
+CLOTH = {1: ("#4a2f22", "#7c5236", "#a87a50", "#d4ac7c"), 2: BLUE, 3: RED}
+
+
+def shaded(shapes: list[tuple[list[tuple[int, int]], str]], lines: list[tuple[list[tuple[int, int]], str]] = ()) -> Image.Image:
+    """Flat pieces of colour and a few lines on them, with an outline round it all."""
+    img = Image.new("RGBA", (32, 32))
+    d = ImageDraw.Draw(img)
+    for points, colour in shapes:
+        d.polygon(points, colour)
+    for points, colour in lines:
+        d.line(points, colour) if len(points) > 1 else d.point(points, colour)
+    return outlined(img)
+
+
+def sword(m: tuple[str, ...]) -> Image.Image:
+    """From the lower left to the upper right, broad in the blade."""
+    blade = [([(10, 18), (24, 4), (27, 4), (27, 7), (13, 21)], m[2]), ([(10, 18), (24, 4), (26, 4), (11, 19)], m[3]), ([(13, 21), (27, 7), (27, 6), (12, 20)], m[1])]
+    grip = [([(4, 25), (9, 20), (11, 22), (6, 27)], LEATHER[1])]
+    guard = [([(7, 15), (9, 15), (16, 22), (16, 24), (14, 24), (7, 17)], m[2])]
+    img = shaded(grip + blade + guard, [([(8, 16), (15, 23)], m[3]), ([(8, 17), (14, 23)], m[1]), ([(5, 25), (9, 21)], LEATHER[2]), ([(13, 17), (24, 6)], m[1])])
+    d = ImageDraw.Draw(img)
+    d.ellipse((2, 25, 6, 29), m[2], INK)
+    d.point((3, 26), m[3])
+    return img
+
+
+def helmet(m: tuple[str, ...], tier: int) -> Image.Image:
+    dome = [(6, 17), (6, 12), (8, 8), (12, 5), (19, 5), (23, 8), (25, 12), (25, 17)]
+    face = [([(6, 16), (25, 16), (25, 22), (22, 26), (19, 27), (12, 27), (9, 26), (6, 22)], m[1]), (dome, m[2]), ([(8, 15), (8, 11), (11, 7), (15, 6), (12, 10), (11, 15)], m[3])]
+    lines = [([(22, 9), (24, 13), (24, 22)], m[0]), ([(12, 27), (12, 21)], INK), ([(19, 27), (19, 21)], INK), ([(7, 17), (7, 22)], m[2])]
+    img = shaded(face, lines)
+    d = ImageDraw.Draw(img)
+    d.rectangle((8, 17, 23, 20), INK)                              # the slit for the eyes
+    d.rectangle((14, 15, 17, 24), m[2])
+    d.line([(14, 15), (14, 23)], m[3])
+    d.line([(6, 15), (25, 15)], m[3])
+    d.line([(6, 16), (25, 16)], m[1])
+    if tier > 1:
+        d.polygon([(14, 1), (17, 1), (18, 6), (13, 6)], (BLUE, RED)[tier - 2][2], INK)
+        d.line([(15, 2), (15, 5)], (BLUE, RED)[tier - 2][3])
+    return img
+
+
+def armour(m: tuple[str, ...], tier: int) -> Image.Image:
+    shoulders = [([(3, 9), (9, 5), (12, 8), (9, 15), (4, 14)], m[2]), ([(28, 9), (22, 5), (19, 8), (22, 15), (27, 14)], m[1])]
+    chest = [([(9, 6), (12, 8), (19, 8), (22, 6), (24, 15), (22, 21), (9, 21), (7, 15)], m[2]), ([(9, 7), (12, 9), (15, 9), (15, 20), (9, 20), (8, 15)], m[3])]
+    skirt = [([(9, 22), (22, 22), (24, 28), (7, 28)], CLOTH[tier][1])]
+    lines = [([(15, 9), (15, 20)], m[1]), ([(16, 9), (16, 20)], m[2]), ([(10, 15), (14, 17)], m[2]), ([(21, 15), (17, 17)], m[1]), ([(4, 10), (8, 7)], m[3]),
+             ([(12, 23), (11, 27)], CLOTH[tier][2]), ([(16, 23), (16, 27)], CLOTH[tier][2]), ([(20, 23), (21, 27)], CLOTH[tier][2])]
+    img = shaded(shoulders + chest + skirt, lines)
+    d = ImageDraw.Draw(img)
+    d.rectangle((9, 21, 22, 22), LEATHER[1])
+    d.rectangle((14, 20, 17, 23), GILT[2], INK)
+    d.line([(12, 7), (19, 7)], INK)
+    return img
+
+
+def greaves(m: tuple[str, ...], tier: int) -> Image.Image:
+    c = CLOTH[tier]
+    legs = [([(8, 4), (23, 4), (25, 14), (23, 28), (17, 28), (16, 12), (15, 12), (14, 28), (8, 28), (6, 14)], c[1]), ([(9, 7), (13, 7), (12, 27), (9, 27), (7, 14)], c[2])]
+    plates = [([(7, 15), (14, 15), (13, 20), (8, 20)], m[2]), ([(17, 15), (24, 15), (23, 20), (18, 20)], m[1]), ([(8, 21), (14, 21), (14, 27), (8, 27)], m[2]), ([(17, 21), (23, 21), (23, 27), (17, 27)], m[1])]
+    lines = [([(8, 16), (12, 16)], m[3]), ([(9, 22), (9, 26)], m[3]), ([(18, 16), (22, 16)], m[2]), ([(18, 22), (18, 26)], m[2]), ([(8, 20), (13, 20)], INK), ([(18, 20), (23, 20)], INK)]
+    img = shaded(legs + plates, lines)
+    d = ImageDraw.Draw(img)
+    d.rectangle((8, 4, 23, 7), LEATHER[1])
+    d.line([(8, 4), (23, 4)], LEATHER[2])
+    d.rectangle((14, 3, 17, 8), GILT[2], INK)
+    return img
+
+
+def shield(m: tuple[str, ...], tier: int) -> Image.Image:
+    c = CLOTH[tier]
+    rim = [([(4, 5), (15, 3), (16, 3), (27, 5), (27, 15), (23, 23), (16, 29), (15, 29), (8, 23), (4, 15)], m[2])]
+    field = [([(7, 7), (15, 6), (15, 25), (10, 21), (7, 14)], c[2]), ([(16, 6), (24, 7), (24, 14), (21, 21), (16, 25)], c[1])]
+    lines = [([(5, 6), (15, 4)], m[3]), ([(5, 6), (5, 15)], m[3]), ([(26, 6), (26, 15), (22, 23), (16, 28)], m[1])]
+    img = shaded(rim + field, lines)
+    d = ImageDraw.Draw(img)
+    if tier == 1:                                                  # boards
+        for x in (11, 20):
+            d.line([(x, 7), (x, 21)], c[0])
+        d.ellipse((12, 11, 19, 18), m[2], INK)
+        d.point([(14, 13), (15, 13), (14, 14)], m[3])
+    elif tier == 2:                                                # a cross
+        d.rectangle((14, 8, 17, 23), m[3])
+        d.rectangle((9, 12, 22, 15), m[3])
+        d.line([(17, 8), (17, 23)], m[2])
+        d.line([(9, 15), (22, 15)], m[2])
+    else:                                                          # a sun
+        for a, b in (((15, 7), (15, 23)), ((8, 14), (23, 14)), ((10, 9), (20, 19)), ((20, 9), (10, 19))):
+            d.line([a, b], GOLD[2])
+        d.ellipse((11, 10, 20, 19), GOLD[2], GOLD[0])
+        d.ellipse((13, 12, 16, 15), GOLD[3])
+    return img
+
+
+def bow(tier: int) -> Image.Image:
+    """Bent to the upper right, its string from corner to corner."""
+    wood = (LEATHER, ("#30201c", "#5c3a30", "#8c5c44", "#c49468"))[tier - 1]
+    fitted = GILT if tier > 1 else (wood[0], wood[0], wood[1], wood[2])
+    img = Image.new("RGBA", (32, 32))
+    d = ImageDraw.Draw(img)
+    d.line([(6, 6), (26, 26)], "#e8dcc4")
+    for r, colour in ((13, wood[1]), (14, wood[2]), (15, wood[3])):
+        d.arc((12 - r, 20 - r, 12 + r, 20 + r), 250, 380, colour, 2)
+    for x, y in ((5, 5), (25, 25)):
+        d.rectangle((x, y, x + 1, y + 2), fitted[2])
+    d.line([(20, 7), (25, 12)], fitted[1], 3)
+    d.line([(21, 7), (25, 11)], fitted[2])
+    return outlined(img)
+
+
 def stopgap(packs: Packs) -> dict[str, Image.Image]:
     """Every icon by the name of its item."""
     pic = lambda name, v=0: packs.pic(name).day[v]
@@ -230,6 +343,7 @@ def stopgap(packs: Packs) -> dict[str, Image.Image]:
     out["essentialGem"] = icon(lone(pic("wc:crystals_violet_small")))
     out["levelStone"] = icon(repainted(lone(pic("wc:crystals_blue_small")), GOLD))
     out["skillStone"] = icon(lone(pic("wc:crystals_blue_small")))
+    out["quartz"] = icon(repainted(lone(pic("wc:crystals_blue_small")), ("#8c7cb4", "#c8b8e4", "#ecdcf8", "#ffffff")))
     # Two short logs lie before the stack of firewood: a pile of them.
     logs = largest(lone(pic("fh:firewood"), (20, 50, 39, 64)))
     pile = Image.new("RGBA", (32, 32))
@@ -253,6 +367,10 @@ def stopgap(packs: Packs) -> dict[str, Image.Image]:
             a[(a[..., :3] == rgb(was)).all(-1), :3] = rgb(now)
         out[name] = icon(Image.fromarray(a, "RGBA"))
     out["oldKey"], out["amulet"], out["aolAmulet"] = key(GILT), amulet(GILT, GREEN), amulet(PLATINUM, VIOLET)
+    for tier, m in ((1, ("#3c3a40", "#6a6870", "#9a98a0", "#d0ced4")), (2, STEEL), (3, GILT)):
+        out[f"testSword{tier}"], out[f"testHelm{tier}"], out[f"testBody{tier}"] = sword(m), helmet(m, tier), armour(m, tier)
+        out[f"testLegs{tier}"], out[f"testShield{tier}"] = greaves(m, tier), shield(m, tier)
+    out["testBow1"], out["testBow2"] = bow(1), bow(2)
     boots = lone(pic("sw:boots"))
     out["testBoots1"], out["testBoots2"], out["testBoots3"] = icon(boots), icon(repainted(boots, STEEL)), icon(repainted(boots, GILT))
     return out

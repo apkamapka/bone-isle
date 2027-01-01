@@ -1,10 +1,11 @@
 /** A running game: the maps, the player, and moving between them. */
 import { MONSTERS_ENABLED } from "./config.ts";
-import { HOME, MAPS, TOWN, type WorldKey } from "./content/maps.ts";
+import { CABIN, HOME, MAPS, TOWN, type WorldKey } from "./content/maps.ts";
 import { spawnAtPost } from "./entities/monsters.ts";
 import { createPlayer, type Player } from "./entities/player.ts";
 import { emptyStash, type Bag } from "./items.ts";
 import { clearBlows } from "./systems/blows.ts";
+import { depotRoom } from "./systems/building.ts";
 import { sound } from "./systems/fxEvents.ts";
 import { clearMonsterSpells } from "./systems/monsterSpells.ts";
 import { resetPlayerState } from "./systems/playerState.ts";
@@ -25,7 +26,7 @@ export interface Game {
   opened: string[];
 }
 
-/** The player's own map: their ship, where their chests stand. */
+/** The player's own map: the deck of their ship. */
 export function homeWorld(g: Game): World {
   return g.worlds[HOME];
 }
@@ -35,12 +36,25 @@ export function onHome(g: Game): boolean {
   return g.current === homeWorld(g);
 }
 
-/** Every storage chest aboard: workshops and shops reach into all of them. */
+/** Is the player aboard their own ship, be it on deck or in the cabin? */
+export function aboard(g: Game): boolean {
+  return onHome(g) || g.current === g.worlds[CABIN];
+}
+
+/** What is in the depot in their cabin. There is always room for more. */
+export function depot(g: Game): Bag {
+  const s = g.worlds[CABIN].structures.find((q) => q.key === "depot");
+  return depotRoom(s ? (s.inv ??= []) : []);
+}
+
+/** Everything the player keeps on their ship, the chests on deck and the depot:
+ *  workshops and shops reach into all of it. */
 export function homeChests(g: Game): Bag[] {
   const out: Bag[] = [];
   for (const s of homeWorld(g).structures) {
     if (s.key === "chest") out.push((s.inv ??= emptyStash()));
   }
+  out.push(depot(g));
   return out;
 }
 

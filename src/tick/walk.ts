@@ -5,6 +5,7 @@ import type { World } from "../world/types.ts";
 import { PATH_RETRY_S } from "../config.ts";
 import { Crowd } from "../world/crowd.ts";
 import { glideWalker, tryStep, findPath, type Occupied } from "../world/grid.ts";
+import { onPortal } from "../world/collision.ts";
 import { dirToward } from "../systems/anims.ts";
 
 /** How many squares a search may look at for somebody who has clicked far off on
@@ -63,7 +64,10 @@ export function walkGrid(
 ): boolean {
   const P = g.player;
   const r = routeOf(P);
-  const occ = playerOcc(world);
+  const bodies = playerOcc(world);
+  // Nobody falls down a manhole on their way past it: only who asks for that square
+  // is walked onto it.
+  const occ: Occupied = (tx, ty) => bodies(tx, ty) || (onPortal(world, tx, ty) && !(tx === gx && ty === gy));
   const key = `${world.key}:${gx},${gy}`;
   if (key !== r.key) {
     r.key = key;

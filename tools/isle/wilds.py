@@ -3,7 +3,7 @@ Everything outside the wall that is not a farm: forests, the highland, the swamp
 beaches and ruins, and the places creatures have made their own.
 """
 import numpy as np
-from scipy.ndimage import binary_dilation
+from scipy.ndimage import binary_dilation, binary_opening
 
 import shape_of_isle as where
 from farms import fence, m_or
@@ -11,7 +11,7 @@ from houses import Builder, widened
 from land import FREE, HIDES, STOPS, Land
 from mapdraw import TILE
 from nature import WW
-from shapes import beside, big, grow, tidy
+from shapes import beside, big, grow, tidy, wavy
 
 box, P = where.P.box, where.P
 
@@ -41,7 +41,10 @@ def strew(m: Land, cells: np.ndarray, kinds: dict[str, float], apart, n: int) ->
         if thing == "boulders":
             m.rock(f"{pack}:{thing}", x, y, v)
         elif p.solid:
-            m.put(f"{pack}:{thing}", x + 0.5, y + 1, v)
+            # Something long needs its neighbours' squares as well.
+            half = max(a + w - p.foot[0] for a, _, w, _ in p.solid) / TILE
+            if half <= 0.5 or not (m.taken | (m.solid != FREE))[y, max(0, int(x + 0.5 - half)):int(x + 0.5 + half) + 1].any():
+                m.put(f"{pack}:{thing}", x + 0.5, y + 1, v)
         else:
             m.put(f"{pack}:{thing}", x + 0.5 + rng.uniform(-0.3, 0.3), y + 1 - rng.uniform(0, 0.4), v)
 
@@ -64,17 +67,20 @@ def crossing(m: Land, x: int, y: int, way: str, river: np.ndarray) -> None:
         raise ValueError(f"the river at {x},{y} is wider than the bridge")
     m.open(x0, y0, x1, y1)
     m.ground[y0:y1 + 1, x0:x1 + 1] = "_"
-    m.keep(x0 - 1, y0 - 1, x1 + 1, y1 + 1)
+    # Further to the south than elsewhere: no crown may hang over the railing.
+    m.keep(x0 - 2, y0 - 1, x1 + 2, y1 + 5)
 
 
 def small_crossing(m: Land, x: int, y: int) -> None:
-    """The small bridge, one square wide, over a brook at x and x + 1."""
-    m.put("ww:bridge_west_east_floor", x + 1, y + 1.5, solid=None)
-    m.put("ww:bridge_west_east_front", x + 1, y + 1.5, solid=None, low=6)
-    m.open(x - 1, y, x + 2, y)
-    m.ground[y, x:x + 2] = "_"
+    """The small bridge over a brook at x and x + 1. The pack has it one square wide,
+    here it is two, like the road: y and y + 1."""
+    m.own("small bridge", widened(m.packs.pic("ww:bridge_west_east_floor"), "", "y", (44, 68), 1))
+    m.put("own:small bridge", x + 1, y + 2 + 12 / TILE, solid=None)
+    m.put("ww:bridge_west_east_front", x + 1, y + 2 + 12 / TILE, solid=None, low=6)
+    m.open(x - 1, y, x + 2, y + 1)
+    m.ground[y:y + 2, x:x + 2] = "_"
     m.solid[y - 1, x - 1:x + 3] = np.maximum(m.solid[y - 1, x - 1:x + 3], STOPS)
-    m.keep(x - 2, y - 1, x + 3, y + 1)
+    m.keep(x - 2, y - 1, x + 3, y + 6)
 
 
 def boardwalk(m: Land, x: int, y: int, way: str, long: bool = True) -> None:
@@ -90,7 +96,9 @@ def boardwalk(m: Land, x: int, y: int, way: str, long: bool = True) -> None:
         x1, y1 = x, y + n - 1
     m.open(x, y, x1, y1)
     m.ground[y:y1 + 1, x:x1 + 1] = "_"
-    m.keep(x - 1, y - 1, x1 + 1, y1 + 1)
+    # Nothing right before either end, or the planks lead into the reeds.
+    on = 3 if way == "we" else 1
+    m.keep(x - on, y - 4 + on, x1 + on, y1 + 4 - on)
 
 
 def narrow(bog: np.ndarray, n: int, how_many: int) -> list[tuple[int, int]]:
@@ -117,6 +125,9 @@ class Wilds:
         # Roads stay in sight: no tree right beside one, nor so near to the south
         # of one that its crown would hang over it.
         self.clear = binary_dilation(road, np.ones((3, 3))) | m_or(*(np.roll(road, d, 0) for d in (1, 2, 3)))
+        # Nor one that hides a farmer's fence.
+        fences = (m.solid > 0) & box(134, 66, 188, 130)
+        self.clear |= binary_dilation(fences, np.ones((3, 3))) | m_or(*(np.roll(fences, d, 0) for d in (2, 3)))
         self.land = g["ground"] & ~g["built"] & ~g["river"] & ~g["bog"]
         self.woods = where.forests()
 
@@ -127,6 +138,13 @@ class Wilds:
         ys, xs = np.nonzero(near)
         i = int(np.argmin((xs - x) ** 2 + (ys - y) ** 2 + 0.01 * ys))
         m.put(name, xs[i] + 0.5, ys[i] + 1, v)
+        m.keep(xs[i] - 1, ys[i] - 1, xs[i] + 1, ys[i] + 2)      # in sight, with no tree before it
+
+    def dry(self, x: float, y: float) -> tuple[float, float]:
+        """The nearest place to this one that is out of the bog, with a square to spare."""
+        ys, xs = np.nonzero(~grow(~self.land, 1.5) & ~self.g["path"] & ~self.m.taken)
+        i = int(np.argmin((xs + 0.5 - x) ** 2 + (ys + 1 - y) ** 2))
+        return (x, y) if (int(y - 0.01), int(x)) == (ys[i], xs[i]) else (xs[i] + 0.5, ys[i] + 1)
 
     # ---- before anything is scattered: the places
 
@@ -166,10 +184,11 @@ class Wilds:
         put("ww:dolmen", cx, cy - 1.2)
         for i, (dx, dy) in enumerate(((-4.5, -1), (-5, 1.8), (-2.5, 3.4), (1, 3.8), (4, 2.6), (5.2, 0), (3.6, -2.4))):
             put("ww:standing_stones", cx + dx + 0.0, cy + dy, i)
-        self.m.keep(cx - 5, cy - 3, cx + 5, cy + 4)
+        self.m.keep(cx - 6, cy - 3, cx + 6, cy + 7)
         put("ww:campfire_out", 91.5, 24.4); put("ww:log", 93.6, 23.6, 1); put("ww:bones", 90, 23.4, 1)
         put("ww:standing_stones", 105.5, 20.6, 2); put("ww:standing_stones", 101.5, 21.4, 0)
-        put("ww:heron_idle_right", 114.4, 24.2, solid=None)
+        put("ww:heron_idle_right", 115.4, 26, solid=None)
+        self.m.keep(106, 20, 115, 21)                       # the only way past the tarn
         self.by_road("fh:signpost", 95, 39, 2); self.by_road("fh:signpost", 99, 33, 0)
 
     def wolves(self) -> None:
@@ -219,10 +238,11 @@ class Wilds:
         put("ww:standing_stones", 38.5, 130.8, 1)
         for x, y in ((36.6, 131.6), (40.4, 131.4)):
             put("ww:mushrooms_glow_green_2", x, y)
-        put("ww:boat_wood", 47.4, 139, solid=None); put("ww:bones", 55.6, 143.6, 1); put("ww:log", 57, 135.6, 1)
+        put("ww:boat_wood", 47.4, 139, solid=None); put("ww:bones", *self.dry(55.6, 143.6), 1); put("ww:log", *self.dry(57, 135.6), 1)
         put("fh:broken_cart", 57.4, 128); self.by_road("fh:signpost", 60, 119, 3)
         for x, y in ((31, 137), (44, 144), (55, 146.6), (27, 149)):
-            put("fh:snake_nest", x, y); put("fh:snake_skin", x + 2.4, y + 0.6, (x // 3) % 2)
+            x, y = self.dry(x, y)
+            put("fh:snake_nest", x, y); put("fh:snake_skin", *self.dry(x + 2.4, y + 0.6), int(x // 3) % 2)
         # the mouth of the flooded sewers
         put("sw:outlet_slope_open", 62.5, 117, solid=HIDES, deep=2)
         for name, x, y in (("slime_puddle_1", 57.4, 121), ("slime_puddle_2", 64.6, 118.8), ("slime_puddle_3", 62, 120.6), ("slime_puddle_3", 58.6, 117), ("slime_puddle_1", 65.4, 121.6)):
@@ -264,13 +284,14 @@ class Wilds:
             put(f"sh:{name}", x, y, solid=None)
         put("sh:barrels", 166.4, 170.4, 0); put("sh:crates", 174.6, 171.4, 1); put("sh:plank_stack", 168, 173.4); put("ww:bones", 164.6, 166.6, 2)
         put("tt:boat_green", 160.6, 178, solid=STOPS); put("sh:nets", 143, 180.4, 0); put("sh:boat_ashore", 139.6, 182.2); put("ww:campfire_out", 146.6, 179.6)
+        self.m.keep(141, 178, 145, 181); self.m.keep(137, 180, 142, 185)
         put("sh:boat_ashore", 17, 92.6); put("sh:nets", 16.6, 97, 1); put("ww:log", 18, 80.6)
-        self.m.keep(13, 90, 19, 97)
+        self.m.keep(13, 90, 19, 99)
         self.jetty()
         self.m.keep(164, 162, 178, 171)
         # somebody has been living off it
         put("fh:tent", 162, 176, solid=STOPS, deep=2); put("ww:campfire", 165.5, 178, solid=STOPS); put("tt:crates", 159.4, 177, 2)
-        put("sh:rope_coils", 158.6, 174, 1); put("sh:barrels", 164.6, 174.4, 2); put("sh:warning_board", 156, 168.6); put("ww:log", 166.4, 181, 0)
+        put("sh:rope_coils", 158.6, 174, 1); put("sh:barrels", 164.6, 174.4, 2); put("sh:warning_board", 156, 168.6); put("ww:log", 166.4, 180, 0)
         self.m.keep(157, 172, 170, 181)
         # the cove behind the mountains, where nobody looks
         put("ww:boat_green", 92.6, 9.4, solid=None); put("sh:crates", 88.5, 12.4, 1); put("ww:campfire_out", 91.4, 13); put("ww:bones", 95.6, 14.4, 2)
@@ -278,11 +299,11 @@ class Wilds:
     def jetty(self) -> None:
         """Planks out to the sand bank in the west, where somebody used to fish."""
         m = self.m
-        planks = box(7, 87, 14, 87)
+        planks = box(6, 87, 15, 87)
         m.shapes_16("pier", "sh", "terrain/sh_pier.png", planks)
-        for x in range(7, 14):
-            m.d.lay("piles", x, 88, m.piece("sh", "terrain/sh_pier_piles.png", (x < 13) + 2 * (x > 7), 128, 32))
-        m.ground[87, 7:14] = "_"
+        for x in range(8, 14):
+            m.d.lay("piles", x, 88, m.piece("sh", "terrain/sh_pier_piles.png", 3, 128, 32))
+        m.ground[87, 6:16] = "_"
         m.open(5, 87, 14, 87)
         m.put("sh:barrels", 3.4, 86.4, 0); m.put("sh:bollards", 6.5, 86.6, 1); m.put("sh:fish_baskets", 5.6, 85.9, 1)
         m.keep(2, 84, 16, 88)
@@ -292,7 +313,7 @@ class Wilds:
         m, put = self.m, self.m.put
         # the sawmill they have driven the people from
         put("fh:sawmill", 153, 59, solid=HIDES, deep=5)
-        for name, x, y, v in (("logs", 147.5, 56.6, 1), ("logs", 157.6, 56.4, 0), ("planks", 146.6, 54, 2), ("planks", 157.4, 54, 1), ("stumps", 149, 52, 0)):
+        for name, x, y, v in (("logs", 148.5, 54.6, 1), ("logs", 157.6, 56.4, 0), ("planks", 146.4, 53, 2), ("planks", 157.4, 54, 1), ("stumps", 149, 52, 0)):
             put(f"fh:{name}", x, y, v)
         m.keep(145, 51, 158, 58)
         for x, y in ((168, 40), (176, 44), (170, 48), (178, 36), (164, 34), (154, 42)):
@@ -300,6 +321,7 @@ class Wilds:
         rng = P.rng(341)
         for i, (x, y) in enumerate(((166, 42.4), (170.6, 41.4), (173.4, 45.4), (178.4, 46), (167.6, 50), (172.4, 50.4), (180.4, 38), (175.6, 37.4), (162.4, 36.4), (156.4, 44), (166.4, 35.4))):
             put("fh:cocoons", x, y, i)
+            m.keep(x - 1, y - 1, x + 1, y)
         for i in range(34):
             x, y = rng.uniform(150, 184), rng.uniform(30, 52)
             if self.woods["spider"][int(y), int(x)] and self.land[int(y), int(x)] and not self.g["path"][int(y), int(x)]:
@@ -321,14 +343,21 @@ class Wilds:
         """Mud and moss in the swamp, tall grass on the meadows."""
         m = self.m
         wet = marsh() & self.land & ~self.g["sand"] & ~self.g["path"]
-        mud = big(tidy(wet & ((P.noise(3, 351) > 0.25) | (grow(self.g["bog"], 1.6) & (P.noise(3, 353) > -0.25)))))
-        moss = big(tidy(wet & (P.noise(3.4, 352) > 0.3) & ~mud))
+        mud = wet & ((P.noise(3, 351) > 0.25) | (grow(self.g["bog"], 1.6) & (P.noise(3, 353) > -0.25)))
+        # No strips between a road and a wall: only where it is three squares wide.
+        mud = big(wavy(tidy(binary_opening(mud, np.ones((3, 3)))), 3) & wet)
+        moss = big(wavy(tidy(wet & (P.noise(3.4, 352) > 0.3) & ~mud), 4) & wet & ~mud)
         m.shapes("mud", "ww", WW % "mud", mud)
         m.shapes("moss", "ww", WW % "moss", moss)
-        weed = big(tidy(self.g["bog"] & (P.noise(2.6, 354) > 0.05)))
+        weed = big(wavy(tidy(self.g["bog"] & (P.noise(2.6, 354) > 0.05)), 5) & self.g["bog"])
+        river, bog = self.g["river"], self.g["bog"]
+        weed |= bog & ~big(bog & ~weed, 26)
+        # Duckweed over the line where the river runs into the bog and out of it.
+        weed = tidy(weed | (grow(river & grow(bog, 1), 1.5) & (bog | (river & grow(bog, 2.3)))), 1) & (river | bog)
         m.shapes("weed", "ww", WW % "duckweed", weed)
         open_land = self.land & ~marsh() & ~self.g["sand"] & ~self.g["floor"] & ~self.clear & ~m.taken & ~grow(self.g["river"], 1.5)
-        tall = big(tidy(open_land & (P.noise(3.2, 355) > 0.72) & ~where.summit()), 9)
+        rims = [a & grow(~a, 2) for a in (self.g["high"], self.g["top"])]
+        tall = big(wavy(tidy(open_land & (P.noise(3.2, 355) > 0.72) & ~where.summit()), 6) & open_land & ~m_or(*(grow(a, 1) for a in rims)), 9)
         m.shapes("meadow", "ww", WW % "meadow", tall)
         self.tall = tall
         self.mud = mud
@@ -370,9 +399,11 @@ class Wilds:
         flowers = dict(poppies_1=1, poppies_2=1, cornflowers_1=1, cornflowers_2=1, daisies_1=1, daisies_2=1, buttercups_1=1, buttercups_2=1, foxgloves_1=0.6, foxgloves_2=0.6)
         grass = (rest | (woods["birch"] & dry) | (woods["ruins"] & dry)) & ~self.g["path"]
         strew(m, grass, {**flowers, "bush": 3, "bush_red": 2, "bush_blue": 1.6, "fern": 1.6, "boulders": 0.9, "boulders_small": 1, "heather": 1, "mushrooms_brown": 0.4}, thick(439, 3.2, 5.0), 440)
-        strew(m, sand & ~self.g["path"], dict(dune_grass_1=3, dune_grass_2=3, dune_grass_3=2, boulders=0.8, boulders_small=0.8, pebbles=1, driftwood=0.8), 3.7, 442)
-        strew(m, sand & ~self.g["path"], dict(shells=1), 4.5, 444)
-        small = dry & ~floor & ~self.g["path"] & ~marsh() & ~m.taken & ~self.g["field"]
+        # Out of the surf: right at the water half of it would hang over the foam.
+        beach = sand & ~self.g["path"] & ~grow(~self.g["ground"], 1)
+        strew(m, beach, dict(dune_grass_1=3, dune_grass_2=3, dune_grass_3=2, boulders=0.8, boulders_small=0.8, pebbles=1, driftwood=0.8), 3.3, 442)
+        strew(m, beach, dict(shells=1), 4.2, 444)
+        small = dry & ~shore & ~floor & ~self.g["path"] & ~marsh() & ~m.taken & ~self.g["field"]
         strew(m, small, dict(wildflowers=1), 2.6, 446)
         strew(m, self.tall, dict(wildflowers=1), 1.6, 448)
 

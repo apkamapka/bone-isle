@@ -35,6 +35,9 @@ class Paint:
         xs = np.clip(((self.xx + dx + 0.5) * k).astype(int), 0, self.w * k - 1)
         return big[ys, xs]
 
+    def none(self) -> np.ndarray:
+        return np.zeros((self.h, self.w), bool)
+
     def box(self, x0: int, y0: int, x1: int, y1: int) -> np.ndarray:
         a = np.zeros((self.h, self.w), bool)
         a[max(0, y0):y1 + 1, max(0, x0):x1 + 1] = True

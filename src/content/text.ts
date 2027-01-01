@@ -60,6 +60,18 @@ export const TEXT = {
     es: "¿Primer viaje? Ten el bichero a mano: pasan cajas y barriles a la deriva, y lo que llevan dentro es tuyo.\n\nY no sueltes la espada. Ahí fuera hay cosas que suben a bordo.",
     pt: "Primeira viagem? Tenha o croque à mão: passam caixas e barris à deriva, e o que há dentro é seu.\n\nE não largue a espada. Lá fora há coisas que sobem a bordo.",
   },
+  "talk.deckhand.things": {
+    en: "Where do I keep my things?",
+    pl: "Gdzie mam trzymać swoje rzeczy?",
+    es: "¿Dónde guardo mis cosas?",
+    pt: "Onde guardo as minhas coisas?",
+  },
+  "talk.deckhand.cabin": {
+    en: "In your cabin. The chest in there never fills up, and nobody but you gets in, not even the friends you take aboard.\n\nThere is a straw dummy and a target in your Build window, too. Put them on deck wherever you like, and move them when they are in the way.",
+    pl: "W swojej kajucie. Tamta skrzynia nigdy się nie zapełni, a wejść możesz tylko ty, nawet przyjaciele zaproszeni na pokład nie.\n\nW oknie Build czeka też manekin i tarcza. Ustaw je na pokładzie, gdzie chcesz, i przestaw, jak będą zawadzać.",
+    es: "En tu camarote. El cofre de allí nunca se llena, y nadie más que tú puede entrar, ni siquiera los amigos que lleves a bordo.\n\nEn la ventana Build tienes también un muñeco de paja y una diana. Ponlos en la cubierta donde quieras y cámbialos de sitio cuando estorben.",
+    pt: "Na sua cabine. O baú de lá nunca enche, e ninguém além de você entra, nem os amigos que você leva a bordo.\n\nNa janela Build há também um boneco de palha e um alvo. Coloque-os no convés onde quiser e mude-os de lugar quando atrapalharem.",
+  },
   "talk.fisherman": {
     en: "Shh. You will scare them off.\n\nTwenty years I have fished here. Some nights something goes by in the fog, as long as the whole harbour, and the water does not even move. I do not cast my line on those nights.",
     pl: "Cii. Spłoszysz mi ryby.\n\nDwadzieścia lat tu łowię. W niektóre noce coś przepływa we mgle, długie jak cały port, a woda nawet nie drgnie. Wtedy nie zarzucam wędki.",
@@ -117,6 +129,13 @@ export const TEXT = {
     pl: "Trzydzieści lat pilnowałem tych kanałów. Teraz pilnują się same.\n\nPierwsze piętro, stara cegła: szczury, nietoperze, szlam. Z tym da się żyć. Następne stoi w wodzie, a ropuchy są tam wielkie jak psy. A jeszcze niżej...",
     es: "Treinta años cuidé de estas cloacas. Ahora se cuidan solas.\n\nPrimer piso, ladrillo viejo: ratas, murciélagos, limo. Eso lo puede cualquiera. El siguiente está bajo el agua, y los sapos son grandes como perros. Y más abajo...",
     pt: "Cuidei destes esgotos por trinta anos. Agora eles se cuidam sozinhos.\n\nPrimeiro andar, tijolo velho: ratos, morcegos, gosma. Isso qualquer um enfrenta. O seguinte está debaixo d'água, e os sapos são do tamanho de cães. E mais abaixo...",
+  },
+  "talk.sewerKeeper.how": { en: "How do I get down there?", pl: "Jak tam zejść?", es: "¿Cómo se baja?", pt: "Como se desce até lá?" },
+  "talk.sewerKeeper.ways": {
+    en: "Straight from the street. Every round hole and every open grate in town is a way down, and there is one right beside me. The cellar over the canal will do as well, and so will the arch in the quay wall.\n\nStep on it and you are down. The old drain outside the western wall skips a floor. Leave that one for later.",
+    pl: "Prosto z ulicy. Każda okrągła studzienka i każda odsunięta krata w mieście to zejście, jedna jest tuż obok mnie. Nada się też piwnica za kanałem i łuk w murze nabrzeża.\n\nWystarczy na nią wejść i jesteś na dole. Stary odpływ za zachodnim murem prowadzi od razu piętro niżej. Ten zostaw na później.",
+    es: "Directo desde la calle. Cada agujero redondo y cada reja abierta de la ciudad es una bajada, y hay una justo a mi lado. También sirven el sótano al otro lado del canal y el arco en el muro del muelle.\n\nPísala y ya estás abajo. El viejo desagüe, fuera de la muralla oeste, se salta un piso. Déjalo para más adelante.",
+    pt: "Direto da rua. Cada buraco redondo e cada grade aberta da cidade é uma descida, e há uma bem ao meu lado. Também servem o porão do outro lado do canal e o arco no muro do cais.\n\nPise nela e você já está lá embaixo. O velho esgoto, fora da muralha oeste, pula um andar. Deixe esse para depois.",
   },
   "talk.sewerKeeper.below": { en: "And below that?", pl: "A jeszcze niżej?", es: "¿Y más abajo?", pt: "E mais abaixo?" },
   "talk.sewerKeeper.king": {

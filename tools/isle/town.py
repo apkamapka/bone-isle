@@ -180,9 +180,9 @@ def furniture(m: Land) -> None:
         put("tt:trees", x, y, v)
     for x, y in ((119.5, 110.5), (123.5, 110.5)):
         put("tt:bench", x, y)
-    for x, y in ((125.5, 96), (130.5, 96), (125.5, 105.4), (131.5, 90), (125.5, 115.6)):
+    for x, y in ((125.5, 96), (125.5, 105.4), (125.5, 115.6)):
         put("tt:lamp", x, y)
-    put("tt:planters", 121.5, 112.4, 0); put("tt:stall_empty", 129, 96.6, 3); put("tt:barrels", 124.5, 91.4, 0); put("tt:sacks", 117.5, 91.4)
+    put("tt:planters", 121.5, 112.4, 0); put("tt:stall_empty", 128.4, 98.2, 3); put("tt:barrels", 124.5, 91.4, 0); put("tt:sacks", 117.5, 91.4)
     put("tt:crates", 130.5, 105.6, 1)
     # ---- the southern street
     for x, y in ((74.5, 116), (84.5, 116), (103.5, 116)):
@@ -192,7 +192,7 @@ def furniture(m: Land) -> None:
         put("tt:trees", x, y, v)
     for x in (91.5, 97.5):
         put("tt:brazier", x, 118.6); put("tt:brazier", x, 71)
-    for x, y in ((X0 + 2.5, 90.6), (X0 + 2.5, 96), (X1 - 1.5, 89), (X1 - 1.5, 96.6)):
+    for x, y in ((X0 + 2, 90.6), (X0 + 2.5, 96), (X1 - 1.5, 89), (X1 - 1.5, 96.6)):
         put("tt:brazier", x, y)
     # ---- birds
     for name, x, y in (("pigeon_idle", 93.2, 104.2), ("pigeon_idle", 95.6, 104.6), ("pigeon_idle", 96.4, 97.6), ("raven_idle", 101.4, 94), ("raven_idle", 121.6, 113.4),
@@ -203,8 +203,6 @@ def furniture(m: Land) -> None:
     sheet = "terrain/tt_%s.png"
     paved = where.P.box(X0 + 1, Y0 + 1, X1 - 1, Y1 - 1)
     lay = lambda kind, w, v: _paving(m, sheet % kind, w, v)
-    for x, y, v in ((80, 81, 0), (105.5, 94.6, 1), (75, 95.4, 0), (100, 115.4, 1), (118, 94.8, 0), (87, 79.4, 1), (128, 92.6, 1), (72, 78.6, 0)):
-        m.d.place(lay("drains", 32, v), round(x * TILE), round(y * TILE), True)
     for x, y, v in ((77, 78.4, 0), (101, 79, 1), (79, 105.6, 2), (104, 115.8, 3), (128, 79.4, 0), (123, 94.6, 2), (90, 116, 0), (72.6, 94.6, 3)):
         m.d.place(lay("puddles", 64, v), round(x * TILE), round(y * TILE), True)
     for x, y, v in ((74, 105.4, 0), (83, 106.4, 1), (120.6, 81, 2), (78, 117.6, 0), (105, 104.6, 1)):

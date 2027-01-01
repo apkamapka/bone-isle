@@ -4,7 +4,7 @@
  */
 import { TILE } from "../config.ts";
 import { LOOKS, type LookKey } from "../content/looks.ts";
-import { HOME } from "../content/maps.ts";
+import { HOME, MAPS, type WorldKey } from "../content/maps.ts";
 import { MONSTER_DEFS } from "../content/monsters.ts";
 import { NPC_DEFS } from "../content/npcs.ts";
 import { homeWorld, type Game } from "../game.ts";
@@ -12,7 +12,7 @@ import { drawFloats, drawSparks } from "../fx.ts";
 import { treasureOpened } from "../intents/treasure.ts";
 import { mobLabel } from "../entities/monsters.ts";
 import type { ItemKind } from "../items.ts";
-import { STRUCTS, canPlaceAt, footprint, structCenter, tierOf, type StructKey } from "../systems/building.ts";
+import { STRUCTS, canMoveTo, canPlaceAt, footprint, structCenter, tierOf, type StructKey } from "../systems/building.ts";
 import { characterName } from "../systems/character.ts";
 import { bubbleFor } from "../systems/chat.ts";
 import { companion, companionLook, companionMaxHp, diamondWorks } from "../systems/companion.ts";
@@ -39,7 +39,7 @@ import { drawAuras, drawEliteAura, drawFlares } from "./auraFx.ts";
 import { drawGround, drawMapSprite, drawStood, hidesSomeone, inSight, pictureOf, type MapPicture } from "./ground.ts";
 import { buildingSprite, dashed, hasBuilding, itemSprite } from "./icons.ts";
 import { drawDrift, drawGangway, drawMoored, drawPassage, shipGlows } from "./seaView.ts";
-import { drawLifeBar, drawNameTag, drawNpcTag, lifePercent, lifeTrail, sweepLifeTrails, NAME_GAP } from "./lifeBar.ts";
+import { drawLifeBar, drawNameTag, drawNpcTag, drawWayTag, lifePercent, lifeTrail, sweepLifeTrails, NAME_GAP } from "./lifeBar.ts";
 import { piece, pieceInfo } from "./sheets.ts";
 import { drawDark, drawWeather, isDark, type Glow } from "./skyView.ts";
 import { drawSpellBolts, flame, spellBlastDrawables, spellGlows } from "./spellFx.ts";
@@ -47,8 +47,11 @@ import { standInProp, standInTree, type PropName } from "./standIns/props.ts";
 
 /** What the player's own hands add to the picture. */
 export interface Marks {
-  /** The building being placed, and where the cursor or the last tap puts it. */
-  placing: { key: StructKey; tx: number; ty: number } | null;
+  /** The building being placed, or carried from where it stands, and where the
+   *  cursor or the last tap puts it. */
+  placing: { key: StructKey; moving?: Structure | null; tx: number; ty: number } | null;
+  /** The chest whose window is open. */
+  open?: Structure | null;
   /** An aimed crystal waiting for its square. */
   aiming: { kind: ItemKind; x: number; y: number } | null;
   /** Where a click told the player to walk, fading out. */
@@ -143,6 +146,8 @@ export function drawWorld(v: View, g: Game, marks: Marks): void {
   // Names, life bars and speech: never dimmed by the night, never hidden.
   const above: (() => void)[] = [];
 
+  if (!P.dead) for (const pt of world.portals) above.push(() => wayTag(v, world.key, pt, P));
+
   // Nothing hides the player, nor whom they are fighting.
   const watched: Vec[] = P.dead ? [] : [P];
   const foe = P.target?.kind === "mob" ? targetPoint(g) : null;
@@ -198,7 +203,7 @@ export function drawWorld(v: View, g: Game, marks: Marks): void {
     stand(x, y, () => { if (!own(v, pic, a.look, isAttuned(a.el), x, y)) altar(v, a, x, y); });
   }
   drawBarriers(v, world, stand, (look, off, x, y) => own(v, pic, look, off, x, y));
-  for (const s of world.structures) drawStructure(v, g, pic, s, stand);
+  for (const s of world.structures) drawStructure(v, g, pic, s, stand, marks);
   drawMoored(v, world, stand);
   drawDrift(v, world, stand);
   for (const s of spellBlastDrawables(world)) stand(s.x, s.y, () => s.fn(ctx, cam.x, cam.y));
@@ -331,6 +336,7 @@ function glows(v: View, g: Game, pic: MapPicture | null): Glow[] {
   }
   for (const s of w.structures) {
     const c = structCenter(s);
+    if (s.loose && treasureOpened(g, s)) continue;
     if (!lamps(s.look, s.key === "treasure" && treasureOpened(g, s), c.x, c.baseY) && s.key in FIRES) {
       out.push({ x: c.x, y: c.baseY - 14, r: 3 * TILE * flicker(s.tx), tint: FIRES[s.key] });
     }
@@ -523,6 +529,30 @@ function drawPortal(v: View, pic: MapPicture | null, pt: Portal, shut: boolean):
   ctx.fillRect(Math.round(sx) - w / 2, Math.round(sy - h / 2 + (shut ? 0 : Math.sin(now * 5) * 4)), w, h);
 }
 
+/** How near a way has to be to say where it leads, in px, and over how many it fades. */
+export const WAY_NEAR = 9 * TILE;
+const WAY_FADE = 2 * TILE;
+
+/** Down into the rock, up out of it, or neither. */
+export function wayGoes({ label }: Portal, from: WorldKey, to: WorldKey): "down" | "up" | "in" {
+  const deeper = Number(!!MAPS[to].underground) - Number(!!MAPS[from].underground);
+  if (deeper) return deeper > 0 ? "down" : "up";
+  return !MAPS[to].underground ? "in" : /\bback\b|\bup\b/.test(label) ? "up" : "down";
+}
+
+/** Every way says where it leads, so that nobody takes a manhole for a decoration. */
+function wayTag(v: View, from: WorldKey, pt: Portal, p: Vec): void {
+  const to = leadsTo(pt, from);
+  const a = Math.min(1, (WAY_NEAR - dist(p.x, p.y, pt.x, pt.y)) / WAY_FADE);
+  if (!to || a <= 0) return;
+  // Clear of the name of whoever has just come out and stands right before it.
+  const below = p.y - pt.y - (pt.span * TILE) / 2;
+  const lift = Math.abs(p.x - pt.x) < 1.5 * TILE && below > -4 && below < TILE ? 14 : 0;
+  v.ctx.globalAlpha = a;
+  drawWayTag(v.ctx, pt.x - v.cam.x, pt.y - (pt.span * TILE) / 2 - lift - v.cam.y, MAPS[to].name, wayGoes(pt, from, to), Math.sin(v.now * 4) * 2);
+  v.ctx.globalAlpha = 1;
+}
+
 /* ---------------------------------------------------------------- *
  *  The companion
  * ---------------------------------------------------------------- */
@@ -551,7 +581,7 @@ function petBar(v: View, g: Game, p: Pet): void {
 function drawSecrets(v: View, g: Game): void {
   const P = g.player;
   for (const s of g.current.structures) {
-    if (s.key !== "treasure" || treasureOpened(g, s)) continue;
+    if (s.key !== "treasure" || s.loose || treasureOpened(g, s)) continue;
     const c = structCenter(s);
     if (dist(P.x, P.y, c.x, c.y) > SECRET_TILES * TILE) continue;
     const p = (v.now * 0.6 + s.tx * 0.37) % 1;
@@ -568,17 +598,20 @@ function drawSecrets(v: View, g: Game): void {
  *  Buildings, bodies, loot
  * ---------------------------------------------------------------- */
 
-function drawStructure(v: View, g: Game, pic: MapPicture | null, s: Structure, stand: Stand): void {
+function drawStructure(v: View, g: Game, pic: MapPicture | null, s: Structure, stand: Stand, marks: Marks): void {
   const c = structCenter(s);
   stand(c.x, c.baseY, () => {
-    const open = s.key === "treasure" && treasureOpened(g, s);
+    const open = s.key === "treasure" ? treasureOpened(g, s) : marks.open === s;
+    if (open && s.loose) return;
     if (own(v, pic, s.look, open, c.x, c.baseY)) return;
+    // Being carried away: it is still there, but only just.
+    if (marks.placing?.moving === s) v.ctx.globalAlpha = 0.35;
     const shake = s.hurtT ? Math.round(Math.sin(s.hurtT * 40) * 3) : 0;
     const tier = s.key === "treasure" ? (open ? 2 : 1) : tierOf(s);
     // A pack's picture has its shadow in it, and shows itself what is open.
     if (!hasBuilding(s.key, tier)) {
       shadow(v, c.x, c.baseY, footprint(s.key) * TILE * 0.42);
-      if (open) v.ctx.globalAlpha = 0.6;
+      if (open && s.key === "treasure") v.ctx.globalAlpha = 0.6;
     }
     put(v, buildingSprite(s.key, tier), c.x + shake, c.baseY);
     v.ctx.globalAlpha = 1;
@@ -735,7 +768,7 @@ function drawPlacing(v: View, g: Game, at: NonNullable<Marks["placing"]>): void 
   if (g.current !== home) return;
   const { ctx } = v;
   const n = STRUCTS[at.key].single ? 1 : 2;
-  const ok = canPlaceAt(home, at.key, at.tx, at.ty);
+  const ok = at.moving ? canMoveTo(home, at.moving, at.tx, at.ty) : canPlaceAt(home, at.key, at.tx, at.ty);
   const x = at.tx * TILE - v.cam.x;
   const y = at.ty * TILE - v.cam.y;
   if (pieceInfo("ui-range-good")) {
@@ -748,7 +781,7 @@ function drawPlacing(v: View, g: Game, at: NonNullable<Marks["placing"]>): void 
     ctx.lineWidth = 2;
     ctx.strokeRect(x + 1, y + 1, TILE * n - 2, TILE * n - 2);
   }
-  const spr = buildingSprite(at.key);
+  const spr = buildingSprite(at.key, at.moving ? tierOf(at.moving) : 1);
   ctx.globalAlpha = 0.6;
   ctx.drawImage(spr, Math.round(x + (TILE * n - spr.width) / 2), Math.round(y + TILE * n - spr.height));
   ctx.globalAlpha = 1;

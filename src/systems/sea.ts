@@ -8,7 +8,7 @@
 import {
   HOLD_OZ, HOME_PIECE, PIECE_KEYS, SAIL_TIME, SEA, SHIP_PARTS, VOYAGE, type PieceKey, type ShipLevel, type ShipPart,
 } from "../content/sea.ts";
-import { HOME, TOWN, type WorldKey } from "../content/maps.ts";
+import { CABIN, HOME, TOWN, type WorldKey } from "../content/maps.ts";
 import { TILE } from "../config.ts";
 import type { ItemKind } from "../content/items.ts";
 import type { Portal } from "../world/types.ts";
@@ -197,12 +197,21 @@ export function mayBoard(a: Access, who: Visitor): boolean {
 /** Where a way leads this character right now; null while it leads nowhere. */
 export function leadsTo(pt: Pick<Portal, "dest" | "closed">, from: WorldKey): WorldKey | null {
   if (pt.closed) return null;
+  // The cabin is its captain's alone: a guest stays on deck, whoever let them aboard.
+  if (pt.dest === CABIN) return active().aboard ? null : CABIN;
+  // And its door leads out on that deck, wherever the ship is.
+  if (from === CABIN) return HOME;
   // Off a deck there is only the shore that this ship lies at, whosever it is.
   if (pt.dest === "shore") return shipAboard().voyage ? null : shore(shipAboard());
   // Without your ship at the pier a ferry takes you to town. In town the ship
   // comes back for you.
   if (pt.dest === HOME && from !== TOWN && shore() !== from) return TOWN;
   return pt.dest;
+}
+
+/** Why a way that leads nowhere (`leadsTo`) does not. */
+export function shutBecause(pt: Pick<Portal, "dest" | "closed">): string {
+  return pt.closed ?? (pt.dest === CABIN ? "only the captain goes in there" : "the ship is under way");
 }
 
 /** Bring the ship home to the harbour, whatever it was doing. */

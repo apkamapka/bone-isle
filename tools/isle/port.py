@@ -3,11 +3,13 @@ The harbour under the southern wall: a quay with its houses, a mole with the
 lighthouse, piers, ships and whatever lies about in such places.
 """
 import numpy as np
+from PIL import Image
 
 import shape_of_isle as where
 from houses import Builder, some_house, widened
 from land import FREE, HIDES, STOPS, Land
 from mapdraw import TILE
+from packs import Pic
 from shapes import beside
 
 G = where.GATE_X
@@ -29,11 +31,15 @@ def stone() -> np.ndarray:
     return a & ~box(C0, 131, C1, SEA - 1)
 
 
+#: The piers that begin on the quay: their left and right square.
+PIERS = ((73, 74), (105, 106), (119, 120))
+
+
 def wood() -> np.ndarray:
-    """The piers."""
-    a = box(73, SEA, 74, 149) | box(70, 148, 77, 149)
-    a |= box(105, SEA, 106, 149)
-    a |= box(119, SEA, 120, 150) | box(116, 149, 123, 150)
+    """The piers. They lie on the wall of the quay, so the paving goes over into planks."""
+    a = box(73, SEA - 1, 74, 149) | box(70, 148, 77, 149)
+    a |= box(105, SEA - 1, 106, 149)
+    a |= box(119, SEA - 1, 120, 150) | box(116, 149, 123, 150)
     a |= box(123, SEA, 129, SEA)
     return a
 
@@ -42,7 +48,10 @@ def ground(m: Land, land: np.ndarray) -> dict[str, np.ndarray]:
     quay, pier = stone(), wood()
     canal = box(C0, 121, C1, SEA - 1)
     m.shapes("quay", "sh", "terrain/sh_quay.png", quay, quay | (land & ~box(G - 3, SEA, G + 4, 161)) | canal)
-    m.shapes_16("pier", "sh", "terrain/sh_pier.png", pier, pier | quay)
+    # Planks go on into planks, and to the north into the paving they begin at.
+    n = sum(np.where(beside(same, dx, dy), bit, 0) for bit, dx, dy, same in ((1, 0, -1, pier | quay), (2, 1, 0, pier), (4, 0, 1, pier), (8, -1, 0, pier)))
+    for y, x in zip(*np.nonzero(pier)):
+        m.d.lay("pier", x, y, m.piece("sh", "terrain/sh_pier.png", int(n[y, x]), 16 * TILE, TILE))
     under = beside(pier, 0, -1) & ~pier & ~quay
     for y, x in zip(*np.nonzero(under)):
         n = int(pier[y - 1, min(x + 1, m.w - 1)]) + 2 * int(pier[y - 1, x - 1])
@@ -120,14 +129,18 @@ def port(m: Land, b: Builder, parts: dict[str, np.ndarray]) -> None:
     m.ground[135:138, C0:C1 + 1] = ":"
     m.solid[138, C0 - 1:C1 + 2] = STOPS
     m.keep(C0 - 1, 134, C1 + 1, 138)
-    for x0, x1 in ((73, 74), (105, 106), (119, 120)):
+    for x0, x1 in PIERS:
         m.open(x0, SEA - 1, x1, SEA - 1)
-    # the stairs down to the jetty
-    stairs = m.packs.sheet("sh", "terrain/sh_quay_stairs.png"), m.packs.sheet("sh", "terrain/sh_quay_stairs.png", True)
-    from packs import Pic
-    cut = lambda s: [s.crop((64 * i, 0, 64 * i + 64, 64)) for i in range(8)]
-    m.own("quay stairs", Pic("", (64, 64), (32, 64), cut(stairs[0]), 4, cut(stairs[1]), 4, lies=True))
-    m.put("own:quay stairs", 129, SEA + 1, solid=None)
+    # The stairs down to the jetty end on its planks, so without the pack's foam and
+    # the steps under water.
+    def stairs(night: bool) -> Image.Image:
+        img = m.packs.sheet("sh", "terrain/sh_quay_stairs.png", night).crop((0, 0, 64, 41))
+        img.paste((24, 16, 20, 110), (1, 36, 63, 41))
+        img.paste((24, 16, 20, 255), (1, 36, 63, 37))
+        return img
+
+    m.own("quay stairs", Pic("", (64, 41), (32, 41), [stairs(False)], 4, [stairs(True)], 4, lies=True))
+    m.put("own:quay stairs", 129, SEA + 9 / TILE, solid=None)
     m.open(128, SEA - 1, 129, SEA - 1)
     m.ground[SEA - 1:SEA + 1, 128:130] = ":"
     m.put("sw:outlet_quay_open", OUTLET[0] + 0.5, SEA + 14 / TILE, solid=None)

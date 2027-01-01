@@ -10,7 +10,7 @@ import {
 } from "../content/companions.ts";
 import { LOOKS, type LookKey } from "../content/looks.ts";
 import { TOWN } from "../content/maps.ts";
-import { onHome } from "../game.ts";
+import { aboard } from "../game.ts";
 import { drawActor } from "../gfx/actors.ts";
 import { framesOf } from "../gfx/sheetLayout.ts";
 import { piece } from "../gfx/sheets.ts";
@@ -115,7 +115,7 @@ function drawMine(p: PanelInput, kind: CompanionKind): void {
   const { hud, player, game } = p;
   const { ctx, scale: S } = hud;
   const c = companion();
-  const aboard = onHome(game);
+  const here = aboard(game);
   const w = 270 * S;
   const gemH = 19 * S;
   const gems = Math.max(1, c.diamonds.length);
@@ -171,7 +171,7 @@ function drawMine(p: PanelInput, kind: CompanionKind): void {
   // the diamonds in the box
   let ry = oy + 38 * S;
   hudText(hud, "Diamonds", x + 12 * S, ry + 4 * S, 7.5 * S, "#ffe9a8", "left", true);
-  hudText(hud, aboard ? `${c.set.length} of ${c.sockets} set` : "set on your ship", x + w - 12 * S, ry + 4 * S, 7 * S, "rgba(220,214,190,.7)", "right");
+  hudText(hud, here ? `${c.set.length} of ${c.sockets} set` : "set on your ship", x + w - 12 * S, ry + 4 * S, 7 * S, "rgba(220,214,190,.7)", "right");
   ry += 14 * S;
   if (!c.diamonds.length) {
     hudText(hud, "None yet. Islands hold them.", x + w / 2, ry + 8 * S, 7.5 * S, "rgba(220,214,190,.55)", "center");
@@ -179,7 +179,7 @@ function drawMine(p: PanelInput, kind: CompanionKind): void {
   }
   for (const k of c.diamonds) {
     const on = c.set.includes(k);
-    const hot = aboard && hovering(p, x + 6 * S, ry, w - 12 * S, gemH - 2 * S);
+    const hot = here && hovering(p, x + 6 * S, ry, w - 12 * S, gemH - 2 * S);
     if (on || hot) {
       ctx.fillStyle = hot ? "rgba(202,162,58,.2)" : "rgba(202,162,58,.1)";
       ctx.fillRect(x + 6 * S, ry, w - 12 * S, gemH - 2 * S);
@@ -187,8 +187,8 @@ function drawMine(p: PanelInput, kind: CompanionKind): void {
     gem(p, k, x + 10 * S, ry + 1 * S, 15 * S);
     hudText(hud, DIAMONDS[k].name, x + 30 * S, ry + 6 * S, 7.5 * S, on ? "#ffe9a8" : "#f3eedd", "left", true, w * 0.5);
     hudText(hud, wrapText(hud, DIAMONDS[k].does, 6.5 * S, w - 90 * S)[0], x + 30 * S, ry + 13.5 * S, 6.5 * S, "rgba(220,214,190,.65)");
-    hudText(hud, on ? "SET" : aboard ? "set it" : "", x + w - 12 * S, ry + 9 * S, 7 * S, on ? "#9fe8a8" : "#cfa86a", "right", on);
-    if (aboard) p.hotspots.push({ x: x + 6 * S, y: ry, w: w - 12 * S, h: gemH - 2 * S, fn: () => p.act.setGem(k) });
+    hudText(hud, on ? "SET" : here ? "set it" : "", x + w - 12 * S, ry + 9 * S, 7 * S, on ? "#9fe8a8" : "#cfa86a", "right", on);
+    if (here) p.hotspots.push({ x: x + 6 * S, y: ry, w: w - 12 * S, h: gemH - 2 * S, fn: () => p.act.setGem(k) });
     ry += gemH;
   }
 }

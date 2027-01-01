@@ -68,6 +68,46 @@ def tidy(a: np.ndarray, rounds: int = 2) -> np.ndarray:
     return a
 
 
+def wavy(a: np.ndarray, seed: int, keep: np.ndarray | None = None, longest: int = 5) -> np.ndarray:
+    """No side straight for longer than so many squares: a part of a long one steps out
+    or in by one, but never so that anything gets narrower than two. Nothing changes
+    where `keep` is."""
+    rng = np.random.default_rng(seed)
+    a = a.copy()
+    fixed = np.zeros_like(a) if keep is None else keep.copy()
+    for _ in range(8):
+        for turn in range(4):
+            # The same work on all four sides: here it is the upper one.
+            t, f = np.rot90(a, turn).copy(), np.rot90(fixed, turn).copy()
+            h, w = t.shape
+            for y in range(3, h - 3):
+                edge = t[y] & ~t[y - 1] & ~f[y] & ~f[y - 1]
+                x = 0
+                while x < w:
+                    if not edge[x]:
+                        x += 1
+                        continue
+                    x1 = x
+                    while x1 < w and edge[x1]:
+                        x1 += 1
+                    n = x1 - x
+                    if n > longest:
+                        # Two squares from either end, or it would close up with what is there.
+                        size = int(rng.integers(2, min(n - 4, longest) + 1))
+                        at = x + 2 + int(rng.integers(0, n - 3 - size))
+                        part = slice(at, at + size)
+                        around = slice(max(0, at - 1), at + size + 1)
+                        out = not t[y - 3:y - 1, around].any()
+                        inn = t[y + 1:y + 3, around].all()
+                        if out and (not inn or rng.random() < 0.5):
+                            t[y - 1, part] = True
+                        elif inn:
+                            t[y, part] = False
+                    x = x1
+            a = np.rot90(t, -turn).copy()
+    return tidy(a, 1)
+
+
 def big(a: np.ndarray, least: int = 7) -> np.ndarray:
     """Without its specks: only patches of at least so many squares."""
     from scipy.ndimage import label

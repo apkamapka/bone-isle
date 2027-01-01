@@ -2,12 +2,13 @@
  * The ship under way: the time it takes, what drifts by, what climbs aboard,
  * and what can be seen in the fog. What a voyage is made of is content/sea.ts.
  */
-import { clearDeck, homeWorld, type Game } from "../game.ts";
+import { aboard, clearDeck, homeWorld, type Game } from "../game.ts";
 import { TILE } from "../config.ts";
+import { CABIN } from "../content/maps.ts";
 import { HOME_PIECE, RAIDERS, SEA, VOYAGE, type Flotsam } from "../content/sea.ts";
 import { spawnOnce } from "../entities/monsters.ts";
 import { rnd, rndi } from "../util.ts";
-import { STEPS8, chebTiles, walkable } from "../world/grid.ts";
+import { STEPS8, chebTiles, toTile, walkable } from "../world/grid.ts";
 import { onPortal } from "../world/collision.ts";
 import { nextEntityId } from "../world/entities.ts";
 import { Tile, type Passage, type World } from "../world/types.ts";
@@ -63,9 +64,11 @@ function tickDrift(deck: World, p: Passage, dt: number): void {
   p.drift.push({ id: nextEntityId(), look: f.look, x: (deck.w + 1) * TILE, y: lane * TILE, items });
 }
 
-/** Something climbs over the side, away from the player. */
+/** Something climbs over the side, away from the player. Whoever sits in the cabin
+ *  hears it, and finds it waiting when they come out. */
 function raid(g: Game, deck: World, v: Voyage): void {
-  const P = g.player;
+  const door = deck.portals.find((q) => q.dest === CABIN);
+  const P = g.current === deck || !door ? g.player : { x: door.x, y: door.y, tx: toTile(door.x), ty: toTile(door.y) };
   const isle = SEA[v.to === HOME_PIECE ? v.from : v.to];
   const from = isle.levels?.[0] ?? 1;
   const who = [...RAIDERS].reverse().find((r) => r.from <= from) ?? RAIDERS[0];
@@ -102,8 +105,9 @@ export function tickVoyage(g: Game, dt: number): void {
   const p = (deck.passage ??= newPassage(v));
   const past = (at: number | null): boolean => at !== null && before > at && v.left <= at;
   tickDrift(deck, p, dt);
-  if (g.current !== deck) return;
-  addSkillXp("sail", dt, (t) => floatSelf(deck, P.x, P.y - 52, t, "#7dff9e"));
+  if (!aboard(g)) return;
+  // It is the sea that teaches sailing, not the bunk.
+  if (g.current === deck) addSkillXp("sail", dt, (t) => floatSelf(deck, P.x, P.y - 52, t, "#7dff9e"));
   if (past(p.raidAt)) raid(g, deck, v);
   else if (!deck.safe && !deck.monsters.length) {
     deck.safe = true;

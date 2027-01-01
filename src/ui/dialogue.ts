@@ -188,8 +188,14 @@ export function drawDialogue(
   hits = [];
   if (!b) return;
   const { ctx, screenW, screenH } = hud;
-  const S = hud.panelScale ?? hud.scale;
   const lg = lang();
+  const availW = screenW - (hud.sidebarW ?? 0);
+  const bottom = band ? band.bottom : screenH;
+  const top = band ? band.top : 0;
+  /* On a phone the box takes the whole width and larger letters with it: this is
+   * reading, and there is nothing else on the screen to make room for. */
+  const usual = hud.panelScale ?? hud.scale;
+  const S = hud.touchInput ? Math.max(usual, Math.min(availW / 330, (bottom - top) / 230, usual * 1.6)) : usual;
 
   /* A scrim over everything, including the deck and the action bar. They are
    * drawn before this and they are dead while this is up; dimming them is how
@@ -200,8 +206,7 @@ export function drawDialogue(
   /* Centred on the VISIBLE map, not on the canvas: the column on the right is
    * furniture, and a box centred on the whole canvas sits off to one side of
    * everything the player is looking at. */
-  const availW = Math.max(80 * S, screenW - (hud.sidebarW ?? 0));
-  const w = Math.round(Math.min(availW - 16 * S, 400 * S));
+  const w = Math.round(Math.max(64 * S, Math.min(availW - (hud.touchInput ? 6 : 16) * S, 400 * S)));
   const x = Math.round((availW - w) / 2);
 
   const zoom = frameZoom(S);
@@ -233,8 +238,6 @@ export function drawDialogue(
   const choiceH = choices.length ? (abreast ? chH : choices.length * (chH + 2 * S)) + 2 * S : 0;
 
   /* Rows are derived from the room there is, not fixed. */
-  const bottom = band ? band.bottom : screenH;
-  const top = band ? band.top : 0;
   const roomH = (bottom - top) - (2 * rim + bar + 2 * pad + choiceH + hint + 16 * S);
   const rows = Math.max(ROWS_MIN, Math.min(ROWS_MAX, Math.floor(roomH / lineH)));
 

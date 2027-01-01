@@ -1,5 +1,5 @@
 /** Moving things between containers. */
-import { homeWorld, onHome, type Game } from "../game.ts";
+import { aboard, homeWorld, type Game } from "../game.ts";
 import type { Bag, EqSlot, ItemStack } from "../items.ts";
 import { carriesBound, ITEMS, addItem, addStack, bagWeight, bagSlotsUsed, stackSlotCost, isContainer } from "../items.ts";
 import type { Corpse, GroundItem } from "../world/types.ts";
@@ -44,10 +44,10 @@ export function refUsable(g: Game, ref: ContainerRef): boolean {
   switch (base.c) {
     case "bag": return !!P.pack;
     case "stash": {
-      // Deliberately looked up in HOME only, not through the home fallback:
-      // a chest is reachable when you are standing on the island with it.
-      const st = byId(homeWorld(g).structures, base.id);
-      return onHome(g) && !!st && structInReach(g, st);
+      // Only your own, on your deck or in your cabin, and only the one you are
+      // standing at: not through the home fallback.
+      const st = byId(world.structures, base.id);
+      return aboard(g) && !!st && structInReach(g, st);
     }
     case "corpse": {
       const c = corpseById(world, base.id);
@@ -62,13 +62,14 @@ export function refUsable(g: Game, ref: ContainerRef): boolean {
   }
 }
 
-/** Slots still free in a Storage Chest's whole tree, or null for anything else. */
+/** Slots still free in a Storage Chest's whole tree, or null for anything else: the
+ *  depot, too, does not count. */
 export function chestRoomLeft(g: Game, ref: ContainerRef): number | null {
   const base = baseOf(ref);
   if (base.c !== "stash") return null;
-  const inv = structureById(g.current, base.id, homeWorld(g))?.inv;
-  if (!inv) return null;
-  return inv.length - bagSlotsUsed(inv);
+  const s = structureById(g.current, base.id, homeWorld(g));
+  if (!s?.inv || s.key === "depot") return null;
+  return s.inv.length - bagSlotsUsed(s.inv);
 }
 
 /** Rearrange within one container: fill empty, merge like kinds, else swap. */

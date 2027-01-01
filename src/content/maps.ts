@@ -28,6 +28,7 @@ import type { ItemKind } from "./items.ts";
 import type { MonsterKind } from "./monsters.ts";
 import type { NpcKey } from "./npcs.ts";
 import type { PieceKey } from "./sea.ts";
+import cabinFile from "./maps/cabin.json";
 import depthsFile from "./maps/depths.json";
 import kingdomFile from "./maps/kingdom.json";
 import mineFile from "./maps/mine.json";
@@ -38,9 +39,12 @@ import townFile from "./maps/town.json";
 
 /** Every map there is. A new one starts with a line here. An island a ship can
  *  come to has a line in sea.ts too. */
-export type WorldKey = "ship" | "town" | "sewers" | "depths" | "kingdom" | "throne" | "mine" | "isle" | "cave" | "dark" | "hidden";
-/** The player's own map: their ship, with their chests on it. */
+export type WorldKey = "ship" | "cabin" | "town" | "sewers" | "depths" | "kingdom" | "throne" | "mine" | "isle" | "cave" | "dark" | "hidden";
+/** The player's own map: the deck of their ship. */
 export const HOME: WorldKey = "ship";
+/** The cabin on that deck, with the depot in it. Its owner's alone: whoever they
+ *  have let aboard stays on deck (systems/sea.ts). */
+export const CABIN: WorldKey = "cabin";
 /** The island with the town: where the dead wake up. */
 export const TOWN: WorldKey = "town";
 /** Where the ship's gangway leads: whatever island it lies at. */
@@ -76,7 +80,8 @@ export type Prize =
  */
 export type Thing =
   | { is: "tree"; look?: string }
-  | { is: "rock"; look?: string }
+  /** Gives stone, or this instead. */
+  | { is: "rock"; gives?: ItemKind; look?: string }
   | { is: "monster"; kind: MonsterKind }
   | { is: "npc"; who: NpcKey; beat?: Beat; faces?: Dir }
   | { is: "portal"; to: WayTo; label: string; look?: string;
@@ -97,11 +102,13 @@ export type Thing =
    *  share its `id`, and a gust carries to the other gust with its `id`. */
   | { is: "barrier"; kind: BarrierKind; id?: string; look?: string }
   /** Opens once per character; `locked` with a key, which stays in the lock, or
-   *  `guarded`: not while one of these creatures is alive on the map. */
-  | { is: "treasure"; prize: readonly Prize[]; locked?: ItemKind; guarded?: MonsterKind; look?: string }
-  /** A workshop of the town, or something from the build menu that is there from
-   *  the start. */
-  | { is: "structure"; key: "forge" | "tower" | "dummy" | "range" | "chest"; tier?: 1 | 2 | 3; look?: string }
+   *  `guarded`: not while one of these creatures is alive on the map. `loose` is no
+   *  chest but the thing itself, a heap of gold or a purse: it stops nobody, and
+   *  whoever has taken it does not see it any more. */
+  | { is: "treasure"; prize: readonly Prize[]; locked?: ItemKind; guarded?: MonsterKind; loose?: boolean; look?: string }
+  /** A workshop of the town, the depot in the cabin, or something from the build
+   *  menu that is there from the start. */
+  | { is: "structure"; key: "forge" | "tower" | "depot" | "dummy" | "range" | "chest"; tier?: 1 | 2 | 3; look?: string }
   /** Where a new character starts. */
   | { is: "spawn" }
   /** Where the dead wake up. */
@@ -112,7 +119,8 @@ export type Weather = "rain" | "storm" | "fog" | "snow" | "leaves";
 
 /** The sky over a map. Without one the day simply flows, always clear. */
 export interface MapSky {
-  /** The hour stands still: it is always night here, or always day. */
+  /** The hour stands still: it is always night here, or always day, as in a room
+   *  with its lamps lit. */
   time?: "day" | "night";
   /** What share of the time each weather takes, 0 to 1. The rest is clear. */
   weather?: Readonly<Partial<Record<Weather, number>>>;
@@ -153,6 +161,7 @@ export const MAPS: Readonly<Record<WorldKey, MapDef>> = {
     safe: true,
     ...built(shipFile),
   },
+  cabin: { name: "Your Cabin", safe: true, sky: { time: "day" }, sound: "sea", ...built(cabinFile) },
   town: {
     name: "Lantern Isle",
     ...built(townFile),

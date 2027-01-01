@@ -369,6 +369,9 @@ export interface UiState {
   /** Open windows, back-to-front. The last one is drawn on top and grabs input first. */
   windows: PanelWindow[];
   placing: StructKey | null;
+  /** What stands on deck already and is being carried somewhere else; `placing` is
+   *  its kind. Null while something new is put down. */
+  moving: Structure | null;
   selSlot: EqSlot | null;
   loot: Corpse | null;
   npc: Npc | null;
@@ -408,7 +411,8 @@ export interface UiState {
 }
 
 export interface PanelActions {
-  startPlacing: (key: StructKey) => void;
+  /** Pick a square for something new, or for `s`, which stands on deck already. */
+  startPlacing: (key: StructKey, s?: Structure) => void;
   useItem: (kind: ItemKind, slotIndex: number, ref: ContainerRef) => void;
   equipItem: (kind: ItemKind, slotIndex: number) => void;
   unequip: (slot: EqSlot) => void;

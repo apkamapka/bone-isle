@@ -17,7 +17,7 @@ from land import HIDES, Land
 from houses import Builder
 from nature import LAYERS, WW, cliff, coast, fall_ways, sea
 from packs import Packs
-from shapes import big, grow, tidy
+from shapes import big, grow, tidy, wavy
 import farms
 import port as harbour
 import rules
@@ -31,7 +31,10 @@ def build(packs: Packs) -> Land:
     m = Land(packs, W, H, LAYERS)
     isle, islets = where.land(), where.islets()
     ground = isle | islets
-    high, top = where.highland() & ground, where.summit() & ground
+    # A strip of low ground all along the sea: where the edge of the high ground and
+    # the coast share a square, foam and rocks run into one another.
+    high = tidy(where.highland() & ~grow(~ground, 4))
+    top = tidy(where.summit() & ~grow(~high, 2))
     river = where.rivers() & ground
     x0, y0, x1, y1 = where.WALL
     town = np.zeros((H, W), bool)
@@ -42,8 +45,8 @@ def build(packs: Packs) -> Land:
     ground |= quay
     built = town | quay
     river &= ~built
-    bog = where.bog() & ground & ~built & ~grow(river, 1.5) | (where.bog() & river)
-    bog &= ~river
+    joined = where.mouths()
+    bog = wavy(where.bog() & ~built & ~river & ~grow(river & ~joined, 1.5) & ~grow(~ground, 3), 1, grow(joined, 1)) & ~river
     sand = where.beaches(ground, grow(high, 2) | built)
     roads = where.roads()
     path = roads["thin"] & ground & ~built & ~river & ~bog & ~grow(high & ~roads["thin"], 0)
@@ -56,20 +59,21 @@ def build(packs: Packs) -> Land:
     m.patch("paving", "tt", "terrain/tt_setts.png", quay, 4)
     m.shapes("sand", "ww", WW % "sand", sand, sand | ~ground)
     floor = (woods["spruce"] | woods["oak"] | woods["spider"] | woods["pine"]) & ground & ~sand & ~built
-    floor = big(tidy(floor & (where.P.noise(3.2, 90) < 0.85)), 20)
+    floor = big(wavy(tidy(floor & (where.P.noise(3.2, 90) < 0.85)), 2) & ground & ~sand & ~built, 20)
     m.shapes("forest", "ww", WW % "forest_floor", floor)
     # A road out of a gate comes in over the paving for a little.
     lanes = where.P.box(x0 - 3, 92, x0 + 1, 94) | where.P.box(x1 - 1, 92, x1 + 3, 94) | where.P.box(where.GATE_X - 1, y0 - 3, where.GATE_X + 1, y0 + 1)
+    lanes |= where.P.box(63, 123, 67, 125) | where.P.box(133, 129, 136, 130)
     path |= lanes | (farms.yard() & ground & ~built)
     m.shapes("path", "ww", WW % "path", path)
     falls = fall_ways((H, W), where.FALLS)
-    m.shapes("river", "ww", WW % "river", river, river | ~ground | falls | (town & where.P.box(where.CANAL[0], y0, where.CANAL[1], y1)))
+    m.shapes("river", "ww", WW % "river", river, river | ~ground | falls | (bog & joined) | (town & where.P.box(where.CANAL[0], y0, where.CANAL[1], y1)))
     m.shapes("bog", "ww", WW % "bog", bog, bog | river)
     coast(m, ground, river, quay)
 
     outside = ground & ~built & grow(built, 1.5) & ~river
     m.patch("paving", "tt", "terrain/tt_setts.png", outside, 4)
-    m.shapes("grass", "tt", "terrain/tt_grass.png", outside, ground & ~built)
+    m.verge("grass", ("tt", "terrain/tt_grass.png"), ("ww", WW % "ground"), outside, ground & ~built)
     streets = inside.ground(m)
     docks = harbour.ground(m, ground)
     canal = streets["canal"] | docks["canal"]
@@ -93,7 +97,7 @@ def build(packs: Packs) -> Land:
     rules.keep_free(m)
     g = {
         "ground": ground, "built": built, "river": river, "bog": bog, "sand": sand, "path": path, "floor": floor,
-        "field": fields["field"] | fields["garden"] | fields["ploughed"],
+        "high": high, "top": top, "field": fields["field"] | fields["garden"] | fields["ploughed"],
     }
     wilds.wilds(m, b, g)
     rules.rules(m, g)

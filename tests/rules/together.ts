@@ -1,8 +1,8 @@
 /** What is ready for more than one player. Two of them share the maps here, each
  *  with a game and a state of their own, the way a server will hold them. */
 import { ok, section } from "../kit.ts";
-import { mob, withDice } from "../arena.ts";
-import { HOME, TOWN } from "../../src/content/maps.ts";
+import { chestOn, mob, withDice } from "../arena.ts";
+import { CABIN, HOME, TOWN } from "../../src/content/maps.ts";
 import { createPlayer } from "../../src/entities/player.ts";
 import { MONSTER_DEFS } from "../../src/entities/monsters.ts";
 import { createGame, onHome, travelTo, type Game } from "../../src/game.ts";
@@ -66,6 +66,7 @@ section("whose copy of a map", () => {
   ok(copyOf("cave", 3, p) === copyOf("cave", 7, p), "or one for a party");
   ok(copyOf("cave", 3) === copyOf("cave", 7, p), "the same the leader was in before they had one");
   ok(copyOf(HOME, 3, p) !== copyOf(HOME, 7, p), "and a deck is always its owner's");
+  ok(copyOf(CABIN, 3, p) !== copyOf(CABIN, 7, p), "the cabin even more so");
 });
 
 section("whom a kill belongs to", () => {
@@ -160,7 +161,7 @@ section("a guest aboard", () => {
   as("b", (g) => {
     gainPiece("isle");
     ok(!onHome(g), "a friend's deck is not home");
-    const chest = g.current.structures.find((s) => s.key === "chest")!;
+    const chest = chestOn(g.current);
     go(g, chest.tx, chest.ty + 2);
     ok(!refUsable(g, { c: "stash", id: chest.id }), "and the chests on it stay shut");
     ok(!setSail(g, "isle") && !sea().voyage, "nobody weighs anchor on somebody else's ship");
@@ -174,6 +175,22 @@ section("a guest aboard", () => {
   as("a", () => {
     sea().voyage = { from: "dark", to: "town", left: 30, of: 60 };
     states.b.aboard = states.a.sea;
+  });
+  const door = a.worlds[HOME].portals.find((p) => p.dest === CABIN)!;
+  b.current = a.worlds[HOME];
+  as("b", (g) => {
+    ok(leadsTo(door, HOME) === null, "the cabin is not for guests");
+    placeWalker(g.player, door.x, door.y);
+    g.player.tpCd = 0;
+    tickGame(g, 0.01, still);
+    ok(g.current.key === HOME, "whoever tries the door stays on deck");
+  });
+  as("a", (g) => {
+    g.current = g.worlds[HOME];
+    placeWalker(g.player, door.x, door.y);
+    g.player.tpCd = 0;
+    tickGame(g, 0.01, still);
+    ok(g.current.key === CABIN, "and the captain walks in, at sea as well");
   });
   ok(as("b", () => leadsTo({ dest: "shore" }, HOME) === null && placeOf(HOME) === "sea"), "nobody steps off a friend's ship at sea");
 });

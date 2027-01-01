@@ -1,12 +1,12 @@
 /** The smith in town, and what a player builds on their ship. */
 import { homeChests, homeWorld, onHome, type Game } from "../game.ts";
 import type { ItemKind, Recipe } from "../items.ts";
-import { ITEMS, addItem, craftAcross, walletAcross, takeGoldAcross } from "../items.ts";
+import { ITEMS, addItem, amount, craftAcross, walletAcross, takeGoldAcross } from "../items.ts";
 import type { Structure } from "../world/types.ts";
 import { placeOnGround } from "../world/ground.ts";
 import { applySmelt, smeltBlocker, applyGem, GEM_TROPHY_KINDS, type ForgeTier } from "../systems/smelt.ts";
 import {
-  tryPlace, tryUpgrade, canAfford, buildCost, upgradeCost, tierOf, countOwned, STRUCT_KEYS,
+  tryMove, tryPlace, tryUpgrade, canAfford, buildCost, upgradeCost, tierOf, countOwned, STRUCT_KEYS,
   type StructKey,
 } from "../systems/building.ts";
 import { townTier } from "../systems/sea.ts";
@@ -58,7 +58,7 @@ export function giveMaterial(g: Game, kind: ItemKind, n: number): void {
   for (const ch of homeChests(g)) { if (left <= 0) break; left = addItem(ch, kind, left); }
   if (left <= 0) return;
   placeOnGround(g.current, kind, left, P.x, P.y);
-  tell(g, `${left} ${ITEMS[kind].name} dropped at your feet`, "#e0a06a");
+  tell(g, `${amount(kind, left)} dropped at your feet`, "#e0a06a");
 }
 
 /** Cut one Essential Gem from three DIFFERENT trophies plus coal. */
@@ -106,5 +106,13 @@ export function build(g: Game, key: StructKey, x: number, y: number): BuildOutco
     return "poor";
   }
   tell(g, "can't build here", "#e0a06a");
+  return "blocked";
+}
+
+/** Carry something on deck to another place, the square under world point (x, y). */
+export function rebuild(g: Game, s: Structure, x: number, y: number): BuildOutcome {
+  if (!onHome(g)) { tell(g, "you can only build on your ship", "#e0a06a"); return "away"; }
+  if (tryMove(homeWorld(g), g.player, s, x, y)) return "built";
+  tell(g, "it can't stand here", "#e0a06a");
   return "blocked";
 }

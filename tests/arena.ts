@@ -4,10 +4,13 @@ import { createPlayer, refreshDerived, type Player } from "../src/entities/playe
 import { MONSTER_DEFS, spawnAtPost, updateMonsters, type MonsterDef, type Prey } from "../src/entities/monsters.ts";
 import type { MonsterKind } from "../src/content/monsters.ts";
 import { TILE, expNeeded } from "../src/config.ts";
+import { emptyStash } from "../src/items.ts";
 import { tickBlows } from "../src/systems/blows.ts";
+import { CHEST_SLOTS, canPlaceAt, replaceStructures } from "../src/systems/building.ts";
 import { buildWorld } from "../src/world/build.ts";
+import { nextEntityId } from "../src/world/entities.ts";
 import { tileCenter } from "../src/world/grid.ts";
-import type { Monster, World } from "../src/world/types.ts";
+import type { Monster, Structure, World } from "../src/world/types.ts";
 
 /**
  * Two creatures for rules that nobody on the first island uses yet: one that mends
@@ -28,6 +31,19 @@ export const CASTER = spare("testCaster", {
     { name: "Fire", element: "fire", tier: 0, shape: "field", dmg: [0, 0], range: 8 * TILE, cooldownS: 7, fieldS: 8 },
   ],
 });
+
+/** Put a chest with room for fifty things on a deck, for nothing. */
+export function chestOn(deck: World): Structure {
+  for (let y = 1; y < deck.h; y++) {
+    for (let x = 1; x < deck.w; x++) {
+      if (!canPlaceAt(deck, "chest", x, y)) continue;
+      const s: Structure = { id: nextEntityId(), key: "chest", tx: x, ty: y, tier: 2, anim: 0, inv: emptyStash(CHEST_SLOTS[1]) };
+      replaceStructures(deck, [...deck.structures, s]);
+      return s;
+    }
+  }
+  throw new Error("the ship is full");
+}
 
 /** A map drawn in the test: `#` rock, `:` ground, letters from the legend. */
 export function arena(rows: string[], legend: Record<string, Thing> = {}, more: Partial<MapDef> = {}): World {

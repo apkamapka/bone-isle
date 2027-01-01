@@ -35,6 +35,8 @@ export interface StructDef {
   /** How many rows of the pad, counted from the FRONT (the bottom edge, where the artwork rests),
    *  actually block movement. Omitted means all of them. */
   solidRows?: number;
+  /** How high it stands, in px, when that is more than its square: a click on its upper half counts. */
+  tall?: number;
   /** May the player own more than one of these? */
   multi?: boolean;
   /** Tier I first. A one-entry list means the structure has no upgrades. */
@@ -44,7 +46,7 @@ export interface StructDef {
 /** A workshop of the town. Everybody shares it, and how good it is depends on
  *  who asks: on how many islands they have discovered (systems/sea.ts). */
 export type Workshop = "forge" | "tower";
-export type StructKey = Workshop | "dummy" | "range" | "chest";
+export type StructKey = Workshop | "depot" | "dummy" | "range" | "chest";
 
 /** Everything that can stand somewhere. */
 export const STRUCTS: Record<StructKey, StructDef> = {
@@ -64,17 +66,22 @@ export const STRUCTS: Record<StructKey, StructDef> = {
       { desc: "Sells tier III crystals" },
     ],
   },
+  depot: {
+    name: "Depot", solid: true, single: true,
+    tiers: [{ desc: "Holds all you own, however much it is" }],
+  },
+  // A ship comes with one dummy and one target. Where they stand is up to the player.
   dummy: {
-    name: "Training Dummy", solid: true, single: true,
+    name: "Training Dummy", solid: true, single: true, tall: 56,
     tiers: [
-      { cost: { wood: 20, stone: 15 }, desc: "Trains Sword Fighting at half rate" },
+      { cost: {}, desc: "Trains Sword Fighting at half rate" },
       { cost: { wood: 50, stone: 30, bones: 20 }, desc: "Also trains Shielding" },
       { cost: { wood: 100, stone: 80, bones: 50, steel: 5 }, desc: "Faster on both" },
     ],
   },
   range: {
-    name: "Archery Range", solid: true, single: true,
-    tiers: [{ cost: { wood: 20, stone: 10 }, desc: "Shoot it to train Distance Fighting" }],
+    name: "Archery Range", solid: true, single: true, tall: 52,
+    tiers: [{ cost: {}, desc: "Shoot it to train Distance Fighting" }],
   },
   chest: {
     // Waist-high furniture, not a building: only the row it rests on blocks,
@@ -93,6 +100,26 @@ export const STRUCT_KEYS: readonly StructKey[] = ["dummy", "range", "chest"];
 
 /** Slots a Storage Chest holds at each tier. */
 export const CHEST_SLOTS: readonly number[] = [10, 50, 100];
+
+/** How many stand in a row of the depot's window. */
+export const DEPOT_COLS = 10;
+/** Rows an empty depot shows. */
+const DEPOT_ROWS = 5;
+/** Where even the depot ends. Nobody gets there by playing, but a character's save
+ *  has to stay under a megabyte (supabase/001-characters.sql), and one that grew past
+ *  it would no longer be kept. */
+export const DEPOT_MAX = 10000;
+
+/** Make the depot as long as it has to be: the rows in use and at least one empty
+ *  one. Whoever reaches into it goes through here, so it never gets full. */
+export function depotRoom(inv: Bag): Bag {
+  let used = inv.length;
+  while (used > 0 && inv[used - 1] === null) used--;
+  const want = Math.min(DEPOT_MAX, Math.max(DEPOT_ROWS, Math.ceil(used / DEPOT_COLS) + 1) * DEPOT_COLS);
+  if (inv.length > want) inv.length = Math.max(want, used);
+  while (inv.length < want) inv.push(null);
+  return inv;
+}
 
 /** Training rates by dummy tier, as a fraction of real combat. */
 export const DUMMY_TIER_RATE: readonly number[] = [0.5, 0.5, 0.6];
@@ -216,6 +243,40 @@ function markSolid(home: World, key: string, tx: number, ty: number, on = true):
   const n = footprint(key);
   const rows = solidRows(key);
   for (let j = n - rows; j < n; j++) for (let i = 0; i < n; i++) home.solid[ty + j][tx + i] = on;
+}
+
+/** Has the player put this down on their ship, so that they may move it? */
+export function isMovable(home: World, s: Structure): boolean {
+  return STRUCT_KEYS.includes(s.key as StructKey) && home.structures.includes(s);
+}
+
+/** Could `s` stand with its top-left tile here? Its own squares do not count
+ *  against it. */
+export function canMoveTo(home: World, s: Structure, tx: number, ty: number): boolean {
+  if (!isMovable(home, s)) return false;
+  const i = home.structures.indexOf(s);
+  markSolid(home, s.key, s.tx, s.ty, false);
+  home.structures.splice(i, 1);
+  const ok = canPlaceAt(home, s.key as StructKey, tx, ty);
+  home.structures.splice(i, 0, s);
+  markSolid(home, s.key, s.tx, s.ty);
+  return ok;
+}
+
+/** Carry a structure to another place, footprint centred on world pixel (wx,wy),
+ *  with everything in it. It costs nothing. */
+export function tryMove(home: World, p: Player, s: Structure, wx: number, wy: number): boolean {
+  const n = footprint(s.key);
+  const tx = Math.round(wx / TILE - n / 2);
+  const ty = Math.round(wy / TILE - n / 2);
+  if (!canMoveTo(home, s, tx, ty)) return false;
+  markSolid(home, s.key, s.tx, s.ty, false);
+  s.tx = tx;
+  s.ty = ty;
+  markSolid(home, s.key, tx, ty);
+  unstick(home, p);
+  sound("build", { world: home, x: (tx + n / 2) * TILE, y: (ty + n / 2) * TILE });
+  return true;
 }
 
 /**

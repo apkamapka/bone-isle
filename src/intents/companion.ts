@@ -1,6 +1,6 @@
 /** What a player asks of their companion: which one it is, what it does, which
  *  diamonds are set in it. */
-import { onHome, type Game } from "../game.ts";
+import { aboard, type Game } from "../game.ts";
 import { COMPANIONS, DIAMONDS, type CompanionKind, type DiamondKey, type Order } from "../content/companions.ts";
 import { TOWN } from "../content/maps.ts";
 import {
@@ -33,7 +33,7 @@ export function orderIt(o: Order): void {
 
 /** Set a diamond, or take it out: on the ship only. */
 export function setGem(g: Game, k: DiamondKey): void {
-  if (!onHome(g)) { tell(g, "diamonds are set on your ship", "#e0a06a"); return; }
+  if (!aboard(g)) { tell(g, "diamonds are set on your ship", "#e0a06a"); return; }
   const was = companion().set.includes(k);
   if (!toggleDiamond(k)) { tell(g, "no socket free", "#e0a06a"); return; }
   tell(g, `${DIAMONDS[k].name} ${was ? "taken out" : "set"}`, DIAMONDS[k].color);

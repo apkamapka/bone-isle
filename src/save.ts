@@ -10,9 +10,9 @@
  * every pack, so whatever a save mentions that no longer exists is dropped, and
  * a player whose square is gone stands where that map begins.
  */
-import { buildWorlds, populateAll, respawnInTown, zoneText, type Game } from "./game.ts";
+import { buildWorlds, depot, populateAll, respawnInTown, zoneText, type Game } from "./game.ts";
 import { BAG_SIZE, CORPSE_DECAY_S, GROUND_DESPAWN_S, expNeeded } from "./config.ts";
-import { HOME, type WorldKey } from "./content/maps.ts";
+import { CABIN, HOME, type WorldKey } from "./content/maps.ts";
 import { MONSTER_DEFS } from "./content/monsters.ts";
 import { createPlayer, refreshDerived } from "./entities/player.ts";
 import { feetBlocked, worldSpawn } from "./world/collision.ts";
@@ -20,7 +20,9 @@ import { placeWalker } from "./world/grid.ts";
 import { nextEntityId } from "./world/entities.ts";
 import { pileSpot } from "./world/ground.ts";
 import { PLAYER_BODY, type Corpse, type GroundItem, type Structure, type World } from "./world/types.ts";
-import { canPlaceAt, replaceStructures, STRUCTS, STRUCT_KEYS, CHEST_SLOTS, type StructKey } from "./systems/building.ts";
+import {
+  canPlaceAt, depotRoom, replaceStructures, STRUCTS, STRUCT_KEYS, CHEST_SLOTS, DEPOT_MAX, type StructKey,
+} from "./systems/building.ts";
 import { loadCompanion, type CompanionState } from "./systems/companion.ts";
 import { loadSea, type SeaState } from "./systems/sea.ts";
 import { loadFriends, type Friend } from "./systems/friends.ts";
@@ -42,8 +44,8 @@ import {
 import { online as cloudOnline, record as cloudRecord, enteredSave, SAVE_UNREADABLE } from "./net/cloudSave.ts";
 
 const KEY = "bone-isle-save-v2";
-/** What is written today. */
-export const SAVE_V = 20;
+/** What is written today. 21 has the depot in it. */
+export const SAVE_V = 21;
 /** The oldest that can still be read. Everything before 20 is from the old game
  *  (Bone Isle), whose maps and gear are gone: such a character starts anew. */
 export const SAVE_V_FIRST = 20;
@@ -66,6 +68,8 @@ interface SaveData {
   pvp: { skull: Skull; t: number; frags: number };
   /** Everything built on the ship, chests with what is in them. */
   home: Structure[];
+  /** What is in the depot, up to the last thing in it. */
+  depot?: Bag;
   ground: Partial<Record<WorldKey, GroundItem[]>>;
   corpses: Partial<Record<WorldKey, Corpse[]>>;
   /** Fog of war per map: its size, then run lengths starting with "unseen". */
@@ -132,6 +136,13 @@ export function hasSave(): boolean {
   }
 }
 
+/** Without the empty places after the last thing in it. */
+function kept(bag: Bag): Bag {
+  let n = bag.length;
+  while (n > 0 && bag[n - 1] === null) n--;
+  return bag.slice(0, n);
+}
+
 function snapshot(g: Game): SaveData {
   const p = g.player;
   const data: SaveData = {
@@ -149,6 +160,7 @@ function snapshot(g: Game): SaveData {
     modes: { stance: stance(), chase: chasing(), safeMode: safeMode() },
     pvp: { ...active().pvp },
     home: g.worlds[HOME].structures.filter((s) => s.key in STRUCTS),
+    depot: kept(depot(g)),
     ground: {},
     corpses: {},
     explored: {},
@@ -245,6 +257,8 @@ function restore(data: SaveData): Game {
   }
   const home = worlds[HOME];
   restoreHome(home, list(data.home).flatMap(readStructure));
+  const store = worlds[CABIN].structures.find((s) => s.key === "depot");
+  if (store) store.inv = depotRoom(list(data.depot).slice(0, DEPOT_MAX).map(readStack));
 
   const sp = data.player;
   const player = createPlayer(worldSpawn(home));

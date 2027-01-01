@@ -28,11 +28,11 @@ WALLS = {
     "kingdom": dict(burrow_wall=2.4, banner_wall_small=2, banner_wall=1.6, garland_3=1.2, garland_2=1.2, paintings_wall=1.2, chalk_marks=1.6, niche=0.8, wall_hole=1.2, chains=0.8),
 }
 FLOORS = {
-    "brick": dict(barrels=2, crates=2, sacks=1.4, trash_heaps=1.4, bones=1.2, puddles=2.4, litter=5, rat_trap=1, lost_things=1.2, tools=0.8, wheelbarrow=0.5, floor_drains=1.4, cobwebs_floor=1,
+    "brick": dict(barrels=2, crates=2, sacks=1.4, trash_heaps=1.4, bones=1.2, puddles=2.4, litter=5, rat_trap=1, tools=0.8, wheelbarrow=0.5, cobwebs_floor=1,
                   rubble_1=0.8, boots=0.5, books=0.4, cart_wheel=0.4, umbrella=0.3, statue_head=0.3, mushrooms_two=0.6, rolled_mattress=0.3),
     "flooded": dict(puddles=4, slime_round=1.4, slime_large=1, slime_small=1.4, mushrooms_five=1.4, mushrooms_three=1.6, mushrooms_two=1.6, mushrooms_green=1.6, bones=1.6, lime_floor=1.6, rubble_1=1, rubble_2=0.6,
-                    trash_heaps=0.8, litter=1.6, barrels=0.7, cobwebs_floor=1, lost_adventurers=0.12, travelling_trunk=0.3, boots=0.4, statue_head=0.4, floor_drains=1),
-    "kingdom": dict(rat_beds=2.4, stolen_things=2.4, food=1.6, coins=1.6, nest=1, bones=1.4, litter=2.4, burrow_floor=1.2, trash_heaps=1, candles_three=1, candlesticks=0.8, barricade_1=0.6, bombs=0.5, crates=0.8, barrels=0.8, sacks=0.8),
+                    trash_heaps=0.8, litter=1.6, barrels=0.7, cobwebs_floor=1, lost_adventurers=0.12, travelling_trunk=0.3, boots=0.4, statue_head=0.4),
+    "kingdom": dict(rat_beds=2.4, stolen_things=2.4, food=1.6, nest=1, bones=1.4, litter=2.4, burrow_floor=1.2, trash_heaps=1, candles_three=1, candlesticks=0.8, barricade_1=0.6, bombs=0.5, crates=0.8, barrels=0.8, sacks=0.8),
 }
 
 
@@ -50,7 +50,7 @@ def live(u: Under, kind: str, where: np.ndarray, how_many: int, apart: float, n:
         free[t["y"], t["x"]] = False
         if t["is"] == "portal":
             # Nothing waits right where somebody climbs in.
-            free &= ~u.p.box(t["x"] - 5, t["y"] - 5, t["x"] + 5, t["y"] + 5)
+            free &= ~u.p.box(t["x"] - 4, t["y"] - 4, t["x"] + 4, t["y"] + 4)
     spots = u.p.scatter(free, apart, n)[:how_many]
     if len(spots) < how_many:
         print(f"only {len(spots)} of {how_many} {kind} fit (number {n})")
@@ -117,6 +117,11 @@ def sewers(packs: Packs) -> Land:
     # ---- ways
     ladder(u, 6, 12, "town", "up into the alley", "manhole")
     ladder(u, 82, 9, "town", "up into the street", "grate")
+    # Along the great channel they lean on its wall.
+    for x, y, where, link in ((12, 26, "to the west gate", "west street"), (52, 26, "to the market", "market"), (76, 26, "to the canal", "canal"),
+                              (88, 26, "to the east gate", "east gate"), (29, 20, "into the northern street", "north street"), (41, 51, "into the southern street", "south street")):
+        u.hung[y, x - 1:x + 2] = True
+        ladder(u, x, y, "town", f"up {where}", link)
     stairs_up(u, 84, 17, "town", "up to the inn", "cellar")
     m.daylight(64, 67, 2); m.daylight(59, 67, 3)
     for i in range(3):
@@ -143,7 +148,10 @@ def sewers(packs: Packs) -> Land:
     u.stand("smugglers_stash", 87, 20.6); u.stand("barrels", 82.4, 21.6, 2); u.stand("crates", 87.6, 22.6, 1)
     u.on_wall("secret_wall", 8, 55, 5, 2)
     m.chest(5, 60, [["healRune", 1], ["platinumCoin", 3]]); m.chest(49, 6, [["hpPotion", 8], ["platinumCoin", 1]])
-    u.stand("candles_six", 8, 60.6, solid=None); u.stand("coins", 10.4, 62, 1); u.stand("travelling_trunk", 11.6, 58.4)
+    u.stand("candles_six", 8, 60.6, solid=None); m.find("sw:coins", 10.4, 62, [["goldCoin", 45]], 1); u.stand("travelling_trunk", 11.6, 58.4)
+    # Purses that slipped through a grate.
+    for x, y, n in ((13.4, 29.4, 18), (54.6, 36.4, 25), (86.5, 36.6, 20), (30.4, 21.6, 15), (27.4, 51.4, 22), (72.6, 20.4, 30)):
+        m.find("sw:lost_things", x, y, [["goldCoin", n]], 3)
     # ---- the pipe hall
     for x, y, v in ((21, 39, 1), (21, 40, 2), (22, 40, 0), (23, 40, 0), (24, 40, 3), (24, 39, 1), (47, 39, 1), (47, 40, 2), (48, 40, 0), (49, 40, 3), (49, 39, 1)):
         m.put("sw:pipes", x + 0.5, y + 1, v, solid=None, flat=True)
@@ -272,8 +280,11 @@ def kingdom(packs: Packs) -> Land:
         u.stand("rat_beds", x, y, v, solid=None)
     u.stand("kitchen", 8, 8); u.stand("bomb_workshop", 17.6, 7.4); u.stand("shaman_corner", 22.6, 15); u.stand("bomb_lit", 20.6, 9.4, solid=None); u.stand("bombs", 14, 8, 0); u.stand("food", 5, 11, 0); u.stand("food", 10.6, 10.4, 1)
     # ---- the treasury
-    u.stand("gold_large", 80.6, 9); u.stand("gold_medium", 76, 8); u.stand("gold_small", 73.4, 9); u.stand("gold_medium", 83.4, 13); u.stand("gold_small", 78.6, 12.4); u.stand("clock", 70, 7.4); u.stand("clock", 72, 7.6); u.stand("paintings", 66, 6.4, 0)
-    u.stand("paintings", 68, 6.4, 2); u.stand("candelabrum", 78, 7); u.stand("travelling_trunk", 65, 11); u.stand("stolen_things", 68, 13, 0); u.stand("stolen_things", 71.4, 15, 2)
+    for n, x, y, v, prize in (("gold_large", 80.6, 9, 0, ["platinumCoin", 3]), ("gold_medium", 76, 8, 0, ["platinumCoin", 1]), ("gold_medium", 83.4, 13, 0, ["platinumCoin", 1]), ("gold_small", 73.4, 9, 0, ["goldCoin", 60]),
+                              ("gold_small", 78.6, 12.4, 0, ["goldCoin", 60]), ("coins", 66.4, 15.4, 2, ["goldCoin", 40]), ("coins", 74.6, 16.4, 1, ["goldCoin", 35]), ("coins", 48.4, 58.4, 0, ["goldCoin", 25]), ("coins", 15.4, 18.4, 2, ["goldCoin", 40])):
+        m.find(f"sw:{n}", x, y, [prize], v)
+    u.stand("clock", 70, 7.4); u.stand("clock", 72, 7.6); u.stand("paintings", 66, 6.4, 0)
+    u.stand("paintings", 68, 6.4, 2); u.stand("candelabrum", 78, 7); u.stand("travelling_trunk", 65, 11); u.stand("stolen_things", 68, 13, 3); u.stand("stolen_things", 71.4, 15, 2)
     m.chest(82, 17, [["healRune", 3], ["platinumCoin", 10]]); m.chest(83, 58, [["aegisRune", 1], ["platinumCoin", 6]])
     # ---- the cages
     for x, y, v in ((74.4, 28.6, 1), (78.4, 28.6, 0), (82.4, 28.6, 2), (74.4, 38, 0), (82.4, 38.4, 1)):
@@ -311,9 +322,9 @@ def throne(packs: Packs) -> Land:
         u.on_wall(n, x, 5, v, wide)
     for n, x, wide in (("banner_wall_small", 13.5, 1), ("banner_wall_small", 19.5, 1), ("torch", 12.4, 1), ("torch", 20.6, 1), ("garland_3", 10, 3), ("burrow_wall", 22.5, 1)):
         u.on_wall(n, x, 28, 0, wide)
-    for n, x, y, v in (("throne", 16.5, 7.9, 0), ("gold_large", 10.8, 8.6, 0), ("gold_medium", 20.9, 8.3, 0), ("gold_small", 22.6, 9.4, 0), ("gold_small", 12.6, 9.6, 0), ("giant_cheese", 26.2, 9.3, 0), ("candelabrum", 13.4, 7.2, 0),
+    for n, x, y, v in (("throne", 16.5, 7.9, 0), ("giant_cheese", 26.2, 9.3, 0), ("candelabrum", 13.4, 7.2, 0),
                        ("candelabrum", 19.6, 7.2, 0), ("candelabrum", 13.9, 10.5, 0), ("candelabrum", 19.1, 10.5, 0), ("clock", 4, 6.9, 0), ("paintings", 5.55, 5.35, 0), ("paintings", 8.35, 5.3, 1), ("paintings", 24.6, 5.35, 2), ("cage", 4.6, 12.4, 1),
-                       ("cage", 4.6, 15.4, 0), ("food", 27.4, 12.4, 0), ("food", 27.8, 14, 1), ("food", 26.6, 13.6, 2), ("stolen_things", 6.6, 9, 0), ("stolen_things", 4.4, 9.4, 3), ("coins", 7.6, 9.8, 2), ("coins", 24.2, 10.8, 1),
+                       ("cage", 4.6, 15.4, 0), ("food", 27.4, 12.4, 0), ("food", 27.8, 14, 1), ("food", 26.6, 13.6, 2), ("stolen_things", 6.6, 9, 1), ("stolen_things", 4.4, 9.4, 3),
                        ("banner_pole", 3.9, 18.6, 0), ("banner_pole", 28.1, 18.6, 0), ("weapon_rack", 27.2, 21.6, 0), ("war_drum", 5, 21.4, 0), ("barricade_2", 5, 24.6, 0), ("barricade_2", 27, 24.6, 0), ("candles_six", 12.9, 24.4, 0),
                        ("candles_six", 20.1, 24.4, 0), ("nest", 27.3, 19.7, 0), ("weapon_rack", 10.4, 30.1, 0), ("candelabrum", 14.2, 29.6, 0), ("candelabrum", 18.8, 29.6, 0), ("banner_pole", 9.6, 31.6, 0), ("banner_pole", 22.4, 31.6, 0),
                        ("bombs", 21.9, 30.2, 0), ("stolen_things", 12, 31.4, 2)):
@@ -322,6 +333,10 @@ def throne(packs: Packs) -> Land:
         u.over("chandelier", x, 16.9 + SMALL)
     way(u, 15, 31, "kingdom", "back to the village", "throne", 3)
     m.thing(16, 10, **{"is": "monster", "kind": "ratKing"})
+    # His gold, for whoever has beaten him.
+    for n, x, y, v, prize in (("gold_large", 10.8, 8.6, 0, ["platinumCoin", 4]), ("gold_medium", 20.9, 8.3, 0, ["platinumCoin", 2]), ("gold_small", 22.6, 9.4, 0, ["goldCoin", 80]), ("gold_small", 12.6, 9.6, 0, ["goldCoin", 80]),
+                              ("coins", 7.6, 9.8, 2, ["goldCoin", 40]), ("coins", 24.2, 10.8, 1, ["goldCoin", 40])):
+        m.find(f"sw:{n}", x, y + SMALL, [prize], v, guarded="ratKing")
     # What the first island gives everybody once.
     m.chest(13, 8, [{"companion": True}, ["healRune", 1], ["platinumCoin", 5]], guarded="ratKing")
     live(u, "darkRat", u.p.box(5, 10, 27, 22), 6, 5.0, 60)

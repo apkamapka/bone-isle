@@ -1,5 +1,5 @@
 /** Casting a crystal, and the Recall Crystal's ride home. */
-import { onHome, travelTo, type Game } from "../game.ts";
+import { aboard, travelTo, type Game } from "../game.ts";
 import { HOME } from "../content/maps.ts";
 import type { ItemKind } from "../items.ts";
 import { bagCount, removeItem } from "../items.ts";
@@ -32,7 +32,7 @@ export function isOffensiveCrystal(kind: ItemKind): boolean {
 export function recall(g: Game): void {
   const P = g.player;
   if (P.dead) return;
-  if (onHome(g)) { tell(g, "already on your ship", "#8ab6ff"); return; }
+  if (aboard(g)) { tell(g, "already on your ship", "#8ab6ff"); return; }
   if (bagCount(P.bag, "recallCrystal") <= 0) { tell(g, "no recall crystal", "#8ab6ff"); return; }
   removeItem(P.bag, "recallCrystal", 1);
   travelTo(g, HOME);

@@ -628,9 +628,16 @@ export function itemInfoLines(kind: ItemKind, st?: ItemStack | null): string[] {
   }
   return lines;
 }
+/** "90 Gold Coins", and "Gold Coin" for a single one. Wood, bones and the like stay as they are. */
+export function amount(kind: ItemKind, n: number): string {
+  const { name } = ITEMS[kind];
+  const many = /(Coin|Crystal|Shard|Burst|Wave|Nova|Knell|Arrow|Potion|Scroll|Ring|Gem|Key|Mushroom|Toadstone|Wing|Tusk|Claw|Tail|Sting|Skin|Backpack)$/;
+  return n > 1 ? `${n} ${name}${many.test(name) ? "s" : ""}` : name;
+}
+
 export function recipeCostText(r: Recipe): string {
   const parts = (Object.entries(r.cost) as [ItemKind, number][])
-    .map(([k, v]) => `${v} ${ITEMS[k].name}`);
+    .map(([k, v]) => (v > 1 ? amount(k, v) : `1 ${ITEMS[k].name}`));
   if (r.gold) parts.push(`${r.gold} gold`);
   const out = parts.join(" + ");
   return (r.outN ?? 1) > 1 ? `${out}  →  x${r.outN}` : out;
